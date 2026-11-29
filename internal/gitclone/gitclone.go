@@ -1,7 +1,8 @@
 // Package gitclone turns "a repository someone typed" into a checkout on disk:
-// the spelling rules for a repo spec (Resolve) and the non-interactive clone
-// itself (Clone). It backs workspace.create's Repo field — a workspace opened
-// on a project that is not on this machine yet.
+// the spelling rules for a repo spec (Resolve), the non-interactive clone
+// itself (Clone), and the test for a checkout that is already there
+// (CheckoutOf). It backs workspace.create's Repo field — a workspace opened on
+// a project that may not be on this machine yet.
 package gitclone
 
 import (
@@ -9,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,4 +157,115 @@ func Clone(ctx context.Context, url, dest string) error {
 		return err
 	}
 	return nil
+}
+
+// CheckoutOf reports whether dir is already a checkout of url: a repository
+// rooted at dir itself whose origin remote names the same repository url does.
+//
+// It is what lets workspace.create's Repo mean "a workspace on this project"
+// rather than strictly "a fresh clone of it": a project that is already where
+// the clone would land — cloned earlier, or created here and pushed — is
+// exactly what the clone would have produced, so refusing it with "already
+// exists" would only send the user off to retype the path by hand. Anything
+// else at dir (a different repository, a plain folder) is left for Clone to
+// refuse.
+//
+// It only reads: no fetch, no checkout, nothing that could disturb work in
+// progress there. Any doubt — no git, no origin, an unreadable config —
+// answers false, which falls through to Clone and its "already exists".
+func CheckoutOf(ctx context.Context, dir, url string) bool {
+	// dir's own .git — a directory, or the file a linked worktree or a
+	// submodule has. Without this, a folder somewhere inside another
+	// repository would answer with that repository's origin: git -C walks up.
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return false
+	}
+	// The configured value, not `git remote get-url`: get-url applies the
+	// user's url.<base>.insteadOf rewrites, and clone stores the URL as it was
+	// typed, so the raw value is the one comparable with what we were asked
+	// to clone. repoKey absorbs the https-vs-ssh difference instead.
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "config", "--get", "remote.origin.url").Output()
+	if err != nil {
+		return false
+	}
+	return sameRepo(strings.TrimSpace(string(out)), url)
+}
+
+// sameRepo reports whether two remote URLs name the same repository.
+func sameRepo(a, b string) bool {
+	ka := repoKey(a)
+	return ka != "" && ka == repoKey(b)
+}
+
+// repoKey reduces a remote URL to the repository it names, so that spellings
+// git treats as the same place compare equal:
+//
+//	https://github.com/Owner/Repo.git   ─┐
+//	ssh://git@github.com/owner/repo      ├─► "github.com/owner/repo"
+//	git@github.com:owner/repo.git       ─┘
+//	/abs/path, ./rel/path, file:///abs  ───► "file:" + absolute, symlink-free path
+//
+// The scheme and user are dropped (https and ssh reach the same repository;
+// which one to use is a transport choice), the host is lowercased, and a
+// trailing ".git" or "/" goes. The path keeps its case except on github.com,
+// which treats owner and repository names case-insensitively. A port is kept:
+// ssh on 2222 is a different server from ssh on 22.
+//
+// A local path is resolved against this process's working directory — the
+// same anchor git clone uses, since Clone runs git without setting Dir — and
+// through symlinks, because git records the path as typed (on macOS,
+// /var/... and /private/var/... are one directory). ".git" is not trimmed
+// there: /srv/thing and /srv/thing.git are two directories on disk. "file:"
+// keeps a local key from ever equalling a host one. "" means unparseable.
+func repoKey(u string) string {
+	s := strings.TrimSpace(u)
+	if s == "" {
+		return ""
+	}
+	var host, path string
+	switch {
+	case strings.Contains(s, "://"):
+		p, err := neturl.Parse(s)
+		if err != nil {
+			return ""
+		}
+		if p.Scheme == "file" {
+			return localKey(p.Path)
+		}
+		host, path = p.Host, p.Path // Host keeps the port; User is dropped
+	case isSCPLike(s):
+		i := strings.IndexByte(s, ':')
+		host, path = s[:i], s[i+1:]
+		if at := strings.LastIndexByte(host, '@'); at >= 0 {
+			host = host[at+1:]
+		}
+	default:
+		return localKey(s)
+	}
+	host = strings.ToLower(host)
+	path = strings.Trim(path, "/")
+	path = strings.TrimRight(strings.TrimSuffix(path, ".git"), "/")
+	if host == "" || path == "" {
+		return ""
+	}
+	if host == "github.com" {
+		path = strings.ToLower(path)
+	}
+	return host + "/" + path
+}
+
+// localKey is repoKey for a filesystem path: absolute, cleaned and, when it
+// exists, with symlinks resolved.
+func localKey(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && (p == "~" || strings.HasPrefix(p, "~/")) {
+		p = filepath.Join(home, p[1:])
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	return "file:" + abs
 }

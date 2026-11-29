@@ -220,8 +220,9 @@ type Backend interface {
 	// StartWorkspaceClone is workspace.create with a Repo: clone c.URL into
 	// c.Dest off the loop goroutine, then create the workspace rooted there
 	// (named c.Name when set, pinned to c.Host), move the issuing window onto
-	// it and resolve r with a WorkspaceCreateResult. A failed clone fails r and
-	// creates nothing. The dispatcher has already resolved the repo spec and
+	// it and resolve r with a WorkspaceCreateResult. A c.Dest that is already a
+	// checkout of c.URL is opened without cloning (Reused). A failed clone fails
+	// r and creates nothing. The dispatcher has already resolved the repo spec and
 	// the destination; the backend owns the subprocess and the model effects.
 	StartWorkspaceClone(r Responder, c WorkspaceClone)
 

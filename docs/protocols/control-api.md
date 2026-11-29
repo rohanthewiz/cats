@@ -498,8 +498,11 @@ catctl workspace.create --params '{"repo":"rohanthewiz/cdx","path":"~/projs/go"}
 # {"id": "w4"}   — rooted at ~/projs/go/cdx
 ```
 
-A destination that already exists fails the command (`already exists: …`)
-rather than being reused. The clone never prompts: a private repository needs
+A destination that is already a checkout of the same repository — its `origin`
+names it, over https or ssh alike — is opened as it is, with nothing cloned or
+fetched, and the result carries `"reused": true`. Any other destination that
+already exists fails the command (`already exists: …`) rather than being
+overwritten. The clone never prompts: a private repository needs
 credentials git already has (a credential helper, or an ssh key in the agent),
 and to clone GitHub over ssh by default, say so once in git's own config
 (`git config --global url."git@github.com:".insteadOf https://github.com/`).

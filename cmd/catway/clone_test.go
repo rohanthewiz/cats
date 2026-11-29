@@ -75,12 +75,57 @@ func TestWorkspaceClone(t *testing.T) {
 		t.Fatalf("no checkout at %s: %v", dest, err)
 	}
 
-	// Cloning onto the checkout that now exists fails, and opens nothing.
-	r = run(app.WorkspaceClone{URL: src, Dest: dest})
-	if !r.fail || r.errMsg != "already exists: "+dest {
-		t.Fatalf("second clone: fail=%v err=%q", r.fail, r.errMsg)
+	if r.data.(app.WorkspaceCreateResult).Reused {
+		t.Fatal("a fresh clone reported Reused")
 	}
-	if got := count(); got != before+1 {
-		t.Fatalf("workspaces = %d, want %d: a failed clone must not open one", got, before+1)
+
+	// Asking again for the checkout that now exists opens it as it is: the
+	// project is already where the clone would land, so a second workspace
+	// opens on it, says Reused, and nothing in the checkout is touched.
+	marker := filepath.Join(dest, "local-edit")
+	if err := os.WriteFile(marker, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = run(app.WorkspaceClone{URL: src, Dest: dest})
+	if !r.ok {
+		t.Fatalf("existing checkout of the same repo: fail=%v err=%q", r.fail, r.errMsg)
+	}
+	res := r.data.(app.WorkspaceCreateResult)
+	if !res.Reused {
+		t.Fatal("existing checkout opened without Reused")
+	}
+	syncPost(o, func() {
+		cwd = ""
+		for _, ws := range o.session.Workspaces() {
+			if ws.ID == res.ID {
+				cwd = ws.IdentityCwd
+			}
+		}
+	})
+	if cwd != dest {
+		t.Fatalf("reused workspace %s: cwd=%q, want %q", res.ID, cwd, dest)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("reusing the checkout disturbed it: %v", err)
+	}
+	if got := count(); got != before+2 {
+		t.Fatalf("workspaces = %d, want %d", got, before+2)
+	}
+
+	// A destination that exists but is not a checkout of this repository still
+	// fails, and opens nothing.
+	other := filepath.Join(root, "work", "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "README"), []byte("not a clone\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = run(app.WorkspaceClone{URL: src, Dest: other})
+	if !r.fail || r.errMsg != "already exists: "+other {
+		t.Fatalf("clone onto an unrelated folder: fail=%v err=%q", r.fail, r.errMsg)
+	}
+	if got := count(); got != before+2 {
+		t.Fatalf("workspaces = %d, want %d: a failed clone must not open one", got, before+2)
 	}
 }

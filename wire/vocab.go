@@ -1148,9 +1148,12 @@ type WorkspaceParams struct {
 // becomes its parent — the clone lands in <Path>/<repo name>, the name git
 // itself would pick — so the same three Path states and the same Mkdir
 // escalation apply, one level up. The command answers only once the clone has
-// finished; a destination that already exists fails it ("already exists: …")
-// rather than being reused or overwritten. Local workspaces only: the clone
-// runs in this process, so a Repo together with a non-local Host is refused.
+// finished. A destination that is already a checkout of the same repository
+// (its origin names it, over any transport — see gitclone.CheckoutOf) is
+// opened as it is, with nothing fetched, and the result says Reused; any other
+// destination that already exists fails it ("already exists: …") rather than
+// being overwritten. Local workspaces only: the clone runs in this process, so
+// a Repo together with a non-local Host is refused.
 type WorkspaceCreateParams struct {
 	Name  string  `json:"name,omitempty"`
 	Path  *string `json:"path,omitempty"`
@@ -1162,10 +1165,16 @@ type WorkspaceCreateParams struct {
 // WorkspaceCreateResult is CmdResult.Data for workspace.create: the new
 // workspace's public id. Returned for the same reason tab.create returns its
 // tab number — a scripted caller can address the workspace it just made without
-// diffing workspace.list. The browser UI ignores it (the layout broadcast that
-// follows already carries the new workspace).
+// diffing workspace.list. The browser UI ignores the id (the layout broadcast
+// that follows already carries the new workspace).
+//
+// Reused is set only for a create with a Repo whose destination was already a
+// checkout of that repository, so no clone ran. The browser says so, because a
+// "cloning …" announcement followed by an instant workspace on old files would
+// otherwise read as a clone that did not take.
 type WorkspaceCreateResult struct {
-	ID string `json:"id" cats:"handle=workspace"`
+	ID     string `json:"id" cats:"handle=workspace"`
+	Reused bool   `json:"reused,omitempty"`
 }
 
 // RenameWorkspaceParams: workspace.rename ("" reverts to auto-naming).

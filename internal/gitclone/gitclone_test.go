@@ -90,3 +90,102 @@ func TestClone(t *testing.T) {
 		t.Fatalf("failed clone left %s behind (stat err = %v)", bad, err)
 	}
 }
+
+func TestSameRepo(t *testing.T) {
+	same := [][2]string{
+		// The case that prompted reuse: owner/repo resolves to the https URL,
+		// and the folder's origin is the same https URL.
+		{"https://github.com/rohanthewiz/spell.git", "https://github.com/rohanthewiz/spell.git"},
+		// Transport and spelling differences git treats as one repository.
+		{"https://github.com/rohanthewiz/spell.git", "git@github.com:rohanthewiz/spell.git"},
+		{"https://github.com/rohanthewiz/spell.git", "ssh://git@github.com/rohanthewiz/spell"},
+		{"https://github.com/rohanthewiz/spell", "https://github.com/rohanthewiz/spell.git/"},
+		{"https://GitHub.com/RohanTheWiz/Spell.git", "https://github.com/rohanthewiz/spell.git"},
+		{"https://user@gitlab.com/group/sub/proj.git", "git@gitlab.com:group/sub/proj"},
+	}
+	for _, c := range same {
+		if !sameRepo(c[0], c[1]) {
+			t.Errorf("sameRepo(%q, %q) = false, want true", c[0], c[1])
+		}
+	}
+	differ := [][2]string{
+		{"https://github.com/rohanthewiz/spell.git", "https://github.com/rohanthewiz/spellx.git"},
+		{"https://github.com/rohanthewiz/spell.git", "https://github.com/someoneelse/spell.git"},
+		{"https://github.com/rohanthewiz/spell.git", "https://gitlab.com/rohanthewiz/spell.git"},
+		// Case only folds on GitHub.
+		{"https://gitlab.com/Group/Proj.git", "https://gitlab.com/group/proj.git"},
+		// A port is a different server.
+		{"ssh://git@host:2222/team/thing.git", "git@host:team/thing.git"},
+		// A local path never equals a hosted one, and .git is a real
+		// difference on disk.
+		{"/srv/git/thing", "https://srv/git/thing"},
+		{"/srv/git/thing", "/srv/git/thing.git"},
+		{"", ""},
+	}
+	for _, c := range differ {
+		if sameRepo(c[0], c[1]) {
+			t.Errorf("sameRepo(%q, %q) = true, want false", c[0], c[1])
+		}
+	}
+}
+
+func TestCheckoutOf(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	src := filepath.Join(root, "src")
+	run("init", "-q", src)
+	run("-C", src, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init")
+	ctx := context.Background()
+
+	dest := filepath.Join(root, "dest")
+	if err := Clone(ctx, src, dest); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	if !CheckoutOf(ctx, dest, src) {
+		t.Error("a fresh clone is not a checkout of its source")
+	}
+	// The source repository has no origin of its own: it is not a checkout of
+	// anything, itself included.
+	if CheckoutOf(ctx, src, src) {
+		t.Error("a repository without an origin counted as a checkout")
+	}
+	// A folder inside the checkout answers for itself, not for the repository
+	// git -C would find above it.
+	sub := filepath.Join(dest, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if CheckoutOf(ctx, sub, src) {
+		t.Error("a subfolder of a checkout counted as a checkout")
+	}
+
+	// Created here and pushed — no clone ever ran — is the case that matters
+	// most: origin set by hand to the repository being asked for.
+	made := filepath.Join(root, "made")
+	run("init", "-q", made)
+	run("-C", made, "remote", "add", "origin", "https://github.com/rohanthewiz/spell.git")
+	if !CheckoutOf(ctx, made, "https://github.com/rohanthewiz/spell.git") {
+		t.Error("a pushed local repository is not a checkout of its origin")
+	}
+	if CheckoutOf(ctx, made, "https://github.com/rohanthewiz/other.git") {
+		t.Error("a checkout of one repository counted for another")
+	}
+
+	plain := filepath.Join(root, "plain")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if CheckoutOf(ctx, plain, src) || CheckoutOf(ctx, filepath.Join(root, "missing"), src) {
+		t.Error("a plain or missing folder counted as a checkout")
+	}
+}

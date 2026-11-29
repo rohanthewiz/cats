@@ -217,13 +217,20 @@
   // folder offer is about that parent. The command only answers once the clone
   // is done — seconds at least — so the wait is announced: a dialog that closes
   // into nothing for ten seconds reads as a create that did not happen.
+  // When the destination was already a checkout of that repository the server
+  // opens it without cloning (res.data.reused), and that is said out loud: the
+  // "cloning …" toast promised fresh files, and a workspace on whatever is
+  // already checked out there — local edits, an old branch — must not pass for
+  // them.
   function createWorkspace(name, path, runner, host, repo) {
     repo = (repo || "").trim();
     const params = { name, path, host };
     if (repo) params.repo = repo;
     const created = (res) => {
+      const data = res.data || {};
+      if (repo && data.reused) toast(repo + " was already checked out there — opened the existing checkout (nothing was cloned or fetched)");
       if (!runner) return;
-      startPluginInWorkspace(runner, (res.data || {}).id);
+      startPluginInWorkspace(runner, data.id);
     };
     const cloning = () => { if (repo) toast("cloning " + repo + " — the workspace opens when it lands"); };
     cloning();
@@ -240,13 +247,16 @@
           onConfirm: () => {
             cloning();
             sendCmdAwait("workspace.create", { ...params, mkdir: true }, (r2) => {
-              if (!r2.ok) { toast("new workspace: " + (r2.error || "unknown")); return; }
+              if (!r2.ok) { toast("new workspace: " + (r2.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
               created(r2);
             });
           },
         });
       } else {
-        toast("new workspace: " + (err || "unknown"));
+        // Held for FAIL_TOAST_MS: this is the toast that says the "cloning …"
+        // announcement came to nothing ("already exists: …", an auth failure),
+        // and at four seconds it was easy to miss after the wait.
+        toast("new workspace: " + (err || "unknown"), { ms: FAIL_TOAST_MS });
       }
     });
   }

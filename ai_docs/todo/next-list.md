@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-073
+**Next ID:** N-075
 
 ## Open
 
@@ -101,6 +101,14 @@ window were dated by grepping every session doc.
   or ASCII (cats-todo's pbpaste was one). Terminal.app, iTerm2 and Ghostty
   set `LANG=en_US.UTF-8` for their shells when it is unset. Doing the same
   for panes changes every pane's environment, so it is the user's call.
+
+- **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` · value low
+  Only the new-workspace failures are held for `FAIL_TOAST_MS` (10s, in
+  `cmd/catway/web/js/34-banner.js`). Every other toast that reports a failure
+  still goes after 4s, and there are about 110 `toast(` call sites in
+  `cmd/catway/web/js/`. Go through them and pass `{ ms: FAIL_TOAST_MS }` where
+  the toast is an error, especially after a wait (worktree create, plugin
+  install, a host command).
 
 ## Validate
 
@@ -348,6 +356,19 @@ and `raised`.
   still opens the pane menu; sidebar "open in new window" still opens a Cats
   window. Known soft spot: the underline does not track new output under a
   still pointer until the mouse moves.
+
+- **N-073** · raised `2026-1129-1703-clone-reuse-existing-checkout` · value medium
+  New workspace from a repo now opens an existing checkout of the same
+  repository (its `origin` names it, over https or ssh) instead of failing
+  with "already exists". It says so in a toast, and new-workspace failure
+  toasts stay up for 10s. Covered by `TestCheckoutOf`, `TestSameRepo`,
+  `TestWorkspaceClone` and `repoworkspace.test.mjs`. Still to check in a
+  rebuilt, reinstalled Cats.app (`make macapp`): New Workspace with "from
+  repo" `rohanthewiz/spell` and start path `~/projs/go`. It should open a
+  workspace on `~/projs/go/spell` (which also puts spell in the list) and show
+  the "already checked out there" toast. Then try a repo whose folder exists
+  but is something else. The "already exists" toast should stay about 10s.
+  Then try a fresh clone of a small repo into a new folder.
 
 ## Roadmap
 
