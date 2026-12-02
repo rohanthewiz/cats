@@ -330,7 +330,7 @@ and `raised`.
   ⌘-click on plain-text URLs (and OSC 8 links) in a pane, with a hand cursor
   and underline while ⌘ is held. Detection is covered by
   `cmd/catway/web/jstest/urlclick.test.mjs`. Updated 2026-12-02
-  (`SESSDOC-3`): the browser half passed in headless Chrome against a scratch
+  (`2026-1202-0022-n072-cmd-click-urls-browser-half`): the browser half passed in headless Chrome against a scratch
   catway, driven over the DevTools protocol with real mouse and key events
   (`navigator.platform` MacIntel, a 95×30 pane). A 154-character URL
   wrapped onto a second row. Hovering it showed no hand. Pressing ⌘ with
