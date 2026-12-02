@@ -75,7 +75,7 @@
     sendCmdAwait("usage.refresh", null, (res) => {
       if (res.ok) return;
       usageIdle();
-      toast("usage: " + (res.error || "refresh failed"));
+      toast("usage: " + (res.error || "refresh failed"), { ms: FAIL_TOAST_MS });
     });
   }
 

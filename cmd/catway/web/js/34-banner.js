@@ -39,6 +39,15 @@
   // clone takes seconds to minutes), so four seconds can expire unseen and
   // leave a request that silently did nothing. Still timed rather than sticky:
   // the error is information, not a question, and needs no Dismiss button.
+  //
+  // Which toasts take it: every one that reports an attempt that failed. That
+  // means a command whose reply came back !ok, a thrown error, or the browser
+  // refusing (clipboard, popups). Every toast( call site in js/ passes it that
+  // way. Refusals made before anything was tried stay at four seconds: form
+  // validation in an open dialog, a locked workspace, "selection is empty".
+  // Those answer the click the user just made, at the spot they are looking,
+  // and held for ten seconds they would still be up beside the answer to the
+  // corrected retry ("a peer needs an id" next to "added peer x").
   const FAIL_TOAST_MS = 10000;
 
   // toast(text) is the four-second status line; toast(text, {ms}) keeps it up

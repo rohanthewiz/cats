@@ -23,7 +23,7 @@
           id, addr, label: (label || "").trim(),
           token_file: (tokenFile || "").trim(), fingerprint: (fingerprint || "").trim(),
         }, (res) => {
-          if (!res.ok) { toast(res.error || "attach failed"); return; }
+          if (!res.ok) { toast(res.error || "attach failed", { ms: FAIL_TOAST_MS }); return; }
           // No "connected" claim here: the reply means the roster took it, and
           // the dial is still in flight. The row's dot is the honest report.
           toast("attached " + id + " — dialing");
@@ -42,7 +42,7 @@
   function hostMenuItems(h) {
     if (h.local) return [];
     const detach = (force) => sendCmdAwait("host.detach", { id: h.id, force: !!force }, (res) => {
-      if (!res.ok) { toast(res.error || "detach failed"); return; }
+      if (!res.ok) { toast(res.error || "detach failed", { ms: FAIL_TOAST_MS }); return; }
       toast("detached " + (h.label || h.id));
     });
     if (!h.panes) {

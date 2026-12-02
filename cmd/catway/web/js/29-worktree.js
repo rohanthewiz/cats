@@ -48,7 +48,7 @@
   // toasting (not dialoging) when the pane isn't in a git repo.
   function withWorktreeList(fn) {
     sendCmdAwait("worktree.list", {}, (res) => {
-      if (!res.ok) { toast("worktree: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("worktree: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       fn(res.data || {});
     });
   }
@@ -122,7 +122,7 @@
       const choose = (e) => {
         closeModal();
         sendCmdAwait("worktree.open", { path: e.path }, (res) => {
-          if (!res.ok) { toast("open worktree failed: " + (res.error || "unknown")); return; }
+          if (!res.ok) { toast("open worktree failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
           if (res.data && res.data.already_open) toast("switched to open worktree");
         });
       };
@@ -199,7 +199,7 @@
         if (!force && err.startsWith("dirty_worktree_requires_force")) {
           confirmRemoveWorktree(w, path, true);
         } else {
-          toast("remove worktree failed: " + err);
+          toast("remove worktree failed: " + err, { ms: FAIL_TOAST_MS });
         }
       }),
     });

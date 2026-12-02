@@ -93,14 +93,6 @@ window were dated by grepping every session doc.
   `workspace.Settings`, one pointer on `WorkspaceSettingsParams`, one dialog
   row and one `set-ws` key.
 
-- **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` · value low
-  Only the new-workspace failures are held for `FAIL_TOAST_MS` (10s, in
-  `cmd/catway/web/js/34-banner.js`). Every other toast that reports a failure
-  still goes after 4s, and there are about 110 `toast(` call sites in
-  `cmd/catway/web/js/`. Go through them and pass `{ ms: FAIL_TOAST_MS }` where
-  the toast is an error, especially after a wait (worktree create, plugin
-  install, a host command).
-
 - **N-076** · raised `2026-1201-2358-gemini-usage-group` · value low
   The GEMINI usage group (`cmd/catway/geminiusage.go`) shows 5 hr / Week token
   counts only because the claude and copilot groups do. Gemini's real limits
@@ -444,6 +436,21 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` ·
+  closed 2026-12-02, `SESSDOC-1`. Every toast that reports a failed attempt
+  now passes `{ ms: FAIL_TOAST_MS }`: 47 more call sites across 17 part files,
+  49 with the two new-workspace ones. That covers a reply that came back
+  `!ok`, a caught error, and the browser refusing the clipboard or a popup.
+  The plugin fan-out's tally is held only when a launch failed. Refusals
+  made before anything is tried keep 4s: form validation, a locked
+  workspace, "selection is empty". Held 10s, they would still be on screen
+  beside the answer to the corrected retry. The rule is written beside the
+  constant in `34-banner.js`. New `jstest/failtoast.test.mjs` sweeps all 112
+  `toast(` calls and fails on a failure that is not held, or a hold with no
+  failure in its text. One exemption, an agent "is blocked", is listed with
+  its reason. A mutation in each direction failed the test, `make jstest`
+  and the catway Go tests pass, and the stitched bundle parses.
 
 - **N-078** · raised `SESSDOC-1` ·
   closed 2026-12-02, `SESSDOC-1`. A `vt-fresh` Makefile target is now a

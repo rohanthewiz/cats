@@ -18,7 +18,7 @@
   function openWindow(wsID) {
     const url = location.pathname + (wsID ? "?ws=" + encodeURIComponent(wsID) : "");
     const w = window.open(url, "_blank");
-    if (!w) toast("your browser blocked the new window — allow popups for this site");
+    if (!w) toast("your browser blocked the new window — allow popups for this site", { ms: FAIL_TOAST_MS });
   }
 
   // syncWindowURL keeps this window's address in step with the workspace it is

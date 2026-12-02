@@ -18,8 +18,8 @@
   // ---- Paste ----
   function pasteText() {
     clipRead()
-      .then((t) => { if (t) sendMsg({ t: "paste", data: t }); else toast("clipboard has no text"); })
-      .catch((err) => toast("paste blocked: " + ((err && err.name) || err)));
+      .then((t) => { if (t) sendMsg({ t: "paste", data: t }); else toast("clipboard has no text", { ms: FAIL_TOAST_MS }); })
+      .catch((err) => toast("paste blocked: " + ((err && err.name) || err), { ms: FAIL_TOAST_MS }));
   }
   // onPaste routes a native paste event: to the focused pane, or left alone so
   // the browser inserts it where the user is typing.

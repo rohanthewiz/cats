@@ -158,7 +158,7 @@
         });
         return;
       }
-      toast("record: " + err);
+      toast("record: " + err, { ms: FAIL_TOAST_MS });
     });
   }
 

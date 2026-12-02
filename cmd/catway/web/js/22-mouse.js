@@ -33,12 +33,12 @@
     sendCmdAwait("read", {
       pane: p.id, anchor: absPoint(p, aCell), cursor: absPoint(p, bCell), rect,
     }, (res) => {
-      if (!res.ok) { toast("read failed: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("read failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       const text = res.data && res.data.text;
       if (!text) { toast("selection is empty"); return; }
       clipWrite(text).then(
         () => toast("copied " + text.length + " char" + (text.length === 1 ? "" : "s")),
-        () => toast("clipboard write blocked"));
+        () => toast("clipboard write blocked", { ms: FAIL_TOAST_MS }));
     });
   }
 
@@ -56,12 +56,12 @@
     const p = panes.get(id);
     if (!p) return;
     sendCmdAwait("capture", { pane: id, scope: 1, lines: 0, unwrap: true }, (res) => {
-      if (!res.ok) { toast("capture failed: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("capture failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       const text = res.data && res.data.text;
       if (!text) { toast("nothing to copy"); return; }
       clipWrite(text).then(
         () => toast("copied " + text.length + " chars (scrollback)"),
-        () => toast("clipboard write blocked"));
+        () => toast("clipboard write blocked", { ms: FAIL_TOAST_MS }));
     });
   }
 
@@ -88,7 +88,7 @@
     if (!text) { toast("no git branch for this pane"); return; }
     clipWrite(text).then(
       () => toast("copied " + text),
-      () => toast("clipboard write blocked"));
+      () => toast("clipboard write blocked", { ms: FAIL_TOAST_MS }));
   }
 
   // clearStaleSelections drops any completed drag wash (p.sel.done) — a fixed

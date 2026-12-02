@@ -620,7 +620,7 @@
     sendCmdAwait("runbook.run", { name: rb.name, vars }, (res) => {
       runbookPending.delete(rb.name);
       renderRunbooks();
-      if (!res.ok) { toast(rb.name + ": " + (res.error || "run failed")); return; }
+      if (!res.ok) { toast(rb.name + ": " + (res.error || "run failed"), { ms: FAIL_TOAST_MS }); return; }
       const steps = (res.data || {}).steps || [];
       if (!(res.data || {}).failed) {
         toast(rb.name + ": " + stepCount(steps.length) + " ok");
@@ -633,7 +633,7 @@
       const bad = steps.find((s) => s.error);
       toast(bad
         ? rb.name + ": step " + bad.index + " (" + bad.run + ") failed — " + bad.error
-        : rb.name + ": failed");
+        : rb.name + ": failed", { ms: FAIL_TOAST_MS });
     });
   }
 
@@ -691,6 +691,6 @@
     const host = localHostId();
     if (host) params.host = host;
     sendCmdAwait("pane.open_file", params, (res) => {
-      if (!res.ok) toast("could not open " + rb.path + ": " + (res.error || "no editor"));
+      if (!res.ok) toast("could not open " + rb.path + ": " + (res.error || "no editor"), { ms: FAIL_TOAST_MS });
     });
   }

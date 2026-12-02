@@ -101,7 +101,7 @@
           closeCtx();
           clipWrite(abs).then(
             () => toast("copied " + abs),
-            () => toast("clipboard write blocked"));
+            () => toast("clipboard write blocked", { ms: FAIL_TOAST_MS }));
         });
         m.appendChild(pe);
         continue;

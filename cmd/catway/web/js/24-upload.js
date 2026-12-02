@@ -75,7 +75,7 @@
       // The offset is in the message because a failed transfer leaves a
       // .name.cats-part fragment on the far side, and knowing how far it got is
       // the difference between "retry" and "go and look".
-      toast("upload of " + name + " failed at " + fmtBytes(offset) + ": " + err.message);
+      toast("upload of " + name + " failed at " + fmtBytes(offset) + ": " + err.message, { ms: FAIL_TOAST_MS });
     }
   }
 

@@ -59,7 +59,7 @@
     const cwd = focusedPaneCwd();
     if (cwd) params.cwd = cwd;
     sendCmdAwait("tab.create", params, (res) => {
-      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"));
+      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
     });
   }
 
@@ -104,7 +104,9 @@
       const parts = [label + " started in " + ok + (ok === 1 ? " workspace" : " workspaces")];
       if (locked) parts.push(locked + " locked, skipped");
       if (failed) parts.push(failed + " failed");
-      toast(parts.join(" · "));
+      // Held like any failure only when some launch failed: the tally is then
+      // the one report of it. An all-ok fan-out is a plain status line.
+      toast(parts.join(" · "), failed ? { ms: FAIL_TOAST_MS } : undefined);
     };
     for (const w of targets) {
       sendCmdAwait("tab.create", { workspace: w.id, command: a.argv, env: p.env || {} }, (res) => {
@@ -156,7 +158,7 @@
     const params = { direction: dir, command: a.argv, env: p.env || {} };
     if (paneId != null) params.pane = paneId;
     sendCmdAwait("pane.split", params, (res) => {
-      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"));
+      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
     });
   }
 
@@ -235,7 +237,7 @@
     const params = { title, command: [catctl, "plugin"].concat(args) };
     if (cwd) params.cwd = cwd;
     sendCmdAwait("tab.create", params, (res) => {
-      if (!res.ok) toast("plugin: " + (res.error || "unknown"));
+      if (!res.ok) toast("plugin: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
     });
   }
 
@@ -272,7 +274,7 @@
         : "Uninstall “" + p.id + "”? Its directory (" + p.dir + ") is deleted.",
       confirmLabel: p.linked ? "unlink" : "uninstall", danger: !p.linked,
       onConfirm: () => sendCmdAwait("plugin.uninstall", { id: p.id }, (res) => {
-        if (!res.ok) { toast("uninstall failed: " + (res.error || "unknown")); return; }
+        if (!res.ok) { toast("uninstall failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
         toast((res.data && res.data.message) || (p.id + " uninstalled"));
         // A removed plugin has no update to offer; drop it from the badge now
         // rather than at the next background check.
@@ -474,7 +476,7 @@
   // with the reason only in the daemon log.
   function openPluginsDialog() {
     sendCmdAwait("plugin.list", {}, (res) => {
-      if (!res.ok) { toast("plugins: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("plugins: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       const info = res.data || {};
       const plugins = info.plugins || [];
       const failedDefaults = info.failed_defaults || [];
@@ -786,7 +788,7 @@
         dismiss.title = "hide this notice and stop retrying the install";
         dismiss.addEventListener("click", () =>
           sendCmdAwait("plugin.dismiss_default", { id: f.id }, (res) => {
-            if (!res.ok) { toast("dismiss failed: " + (res.error || "unknown")); return; }
+            if (!res.ok) { toast("dismiss failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
             openPluginsDialog(); // refresh the list in place
           }));
         acts.appendChild(dismiss);

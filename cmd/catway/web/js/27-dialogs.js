@@ -277,7 +277,7 @@
     const params = { command: runner.action.argv, env: runner.plugin.env || {} };
     if (wsID) params.workspace = wsID;
     sendCmdAwait("tab.create", params, (res) => {
-      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"));
+      if (!res.ok) toast("plugin run failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
     });
   }
   function renameWorkspace(w) {
@@ -296,7 +296,7 @@
   function toggleWorkspaceLock(w) {
     const locked = !w.locked;
     sendCmdAwait("workspace.lock", { id: w.id, locked }, (res) => {
-      if (!res.ok) { toast("workspace lock: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("workspace lock: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       toast((w.name || w.id) + (locked ? " locked — no plugins or agents" : " unlocked"));
     });
   }
@@ -316,7 +316,7 @@
   // in the way, so the dialog does not try to predict it.
   function cleanWorkspace(w, agents) {
     sendCmdAwait("workspace.clean", { id: w.id, agents: agents || "" }, (res) => {
-      if (!res.ok) { toast("clean workspace: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("clean workspace: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       toast(cleanSummary(w, res.data));
     });
   }
@@ -341,14 +341,14 @@
       hint: "every pane closes · " + name + " keeps its name, flag and todos, and wakes with a fresh shell",
       submitLabel: "sleep",
       onSubmit: (agents) => sendCmdAwait("workspace.sleep", { id: w.id, agents: agents || "" }, (res) => {
-        if (!res.ok) { toast("sleep workspace: " + (res.error || "unknown")); return; }
+        if (!res.ok) { toast("sleep workspace: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
         toast(cleanSummary(w, res.data));
       }),
     });
   }
   function wakeWorkspace(w) {
     sendCmdAwait("workspace.wake", { id: w.id }, (res) => {
-      if (!res.ok) { toast("wake workspace: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("wake workspace: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       toast((w.name || w.id) + " awake");
     });
   }
@@ -378,7 +378,7 @@
   // would mean it doesn't get set.
   function sendFlag(target, kind, note) {
     sendCmdAwait(target.cmd, { ...target.params, kind, note: note || "" }, (res) => {
-      if (!res.ok) { toast("flag: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("flag: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       if (!kind) { toast(target.label + " unflagged"); return; }
       // The glyph goes in the toast, not just the name: it is what the user is
       // about to go looking for in the sidebar, so the toast doubles as "this is
@@ -516,7 +516,7 @@
         }
         sendCmdAwait("workspace.settings", { id: w.id, dev_branch: branch }, (res) => {
           if (!res.ok) {
-            toast("settings: " + (res.error || "unknown"));
+            toast("settings: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
             openWorkspaceSettings(w, { other: !!branch, branch });
             return;
           }

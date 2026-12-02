@@ -73,11 +73,11 @@
   function copyBlockOutput(e) {
     sendCmdAwait("ledger.output", { pane: e.pane, block: e.block }, (res) => {
       if (!res || !res.ok || !res.data) {
-        toast("could not read that command's output");
+        toast("could not read that command's output", { ms: FAIL_TOAST_MS });
         return;
       }
       if (!res.data.found) {
-        toast("that command's output has scrolled out of the pane's buffer");
+        toast("that command's output has scrolled out of the pane's buffer", { ms: FAIL_TOAST_MS });
         return;
       }
       clipWrite(res.data.text);

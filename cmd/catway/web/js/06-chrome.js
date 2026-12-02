@@ -203,7 +203,7 @@
         // repeated down it is noise (the agents rows make the same call).
         hint: isNaN(at) ? "" : fmtAgeNum(now - at),
         title: pr.text + "\n\nclick to copy",
-        fn: () => clipWrite(pr.text).then(() => toast("prompt copied"), () => toast("copy failed")),
+        fn: () => clipWrite(pr.text).then(() => toast("prompt copied"), () => toast("copy failed", { ms: FAIL_TOAST_MS })),
       });
     }
     return items;

@@ -69,7 +69,7 @@
         Object.assign(peerSyncLast, sel);
         go.disabled = true; go.textContent = "syncing…";
         sendCmdAwait("peer.sync", { peer: peer.id, ...sel }, (res) => {
-          if (!res.ok) { go.disabled = false; go.textContent = "sync"; toast("sync: " + (res.error || "unknown")); return; }
+          if (!res.ok) { go.disabled = false; go.textContent = "sync"; toast("sync: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
           peerReportDialog(peer, res.data || {});
         });
       });
@@ -136,8 +136,8 @@
       btns.appendChild(mkModalBtn("copy", "", () => {
         const text = (rep.lines || []).join("\n");
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(() => toast("report copied"), () => toast("copy failed"));
-        } else { toast("clipboard unavailable"); }
+          navigator.clipboard.writeText(text).then(() => toast("report copied"), () => toast("copy failed", { ms: FAIL_TOAST_MS }));
+        } else { toast("clipboard unavailable", { ms: FAIL_TOAST_MS }); }
       }));
       btns.appendChild(mkModalBtn("sync again…", "", () => peerSyncDialog(peer)));
       btns.appendChild(mkModalBtn("close", "primary", closeModal));
@@ -194,7 +194,7 @@
           toast("pairing with " + link.u + "…");
         }
         sendCmdAwait("peer.attach", params, (res) => {
-          if (!res.ok) { toast(res.error || "add peer failed"); return; }
+          if (!res.ok) { toast(res.error || "add peer failed", { ms: FAIL_TOAST_MS }); return; }
           toast((params.pair_token ? "paired with peer " : "added peer ") + id);
           openPeersDialog();
         });
@@ -221,7 +221,7 @@
       message: "Forget “" + p.id + "” (" + p.url + ")? Only the roster entry is removed — nothing that was synced is undone.",
       confirmLabel: "forget", danger: true,
       onConfirm: () => sendCmdAwait("peer.detach", { id: p.id }, (res) => {
-        if (!res.ok) { toast(res.error || "forget failed"); return; }
+        if (!res.ok) { toast(res.error || "forget failed", { ms: FAIL_TOAST_MS }); return; }
         toast("forgot " + p.id);
         openPeersDialog();
       }),
@@ -230,7 +230,7 @@
 
   function openPeersDialog() {
     sendCmdAwait("peer.list", {}, (res) => {
-      if (!res.ok) { toast("peers: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("peers: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       const peers = (res.data && res.data.peers) || [];
       openOverlay((ov) => {
         const m = document.createElement("div"); m.className = "modal pal peers";

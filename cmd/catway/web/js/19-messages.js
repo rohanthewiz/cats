@@ -166,7 +166,7 @@
         gearEl.classList.add("badge");
         showUpdateBanner();
         break;
-      case "error": toast("error: " + msg.msg); break;
+      case "error": toast("error: " + msg.msg, { ms: FAIL_TOAST_MS }); break;
       // The server pushes the full resolved palette on any theme change
       // (settings save here or elsewhere, catctl theme/reload, theme.save) so
       // every connected client restyles live, not on its next page load.
@@ -175,7 +175,7 @@
       case "cmd_result": {
         const cb = cmdCbs.get(msg.id);
         if (cb) { cmdCbs.delete(msg.id); cb(msg); }
-        else if (!msg.ok) toast("cmd failed: " + (msg.error || "unknown"));
+        else if (!msg.ok) toast("cmd failed: " + (msg.error || "unknown"), { ms: FAIL_TOAST_MS });
         break;
       }
       case "chat_state": chatApplyState(msg); break;

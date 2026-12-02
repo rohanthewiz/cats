@@ -44,7 +44,7 @@
 
   function openSettings() {
     sendCmdAwait("config.get", {}, (res) => {
-      if (!res.ok) { toast("config.get failed: " + (res.error || "unknown")); return; }
+      if (!res.ok) { toast("config.get failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       // The app section is fetched first, from the native side, when there is
       // one; a browser skips straight to building.
       loadAppSettings().then((app) => buildSettingsModal(res.data || {}, app));
@@ -674,7 +674,7 @@
         // Not a toast on every failure mode worth a shrug: the value is still
         // applied here and in localStorage. Only say something when it is the
         // file that refused (a read-only config dir, say).
-        if (!res.ok) toast("could not save " + key.replace("_", " ") + ": " + (res.error || "unknown"));
+        if (!res.ok) toast("could not save " + key.replace("_", " ") + ": " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
       });
     }, 800);
   }
