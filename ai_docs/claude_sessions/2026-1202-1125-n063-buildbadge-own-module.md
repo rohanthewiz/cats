@@ -69,6 +69,13 @@ The user pasted next-list item N-063:
   `go get github.com/rohanthewiz/cats@none github.com/rohanthewiz/cats/buildbadge@latest`
   then `go mod tidy` swapped the cats line for the buildbadge line, and it
   built. `rweb` stays at v0.1.31.
+- **CI on `b5591f9`** (run 46933298142): all five jobs succeeded (quick,
+  docs, and ghostty on ubuntu, macos-latest and macos-15-intel). The quick
+  job's `make build-pinned` fetched `buildbadge/v0.1.0` through the public
+  proxy and sumdb, so the tag resolves for a machine without GOPRIVATE. The
+  run for `a226098` (part 1) shows as cancelled, because `ci.yml`'s
+  `cancel-in-progress` dropped it when part 2 landed on the same ref. Part 2
+  contains everything part 1 does.
 
 ## Change
 
