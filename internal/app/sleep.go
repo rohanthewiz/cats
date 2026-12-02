@@ -129,6 +129,22 @@ func (s *Session) CanRetirePane(id layout.PaneID) bool {
 	return true
 }
 
+// RetireSleeps reports whether retiring this pane would put its workspace to
+// sleep rather than close the pane, because the pane is its awake workspace's
+// only one. The auto-close puts the answer on the wire
+// (PaneExited.AutocloseSleeps), so the header can say "sleep in Ns" where the
+// countdown ends in a sleep. It says nothing about whether the retire is
+// allowed; that is CanRetirePane's question, and the auto-close asks it first.
+//
+// The answer is for now, and a split during the countdown can change it. Each
+// pane_exited carries it fresh, and RetirePane decides again when the timer
+// fires, so at worst a header reads "sleep" for a countdown that ends in a
+// close.
+func (s *Session) RetireSleeps(id layout.PaneID) bool {
+	_, ws := s.workspaceIndexOf(id)
+	return ws != nil && s.retireSleeps(ws)
+}
+
 // retireSleeps reports whether retiring a pane of ws empties it — the pane is
 // the workspace's only one. A sleeping workspace never qualifies: its one pane
 // is the placeholder, which has no process to have exited, so there is nothing

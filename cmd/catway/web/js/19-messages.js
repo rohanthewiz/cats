@@ -118,7 +118,7 @@
       // unconditionally — absent means "not counting", not "unchanged".
       case "pane_exited": {
         const p = pane(msg.pane); p.exited = msg.code;
-        startAutoclose(p, msg.autoclose_ms || 0);
+        startAutoclose(p, msg.autoclose_ms || 0, !!msg.autoclose_sleeps);
         renderChrome(p); refreshPaneList(); break;
       }
       // The inverse: the pane's PTY came back (cathost restart, host move), so

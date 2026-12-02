@@ -71,13 +71,6 @@ window were dated by grepping every session doc.
   itself would then need the tag (or a workspace) to edit both together, and
   the `go get cats@…` flow in cats-mobile must not see a `replace`.
 
-- **N-065** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` · value low
-  The auto-close header still reads "close in Ns" on a workspace's last pane,
-  where the countdown now ends in the workspace going to sleep
-  (`Session.RetirePane`), not a close. Say "sleep in Ns" there, which needs
-  `pane_exited` to carry which outcome is coming (`CanRetirePane` /
-  `retireSleeps` already know).
-
 - **N-066** · raised `2026-1021-1050-workspace-settings-dev-branch` · value low
   New worktrees branch from the pane's `HEAD` (`worktree.doCreate` →
   `AddCommand(…, "HEAD")`). With a workspace's development branch now
@@ -436,6 +429,24 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-065** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
+  closed 2026-12-02, `SESSDOC-2`. `pane_exited` now carries
+  `autoclose_sleeps` (`wire.PaneExited.AutocloseSleeps`, omitempty, so old
+  clients still say "close"). It is set when the countdown ends in the
+  workspace sleeping (new `Session.RetireSleeps`). Both senders, the first
+  exit and a late joiner's chrome, build the message in `orch.paneExitedMsg`
+  (`reap.go`), which reads the outcome when it sends. The header reads
+  "— sleep in Ns", with a tooltip saying why. Covered by
+  `TestRetireSleepsAgreesWithRetirePane`,
+  `TestAutocloseAnnouncesTheSleepOnAWorkspacesLastPane` (first exit, late
+  joiner and keep; it fails with the helper's line removed), the "close"
+  assertion on the sibling case, and `autoclose.test.mjs`. Seen live in a
+  scratch catway and cathost (port 8532, 30s countdown) in headless Chrome:
+  w2's only pane read `exited (0) — sleep in 28s` and w1's split pane
+  `exited (0) — close in 24s`. The wire field is additive and nothing
+  downstream reads the countdown, so cats-mobile and cats-todo keep their
+  pins.
 
 - **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` ·
   closed 2026-12-02, `2026-1202-0009-n075-n078-n074-vt-rebuild-stale-guard-fail-toasts`. Every toast that reports a failed attempt

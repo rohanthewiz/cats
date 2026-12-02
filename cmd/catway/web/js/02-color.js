@@ -73,7 +73,10 @@
       // autocloseAt is when the server intends to close this exited pane by
       // itself (a local Date.now() deadline derived from the remaining time it
       // sent), 0 when no countdown is running. See armAutoclose in reap.go.
-      autocloseAt: 0,
+      // autocloseSleeps is what the countdown ends in: true when this is its
+      // workspace's last pane, so the workspace goes to sleep rather than the
+      // pane closing (pane_exited.autoclose_sleeps, paneExitedMsg in reap.go).
+      autocloseAt: 0, autocloseSleeps: false,
       pressed: -1, lastCell: "", dirty: false, scroll: null, sel: null, cm: null,
       // Incremental painting (see paint in 18-render): full forces a whole-grid
       // draw on the next frame, rows holds the rows a diff touched, and

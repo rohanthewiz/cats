@@ -544,6 +544,19 @@ type PaneExited struct {
 	// remainder instead of restarting it. Cancelling re-sends the same message with the
 	// field absent, which is how every window learns the countdown stopped.
 	AutocloseMS int64 `json:"autoclose_ms,omitempty"`
+	// AutocloseSleeps says what the countdown ends in. It is true when the pane
+	// is its workspace's last, where the server puts the workspace to sleep
+	// rather than closing the pane (Session.RetirePane), so a client says
+	// "sleep in 10s" instead of "close in 10s". It is set only alongside
+	// AutocloseMS and is absent otherwise.
+	//
+	// It is computed by the server and not by the client, although a client
+	// could count a workspace's panes itself: the rule has more to it (a
+	// sleeping workspace never qualifies, and the last awake workspace is not
+	// armed at all), and a second copy of it in every client would drift.
+	// Added within protocol v1: an old client ignores it and keeps saying
+	// "close", which is what it said before this existed.
+	AutocloseSleeps bool `json:"autoclose_sleeps,omitempty"`
 }
 
 // NewPaneExited reports an exit with no auto-close running — a non-zero exit,

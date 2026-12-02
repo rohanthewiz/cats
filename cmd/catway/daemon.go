@@ -1407,7 +1407,7 @@ func (d *daemon) dispatch(mt orchestration.MessageType, payload []byte) {
 			if first {
 				left = o.armAutoclose(rt, code)
 			}
-			o.sendVisible(ev.PaneID, browserproto.NewPaneExitedIn(ev.PaneID, ev.ExitCode, left))
+			o.sendVisible(ev.PaneID, o.paneExitedMsg(ev.PaneID, ev.ExitCode, left))
 			o.emitEvent(app.EventPaneExited, ev.PaneID, app.PaneExitedEvent{Pane: ev.PaneID, ExitCode: ev.ExitCode})
 			o.resolveWaitersOnExit(ev.PaneID) // no more output will come
 			o.clearHookOnExit(rt)             // a late hook packet must not resurrect a dead agent

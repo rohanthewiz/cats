@@ -103,6 +103,28 @@ function world() {
   eq(p.autocloseAt, 0, "an exit with no countdown stops the pane counting");
 }
 
+// On a workspace's last pane the countdown ends in the workspace going to sleep,
+// not the pane closing (autoclose_sleeps), and the run says so, with a tooltip
+// for why. The flag lives only as long as the countdown: an exit re-sent with
+// no countdown (a keep from another window) clears it, so a later countdown on
+// the same pane cannot inherit a stale "sleep".
+{
+  const w = world();
+  const p = { id: 9, autocloseAt: 0 };
+  w.panes.set(9, p);
+  w.startAutoclose(p, 6400, true);
+  eq(p.autocloseSleeps, true, "the sleep outcome is kept with the countdown");
+  const row = el("div");
+  w.drawAutoclose(p, (cls, text) => { const s = el("span"); s.className = cls; s.textContent = text; return row.appendChild(s); });
+  has(row.text(), "sleep in 7s", "the run says the workspace sleeps");
+  has(row.children[0].title, "goes to sleep", "and its tooltip says why");
+
+  w.startAutoclose(p, 0, true);
+  eq(p.autocloseSleeps, false, "no countdown, no sleep: the flag goes with it");
+  w.startAutoclose(p, 6400);
+  has(w.autocloseText(p), "close in", "a later countdown without the flag says close");
+}
+
 // The ticker redraws what is counting, expires what is due, and stops itself
 // once nothing is left — an idle session runs no timers.
 {

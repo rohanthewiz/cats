@@ -256,6 +256,27 @@ func (o *orch) autocloseLeft(rt *paneRuntime) time.Duration {
 	return time.Millisecond
 }
 
+// paneExitedMsg is the pane_exited a client gets for an exited pane with `left`
+// still to run on its countdown. With no countdown (left 0) it is the plain
+// exit. With one, it also says what the countdown ends in: AutocloseSleeps when
+// the pane is its workspace's last, where fireAutoclose's RetirePane sleeps the
+// workspace instead of closing the pane, so the header reads "sleep in Ns".
+//
+// Both senders build it here (the first exit in the daemon's pane_exited path,
+// and a late joiner's chrome in sendPaneChrome), so two windows cannot disagree
+// about the same countdown. The outcome is read when the message is sent, not
+// stored at arming. A window that joins after a split mid-countdown therefore
+// gets the current answer. A window already showing "sleep" keeps it until its
+// next pane_exited, and that mismatch is harmless (see Session.RetireSleeps).
+// Loop goroutine.
+func (o *orch) paneExitedMsg(pid uint32, code int, left time.Duration) browserproto.PaneExited {
+	m := browserproto.NewPaneExitedIn(pid, code, left)
+	if m.AutocloseMS > 0 {
+		m.AutocloseSleeps = o.session.RetireSleeps(layout.PaneID(pid))
+	}
+	return m
+}
+
 // fireAutoclose is the countdown reaching zero: close the pane. Posted by the
 // timer, so it re-validates everything — the pane may have been closed, kept,
 // or respawned in the meantime, and each of those clears rt.autoclose, which is

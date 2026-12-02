@@ -77,6 +77,9 @@ func TestAutocloseClosesCleanlyExitedPane(t *testing.T) {
 	if msg.AutocloseMS <= 0 {
 		t.Fatalf("pane_exited carried autoclose_ms=%d, want the countdown", msg.AutocloseMS)
 	}
+	if msg.AutocloseSleeps {
+		t.Fatal("a pane with a sibling was announced as ending in a sleep; it closes")
+	}
 	if o.panes[dead].autoclose == nil {
 		t.Fatal("a clean exit armed no countdown")
 	}
@@ -290,6 +293,43 @@ func TestAutocloseSleepsTheWorkspaceOfItsLastPane(t *testing.T) {
 	ws := o.session.WorkspaceByID(wsID)
 	if ws == nil || !ws.Asleep {
 		t.Fatalf("after the countdown the workspace is %v, want it kept and asleep", ws)
+	}
+}
+
+// The header of a workspace's last pane says "sleep in Ns", because that is
+// what the countdown ends in. It needs pane_exited to say so, both on the exit
+// itself and in the chrome a window joining mid-countdown gets. A cancel
+// re-sends the exit with neither field, so no window is left saying "sleep".
+func TestAutocloseAnnouncesTheSleepOnAWorkspacesLastPane(t *testing.T) {
+	o, wsID, _, dead, _ := twoWorkspaceOrch(t)
+	// Long enough that the countdown cannot fire while the messages are read;
+	// keepPane at the end stops it.
+	o.autocloseAfter = time.Minute
+	c := openWindow(o, wsID, 120, 40)
+	o.flushClients()
+	drain(c)
+
+	dispatchExit(t, o, dead, 0)
+	o.flushClients()
+	msg := lastExitMsg(t, c, dead)
+	if msg == nil || msg.AutocloseMS <= 0 {
+		t.Fatalf("pane_exited = %+v, want a countdown on the workspace's last pane", msg)
+	}
+	if !msg.AutocloseSleeps {
+		t.Fatal("pane_exited did not say the countdown ends in the workspace sleeping")
+	}
+
+	late := openWindow(o, wsID, 120, 40)
+	o.flushClients()
+	if m := lastExitMsg(t, late, dead); m == nil || m.AutocloseMS <= 0 || !m.AutocloseSleeps {
+		t.Fatalf("a late joiner's chrome carried %+v, want the remaining countdown and the sleep", m)
+	}
+
+	drain(c)
+	o.keepPane(dead)
+	o.flushClients()
+	if m := lastExitMsg(t, c, dead); m == nil || m.AutocloseMS != 0 || m.AutocloseSleeps {
+		t.Fatalf("after pane.keep the exit was re-sent as %+v, want no countdown and no sleep", m)
 	}
 }
 

@@ -221,9 +221,14 @@
   // ---- The auto-close countdown on an exited header ----
   //
   //   pane 3 · build · ~/src · exited (0) — close in 7s ✕
+  //   pane 9 · zsh · ~/src · exited (0) — sleep in 7s ✕
   //
   // A cleanly exited pane closes itself after a few seconds (panes.autoclose_
-  // exited). The countdown is the server's — this only DISPLAYS it, from the
+  // exited). When it is its workspace's last pane, the countdown ends in the
+  // workspace going to sleep instead (Session.RetirePane): it stays in the
+  // list under Asleep, and a click wakes it to a fresh shell. The header says
+  // which, because "close" over a workspace's only pane reads as "this
+  // workspace is about to disappear", which is not what happens. The countdown is the server's — this only DISPLAYS it, from the
   // remaining time pane_exited carried — so what is drawn here is what is
   // actually going to happen, and every window watching agrees.
   //
@@ -236,6 +241,7 @@
   function drawAutoclose(p, add) {
     if (!p.autocloseAt) return;
     const s = add("autoclose", autocloseText(p));
+    if (p.autocloseSleeps) s.title = "the workspace's last pane: the workspace goes to sleep, and a click wakes it";
     const x = document.createElement("button");
     x.className = "keep";
     x.textContent = "✕";
@@ -251,7 +257,7 @@
   }
 
   function autocloseText(p) {
-    return "— close in " + Math.max(0, Math.ceil((p.autocloseAt - Date.now()) / 1000)) + "s ";
+    return (p.autocloseSleeps ? "— sleep in " : "— close in ") + Math.max(0, Math.ceil((p.autocloseAt - Date.now()) / 1000)) + "s ";
   }
 
   // updateAutoclose moves a drawn countdown to the current second in place.
@@ -306,8 +312,11 @@
 
   // startAutoclose is what pane_exited calls with the remaining milliseconds the
   // server reported; 0 (or an absent field) stops the pane counting, which is
-  // how a cancel from another window lands here.
-  function startAutoclose(p, ms) {
+  // how a cancel from another window lands here. `sleeps` is what the
+  // countdown ends in (autoclose_sleeps). It is only meaningful while
+  // counting, so it is cleared with the countdown.
+  function startAutoclose(p, ms, sleeps) {
     p.autocloseAt = ms > 0 ? Date.now() + ms : 0;
+    p.autocloseSleeps = !!(p.autocloseAt && sleeps);
     if (p.autocloseAt && !autocloseTick.timer) autocloseTick.timer = setInterval(tickAutoclose, 500);
   }

@@ -2745,7 +2745,7 @@ func (o *orch) sendPaneChrome(c *client, pid uint32) {
 		// window that opens partway through draws the remainder, and the pane
 		// still closes when the server's single timer says so. autocloseLeft is 0 for
 		// every pane not counting down, which is the plain exit message.
-		out(browserproto.NewPaneExitedIn(pid, *rt.exited, o.autocloseLeft(rt)))
+		out(o.paneExitedMsg(pid, *rt.exited, o.autocloseLeft(rt)))
 	}
 }
 

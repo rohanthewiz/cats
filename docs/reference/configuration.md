@@ -394,6 +394,9 @@ pane 3 · build · ~/src · exited (0) — close in 7s ✕
   `reap_exited` comes around.
 * **The last pane is never auto-closed**, for the same reason it is never
   reaped. The countdown simply stops.
+* **A workspace's last pane puts the workspace to sleep** instead of closing,
+  so the workspace stays in the sidebar under Asleep and a click wakes it. The
+  header says so: `exited (0) — sleep in 7s ✕`.
 
 ### `agent_refresh` — how fresh the agent rows are
 

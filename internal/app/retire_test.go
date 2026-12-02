@@ -142,3 +142,42 @@ func TestRetireUnknownPane(t *testing.T) {
 		t.Error("RetirePane accepted an unknown pane")
 	}
 }
+
+// RetireSleeps is what the auto-close puts on the wire for the header ("sleep
+// in Ns" or "close in Ns"), so it has to agree with what RetirePane then does.
+// It is true for a workspace's only pane and false for a pane with a sibling,
+// and false for a sleeping workspace's placeholder and for an unknown pane.
+func TestRetireSleepsAgreesWithRetirePane(t *testing.T) {
+	s, w1, _, p1, p2 := twoWorkspaces(t)
+	if !s.RetireSleeps(p1) || !s.RetireSleeps(p2) {
+		t.Fatal("RetireSleeps = false for a workspace's only pane")
+	}
+	if err := s.FocusWorkspace(w1); err != nil {
+		t.Fatalf("FocusWorkspace: %v", err)
+	}
+	sib, err := s.SplitPane(&p1, layout.Horizontal)
+	if err != nil {
+		t.Fatalf("SplitPane: %v", err)
+	}
+	if s.RetireSleeps(p1) || s.RetireSleeps(sib) {
+		t.Fatal("RetireSleeps = true for a pane with a sibling, which RetirePane closes")
+	}
+	if _, slept, err := s.RetirePane(sib); err != nil || slept {
+		t.Fatalf("RetirePane(sibling) = (%v, %v), want a plain close", slept, err)
+	}
+	// p1 is alone again, and retiring it now sleeps the workspace, as
+	// RetireSleeps says it will.
+	if !s.RetireSleeps(p1) {
+		t.Fatal("RetireSleeps = false once the sibling is gone")
+	}
+	if _, slept, err := s.RetirePane(p1); err != nil || !slept {
+		t.Fatalf("RetirePane = (%v, %v), want the workspace slept", slept, err)
+	}
+	placeholder := s.WorkspaceByID(w1).Tabs[0].RootPane
+	if s.RetireSleeps(placeholder) {
+		t.Error("RetireSleeps = true for a sleeping workspace's placeholder")
+	}
+	if s.RetireSleeps(9999) {
+		t.Error("RetireSleeps = true for an unknown pane")
+	}
+}

@@ -254,7 +254,10 @@ such sleep is logged at warning level, so it lands in `daemons.log`.
 awake workspace (sleeping needs an awake workspace to land on). The sweep simply
 skips what it is refused, and the auto-close does not arm there at all
 (`CanRetirePane`): an idle session cannot reap itself down to nothing, and the
-corpse still goes on the next sweep once there is somewhere else to be. A reap is an ordinary model mutation from there on — one `applyModel`
+corpse still goes on the next sweep once there is somewhere else to be. Where the
+auto-close does arm on a workspace's last pane, `pane_exited` carries
+`autoclose_sleeps` (`Session.RetireSleeps`, read each time the message is sent),
+and the header reads `— sleep in 7s` rather than `— close in 7s`. A reap is an ordinary model mutation from there on — one `applyModel`
 for the whole sweep, so the layout broadcast, the `pane_removed` events, and the
 debounced save all happen exactly as they would for a hand-issued close.
 
