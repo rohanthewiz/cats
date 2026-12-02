@@ -1,0 +1,22 @@
+// Cats builds in workspace mode so that an edit under buildbadge/ (a module of
+// its own, see buildbadge/go.mod) reaches the next `make` at once, with no tag
+// and no go.mod bump in between. Workspaces apply only to commands run inside
+// this checkout: a project that requires cats never reads this file, so
+// `go get github.com/rohanthewiz/cats@…` sees the plain buildbadge requirement
+// in go.mod. That is why this is a workspace and not a replace directive,
+// which `go install …@version` refuses outright.
+//
+// The cost is that builds here never test that pin. `make build-pinned`
+// (run in CI) builds with GOWORK=off to catch cats using buildbadge code newer
+// than its pinned tag.
+//
+// gen-trace is listed only because, with this file present, go commands run
+// inside any module the workspace does not list fail with "not one of the
+// workspace modules".
+go 1.26.1
+
+use (
+	.
+	./buildbadge
+	./scripts/icon/gen-trace
+)

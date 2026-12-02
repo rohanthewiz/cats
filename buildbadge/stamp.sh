@@ -5,7 +5,10 @@
 #   go build -ldflags "$(sh path/to/buildbadge/stamp.sh)" ./cmd/yourapp
 #
 # The one argument is buildbadge's import path, defaulting to where it lives in
-# cats. A project that copied the package into its own tree passes its path:
+# cats. A project that imports the module runs the copy of this script in its
+# module cache, which needs no argument and always matches the version being
+# linked (README.md, step 1). A project that copied the package into its own
+# tree passes its path:
 #
 #   go build -ldflags "$(sh internal/buildbadge/stamp.sh example.com/app/internal/buildbadge)" .
 #

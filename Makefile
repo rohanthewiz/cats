@@ -37,7 +37,14 @@ GIT_SUBJ  := $(shell git log -1 --pretty=%s 2>/dev/null | base64 | tr -d '\n')
 GIT_WHEN  := $(shell git log -1 --pretty=%cI 2>/dev/null)
 STAMP     := -ldflags "-X $(STAMP_PKG).hash=$(GIT_HASH) -X $(STAMP_PKG).subjectB64=$(GIT_SUBJ) -X $(STAMP_PKG).when=$(GIT_WHEN)"
 
-.PHONY: all vt vt-fresh build test jstest build-ghostty test-ghostty race-ghostty binaries \
+# The Go packages the untagged targets cover. buildbadge is a module of its own
+# (buildbadge/go.mod, joined to this one by go.work), and ./... stops at a
+# nested module's boundary even in workspace mode, so it is named beside ./...
+# or its tests would silently drop out of `make test`. The ghostty-tagged
+# targets keep plain ./...: buildbadge has no tagged code to test twice.
+PKGS := ./... ./buildbadge/...
+
+.PHONY: all vt vt-fresh build build-pinned test jstest build-ghostty test-ghostty race-ghostty binaries \
         local dist macapp macapp-client fmt-check vet vet-ghostty check clean
 
 all: binaries
@@ -83,10 +90,18 @@ vt-fresh:
 # --- untagged (no CGO — internal packages and stubs) --------------------------
 
 build:
-	go build ./...
+	go build $(PKGS)
 
 test:
-	go test ./...
+	go test $(PKGS)
+
+# go.work makes every build here use the buildbadge in this checkout, which is
+# what a developer editing it wants, but it hides what a project requiring cats
+# actually compiles: the buildbadge version go.mod pins. This builds that way.
+# It fails when cats uses buildbadge code newer than the pinned tag; the fix is
+# to tag buildbadge/vX.Y.Z and raise the pin (buildbadge/README.md, Releasing).
+build-pinned:
+	GOWORK=off go build ./...
 
 # The front-end's own tests. cmd/catway/web/js/ is one closure with no exports,
 # so these lift functions out of the part files and evaluate them against stubs
@@ -209,13 +224,13 @@ fmt-check:
 	  echo "gofmt needed:"; echo "$$bad"; exit 1; fi
 
 vet:
-	go vet ./...
+	go vet $(PKGS)
 
 vet-ghostty: vt-fresh
 	$(GHOSTTY) go vet $(TAGS) ./...
 
 # Everything CI runs, in order.
-check: fmt-check vet build test jstest vet-ghostty race-ghostty
+check: fmt-check vet build build-pinned test jstest vet-ghostty race-ghostty
 
 clean:
 	rm -rf bin dist

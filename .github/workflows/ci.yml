@@ -7,7 +7,9 @@ name: ci
 on:
   push:
     branches: ["**"]
-    tags-ignore: ["v*"] # tag builds are release.yml's job
+    # Release tags are release.yml's job. A buildbadge/vX.Y.Z tag only marks a
+    # commit that already ran CI when it reached its branch.
+    tags-ignore: ["v*", "buildbadge/v*"]
   pull_request:
     branches: [main]
 

@@ -126,6 +126,15 @@ to spot a stale install. It is a self-contained, shareable package (stdlib only,
 with the badge's JS and CSS embedded) — see `buildbadge/README.md` to drop the
 same badge into another Go web project.
 
+It is also a Go module of its own (`buildbadge/go.mod`, versions tagged
+`buildbadge/vX.Y.Z`), so a project importing it downloads that directory alone
+and inherits none of cats' requirements. Cats requires it like any other
+module, and the repository's `go.work` puts the in-tree copy in its place for
+every build run here, so an edit under `buildbadge/` needs no tag to reach the
+next `make`. `make build-pinned` (in CI) builds with `GOWORK=off` against the
+pinned tag instead, which is what a project requiring cats compiles. The
+release steps are in `buildbadge/README.md`.
+
 ```
 -ldflags "-X ...buildbadge.hash=<short sha> -X ...buildbadge.subjectB64=<base64 subject> -X ...buildbadge.when=<%cI commit time>"
 ```

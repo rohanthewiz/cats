@@ -7,7 +7,10 @@
 //
 // It exists to answer "is this install stale?" at a glance, and is written to
 // be lifted into any Go web project: stdlib only, no imports from the rest of
-// cats, its JS and CSS embedded. See README.md for the three-step setup.
+// cats, its JS and CSS embedded. It is a Go module of its own (go.mod here,
+// tagged buildbadge/vX.Y.Z), so an importer downloads this directory rather
+// than all of cats and inherits none of cats' requirements. See README.md for
+// the three-step setup.
 //
 //	link time      stamp.sh / Makefile ──-ldflags -X──▶ hash, subjectB64, when
 //	run time       Get() ──▶ Info{Hash, Subject, When, Dirty}
