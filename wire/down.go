@@ -756,11 +756,11 @@ func NewTheme(name string, colors map[string]string, font string) Theme {
 // answerable without leaving the pane you are working in.
 //
 // Groups are the section's subsections, in the order they are drawn. One per
-// provider that reports anything (claude, copilot), plus the host's own memory
-// last. The message is a LIST rather than a fixed set of named windows because
-// the providers do not meter alike: claude reports percentages of a 5-hour and
-// a weekly allowance, copilot reports counts with no allowance at all, and the
-// next one will do something else again. A struct with a field per window would
+// provider that reports anything (claude, copilot, gemini), plus the host's own
+// memory last. The message is a LIST rather than a fixed set of named windows
+// because the providers do not meter alike: claude reports percentages of a
+// 5-hour and a weekly allowance, copilot and gemini report counts with no
+// allowance at all, and the next one will do something else again. A struct with a field per window would
 // have to be widened for every provider added; a list is widened by the reader
 // that produces it.
 //
@@ -778,9 +778,9 @@ type Usage struct {
 
 // UsageGroup is one subsection: a heading and the rows drawn beneath it.
 //
-// ID is a detect.IdentifyAgent label ("claude", "copilot") for a provider, or
-// the literal "host" for the one group the server synthesises rather than reads
-// from a provider. That value is CLOSED, and a front-end may branch on it to
+// ID is a detect.IdentifyAgent label ("claude", "copilot", "gemini") for a
+// provider, or the literal "host" for the one group the server synthesises
+// rather than reads from a provider. That value is CLOSED, and a front-end may branch on it to
 // pick a warning scale: the same percentage does not mean the same thing on a
 // rate-limit window as on host memory, and only the group says which this is.
 // Every other ID is opaque — nothing downstream should enumerate providers.

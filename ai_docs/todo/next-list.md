@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-075
+**Next ID:** N-078
 
 ## Open
 
@@ -100,6 +100,24 @@ window were dated by grepping every session doc.
   `cmd/catway/web/js/`. Go through them and pass `{ ms: FAIL_TOAST_MS }` where
   the toast is an error, especially after a wait (worktree create, plugin
   install, a host command).
+
+- **N-075** · raised `2026-1201-2358-gemini-usage-group` · value high
+  The local libghostty-vt build is stale. `third_party/libghostty-vt/zig-out`
+  dates from 2026-07-19, before `9d9730f` (2026-10-22) fixed the u3 grapheme
+  length that overran Go's buffer. The vendored source has the fix, but the
+  library was never rebuilt from it in this checkout. So
+  `TestLongGraphemeCluster` panics in `AppendGraphemes` (confirmed on a clean
+  `266b471`), `make check` fails at `race-ghostty`, and any cathost or catway
+  built here (`make macapp`) would ship the heap overrun again. Fix: `make vt`
+  (`scripts/build-libghostty-vt.sh`), then `make check`.
+
+- **N-076** · raised `2026-1201-2358-gemini-usage-group` · value low
+  The GEMINI usage group (`cmd/catway/geminiusage.go`) shows 5 hr / Week token
+  counts only because the claude and copilot groups do. Gemini's real limits
+  are requests per minute and per day. A "24 hr · reqs" row, one per model
+  message that carries tokens (each is one API call), would track the number
+  that actually runs out. It would still be a rolling 24 hours, not Google's
+  daily reset, which is not on disk. Offered, not yet chosen.
 
 ## Validate
 
@@ -380,6 +398,16 @@ and `raised`.
   but is something else. The "already exists" toast should stay about 10s.
   Then try a fresh clone of a small repo into a new folder.
 
+- **N-077** · raised `2026-1201-2358-gemini-usage-group` · value low
+  Live check of the GEMINI usage group. Gemini CLI is not installed on the
+  machine it was written on, so the reader was built against gemini-cli
+  `main`'s `chatRecordingService.ts` and tested with fixtures shaped like it.
+  On a machine with gemini: run a few turns (one with a tool call, and a
+  sub-agent if possible), then check that USAGE shows GEMINI under COPILOT and
+  that the Week figure is close to the session totals gemini's `/stats`
+  prints. If it reads 2-3x high, the per-id dedup has stopped matching how
+  gemini re-appends a message.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -393,6 +421,10 @@ unchanged.
   read its history. A reader for codex (and the other agents in the AGENT_HUE
   table) is one table entry each, once their on-disk history format is known.
   The same entry would also give those panes a model in the header.
+  Gemini's format is now known (updated `2026-1201-2358-gemini-usage-group`). `geminiusage.go`'s header
+  documents it: `~/.gemini/tmp/<project>/chats/session-*.jsonl`, with
+  `"type":"gemini"` records carrying `model` and `tokens`. A gemini entry would
+  read the last such record for the pane's project.
 
 ## Non-goals
 

@@ -127,7 +127,14 @@ const (
 // the poll takes whatever history the ring holds at the moment it fires.
 func (o *orch) runUsage() {
 	est := newUsageEstimator(o.claudeProjects)
-	cop := newCopilotEstimator(copilotStateDir())
+	// The providers read purely off this machine's state trees, in the order
+	// their groups are drawn. Built once, here, because each one carries
+	// incremental sweep state (offsets, dedup keys) that only pays off when it
+	// survives from one poll to the next.
+	locals := []localUsage{
+		newCopilotEstimator(copilotStateDir()),
+		newGeminiEstimator(geminiTempDirs()),
+	}
 	cpu := hostmeter.NewSampler()
 	go cpu.Run()
 	// Owned by this goroutine alone, like the estimators beside it: the poll is
@@ -135,7 +142,7 @@ func (o *orch) runUsage() {
 	// have a run of failures to remember.
 	var back usageBackoff
 	for {
-		msg := readUsage(est, cop, cpu, &back).WithReadAt(time.Now())
+		msg := readUsage(est, locals, cpu, &back).WithReadAt(time.Now())
 		o.post(func() { o.setUsage(msg) })
 
 		tick := time.NewTimer(o.usageWait())
@@ -289,25 +296,42 @@ func (o *orch) setUsage(m browserproto.Usage) {
 // anything, with the host's own memory last.
 //
 // The order is fixed rather than sorted, because it is a reading order: claude
-// first because it is the one with real percentages, copilot after it, and the
-// machine itself at the bottom because it answers a different question from the
-// two above it. A provider that reports nothing on this host contributes no
-// group at all — an empty heading would say "copilot spent nothing" where the
-// truth is "there is no copilot here".
+// first because it is the one with real percentages, then the local-only
+// providers in the order runUsage lists them (copilot, gemini), and the machine
+// itself at the bottom because it answers a different question from the groups
+// above it. A provider that reports nothing on this host contributes no group at
+// all — an empty heading would say "copilot spent nothing" where the truth is
+// "there is no copilot here".
 //
 // The host group does not depend on any account: a machine with no claude login
 // still has a memory ceiling worth watching, and the row should not disappear
 // because a token expired.
-func readUsage(claude *usageEstimator, copilot *copilotEstimator, cpu *hostmeter.Sampler, back *usageBackoff) browserproto.Usage {
+func readUsage(claude *usageEstimator, locals []localUsage, cpu *hostmeter.Sampler, back *usageBackoff) browserproto.Usage {
 	now := time.Now()
 	groups := []browserproto.UsageGroup{claudeUsageGroup(claude, back, now)}
-	if g, ok := copilot.group(now); ok {
-		groups = append(groups, g)
+	for _, l := range locals {
+		if g, ok := l.group(now); ok {
+			groups = append(groups, g)
+		}
 	}
 	if g, ok := hostUsageGroup(cpu); ok {
 		groups = append(groups, g)
 	}
 	return browserproto.NewUsage(groups)
+}
+
+// localUsage is a provider whose group is read entirely off this machine's own
+// state — no account, no network, no backoff — so it has nothing to say to the
+// poll but its group. Copilot and gemini fit it; claude does not, because its
+// group depends on the account read and the backoff that paces it, and it is
+// always drawn rather than withheld.
+//
+// An interface rather than a growing parameter list: each provider added was
+// another argument to readUsage and another literal append in its body, where
+// a provider is now one entry in runUsage's list. group reports false when the
+// provider has no state tree on this host at all, which withholds the heading.
+type localUsage interface {
+	group(now time.Time) (browserproto.UsageGroup, bool)
 }
 
 // claudeUsageGroup is the CLAUDE subsection: the account when its credential and
