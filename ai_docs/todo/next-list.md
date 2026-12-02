@@ -47,13 +47,6 @@ window were dated by grepping every session doc.
   command ledger and HISTORY) has not been run on this machine; the plain
   `shellinit` eval only covers PATH. This is a user action.
 
-- **N-010** · raised `2026-0914-1051-ced-cats-bin-dir` · value low
-  ced repo: whether the Makefile's `alt` target (installs `~/bin/ce`) stays
-  is the user's call. Corrected 2026-10-13: the Homebrew half was already
-  done in ced `84e60d3` (2026-09-14), and the `install.sh` half went with
-  N-019's retirement of the release pipeline (ced `2176e90`), which
-  deleted the script and its README section.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -387,6 +380,13 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-010** · raised `2026-0914-1051-ced-cats-bin-dir` ·
+  closed 2026-12-02, `2026-1202-1402-n010-ced-make-alt-kept`. Kept, which
+  was the user's call; ced is unchanged. The user added the target
+  (ced `e917b20`). Its comment no longer mentions a brew-installed ced: it
+  now says it keeps a personal `~/bin/ce` build beside the plugin's
+  `~/.cats/bin/ced`. ced's README has listed `make alt` since 2026-12-01.
 
 - **N-079** · raised `2026-1202-1125-n063-buildbadge-own-module` ·
   closed 2026-12-02, `2026-1202-1125-n063-buildbadge-own-module`. gonotes
