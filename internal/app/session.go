@@ -698,6 +698,8 @@ func (s *Session) SetWorkspaceFlag(id string, f *flags.Flag) (bool, error) {
 // them to without a read-modify-write race across two calls. The patch runs
 // on a copy, so the change check is a plain comparison and a patch that sets
 // a field to what it already was is a no-op the caller can skip broadcasting.
+// The copy is a Clone, since Env is a map and a patch that edited it in place
+// would otherwise change the live settings before the comparison could see it.
 //
 // The resolved id is returned because "" is the common case from the CLI, and
 // the backend's reaction (re-asking the sync dot) is per workspace.
@@ -710,9 +712,9 @@ func (s *Session) UpdateWorkspaceSettings(id string, patch func(*workspace.Setti
 		}
 	}
 	ws := s.workspaces[i]
-	next := ws.Settings
+	next := ws.Settings.Clone()
 	patch(&next)
-	if next == ws.Settings {
+	if next.Equal(ws.Settings) {
 		return ws.ID, false, nil
 	}
 	ws.SetSettings(next)

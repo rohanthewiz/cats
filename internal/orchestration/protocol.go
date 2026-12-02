@@ -550,11 +550,18 @@ func NewRequestWorktree(id uint64, req worktree.OpRequest) RequestWorktree {
 // omitempty field rather than a new feature flag: a daemon from before it
 // existed ignores the key and answers for main/master, and its reply names the
 // branch it compared, so the tooltip still says truthfully what the dot means.
+//
+// Remote is the workspace's configured sync remote ("" = the branch's own
+// remote, else origin; see gitsync.ResolveAgainst), additive on the same terms:
+// an older daemon compares its automatic remote and its reply names that one.
+// Set on the value NewRequestGitSync returns rather than passed to it, so the
+// constructor keeps the shape its callers and tests already use.
 type RequestGitSync struct {
 	Type   MessageType `json:"type"`
 	ID     uint64      `json:"id"`
 	Dir    string      `json:"dir"`
 	Branch string      `json:"branch,omitempty"`
+	Remote string      `json:"remote,omitempty"`
 }
 
 func NewRequestGitSync(id uint64, dir, branch string) RequestGitSync {

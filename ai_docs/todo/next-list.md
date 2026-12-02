@@ -71,14 +71,6 @@ window were dated by grepping every session doc.
   itself would then need the tag (or a workspace) to edit both together, and
   the `go get cats@…` flow in cats-mobile must not see a `replace`.
 
-- **N-067** · raised `2026-1021-1050-workspace-settings-dev-branch` · value low
-  More workspace settings for the "settings…" dialog, suggested and not yet
-  chosen: default host (`HostID`, only pickable at create today), the remote
-  the sync dot compares (`upstream` for forks), a start dir / env for new
-  tabs, and a default agent mode for clean/sleep. Each is one field on
-  `workspace.Settings`, one pointer on `WorkspaceSettingsParams`, one dialog
-  row and one `set-ws` key.
-
 - **N-076** · raised `2026-1201-2358-gemini-usage-group` · value low
   The GEMINI usage group (`cmd/catway/geminiusage.go`) shows 5 hr / Week token
   counts only because the claude and copilot groups do. Gemini's real limits
@@ -190,6 +182,11 @@ and `raised`.
     dialog's **update** opens an "update <id>" tab whose clean exit closes
     it. The badge should drop by one about 30s later without reopening
     anything.
+  - the workspace settings dialog's env box (`2026-1202-1051-n067-more-workspace-settings`),
+    checked so far in headless Chrome only. In the WKWebView, a plain Enter
+    in the box adds a line and ⌘Enter saves. The risk is that an app menu
+    item claims ⌘Enter before the page sees it. The box also resizes
+    vertically only.
 
 - **N-012** · raised `2026-0916-1547-peer-sync` · value low
   Cross-OS home translation in peer sync is unit-tested only; the first
@@ -412,6 +409,25 @@ Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
+- **N-067** · raised `2026-1021-1050-workspace-settings-dev-branch` ·
+  closed 2026-12-02, `2026-1202-1051-n067-more-workspace-settings`. The user
+  chose three of the four settings, and all three were built:
+  - `sync_remote`: the remote the dot compares, via `gitsync.ResolveAgainst`,
+    carried as `RequestGitSync.Remote`.
+  - `idle_agents` (leave/park): an omitted `agents` on clean/sleep follows it.
+    The browser rows now send `leave` explicitly, and the sleep dialog opens
+    on the setting.
+  - `start_dir` + `env`: applied in `createPane`. A new tab with a start dir
+    skips the neighbour-cwd inheritance. Restored panes and wake-resumed
+    agents keep their own directory. `CATS_*` names are refused, and also
+    skipped at spawn. A worktree inherits all of them, with an absolute start
+    dir inside the source checkout rebased (`Settings.ForCheckout`).
+
+  Each setting has a dialog row (env in a new multi-line field, ⌘Enter saves)
+  and a `set-ws` key. Default host was not chosen. Changing `HostID` after
+  creation would leave the workspace's folder naming a path on the old
+  machine, so it would be a "move workspace to another host" feature, not a
+  setting.
 - **N-066** · raised `2026-1021-1050-workspace-settings-dev-branch` ·
   closed 2026-12-02, `2026-1202-1024-n066-worktree-base-dev-branch`. `worktree.create` now starts the new branch at the
   anchor pane's workspace's development branch (`Settings.DevBranch`), else

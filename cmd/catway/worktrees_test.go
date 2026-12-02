@@ -202,14 +202,26 @@ func TestWorktreeCreateStartsAtTheDevBranch(t *testing.T) {
 	d := o.hosts[testRemoteHost]
 	d.setFeatures([]string{orchestration.FeatureWorktree})
 
+	// The rest of the settings ride along too; the start directory is an
+	// absolute path inside the source checkout, which the new workspace must
+	// get rebased (relative) rather than verbatim — see Settings.ForCheckout.
+	var srcDir string
 	syncPost(o, func() {
 		src := o.session.PaneWorkspace(layout.PaneID(remotePane))
+		srcDir = src.IdentityCwd
 		if _, _, err := o.session.UpdateWorkspaceSettings(src.ID, func(s *workspace.Settings) {
 			s.DevBranch = "develop"
+			s.SyncRemote = "upstream"
+			s.IdleAgents = workspace.IdleAgentsPark
+			s.StartDir = srcDir + "/web"
+			s.Env = map[string]string{"NODE_ENV": "development"}
 		}); err != nil {
 			t.Errorf("UpdateWorkspaceSettings: %v", err)
 		}
 	})
+	if srcDir == "" {
+		t.Fatal("the source workspace has no folder; the start-dir rebase below would not be exercised")
+	}
 
 	// list: the same base fields travel, and the resolved base comes back.
 	lr := &hostGuardResponder{}
@@ -251,9 +263,19 @@ func TestWorktreeCreateStartsAtTheDevBranch(t *testing.T) {
 		t.Fatalf("create result = %+v, want base develop", r)
 	}
 	syncPost(o, func() {
+		want := workspace.Settings{
+			DevBranch:  "develop",
+			SyncRemote: "upstream",
+			IdleAgents: workspace.IdleAgentsPark,
+			StartDir:   "web", // rebased onto the new checkout
+			Env:        map[string]string{"NODE_ENV": "development"},
+		}
 		for _, ws := range o.session.Workspaces() {
-			if ws.ID == res.Workspace && ws.Settings.DevBranch != "develop" {
-				t.Errorf("new workspace settings = %+v, want the source's dev branch inherited", ws.Settings)
+			if ws.ID == res.Workspace && !ws.Settings.Equal(want) {
+				t.Errorf("new workspace settings = %+v, want %+v", ws.Settings, want)
+			}
+			if ws.ID == res.Workspace && ws.StartDir() != "/srv/wt/feature-y/web" {
+				t.Errorf("new workspace start dir = %q, want it inside the new checkout", ws.StartDir())
 			}
 		}
 	})

@@ -599,6 +599,26 @@ func TestGitSyncAnswersFromTheDaemonsFilesystem(t *testing.T) {
 	if dev.ID != 13 || dev.Status.Branch != "develop" {
 		t.Fatalf("result = %+v, want id 13 compared on develop", dev)
 	}
+
+	// A configured sync remote rides the request the same way: the repository
+	// has no "upstream", so the state stays unknown, but the reply names the
+	// remote the daemon was told to ask rather than its automatic origin.
+	req := NewRequestGitSync(14, repo, "develop")
+	req.Remote = "upstream"
+	if err := WriteMessage(c, req); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	typ, payload = readEvent(t, c)
+	if typ != MsgGitSyncResult {
+		t.Fatalf("answer = %q, want git_sync_result", typ)
+	}
+	var up GitSyncResult
+	if err := json.Unmarshal(payload, &up); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if up.ID != 14 || up.Status.Remote != "upstream" || up.Status.Branch != "develop" {
+		t.Fatalf("result = %+v, want id 14 compared on develop against upstream", up)
+	}
 }
 
 // A worktree command is answered by the machine whose disk holds the checkout,

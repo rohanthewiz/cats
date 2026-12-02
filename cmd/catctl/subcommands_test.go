@@ -156,6 +156,29 @@ func TestBuildSetWorkspace(t *testing.T) {
 	buildErr(t, "set-ws", []string{"dev-branch", "develop"})      // and so is the id
 	buildErr(t, "set-ws", []string{"w2", "colour", "red"})        // unknown setting
 	buildErr(t, "set-ws", []string{"w2", "dev-branch", "a", "b"}) // one value
+
+	// The other single-value settings: one value sets, none resets.
+	buildOK(t, "set-ws", []string{"w2", "sync-remote", "upstream"},
+		app.WorkspaceSettingsParams{ID: "w2", SyncRemote: str("upstream")})
+	buildOK(t, "set-ws", []string{"w2", "idle-agents", "park"},
+		app.WorkspaceSettingsParams{ID: "w2", IdleAgents: str("park")})
+	buildOK(t, "set-ws", []string{"w2", "start-dir", "my dir/web"}, // quoted by the shell: one word
+		app.WorkspaceSettingsParams{ID: "w2", StartDir: str("my dir/web")})
+	buildOK(t, "set-ws", []string{"w2", "start-dir"},
+		app.WorkspaceSettingsParams{ID: "w2", StartDir: str("")})
+	buildErr(t, "set-ws", []string{"w2", "start-dir", "my", "dir"}) // unquoted: refused, not joined
+
+	// env takes the whole set as KEY=VALUE words; a value may hold '=' itself.
+	env := func(m map[string]string) *map[string]string { return &m }
+	buildOK(t, "set-ws", []string{"w2", "env", "NODE_ENV=dev", "OPTS=a=b", "EMPTY="},
+		app.WorkspaceSettingsParams{ID: "w2", Env: env(map[string]string{"NODE_ENV": "dev", "OPTS": "a=b", "EMPTY": ""})})
+	// No words clears it — on the wire an empty object, not an absent key.
+	if raw, _ := sc.build([]string{"w2", "env"}); string(raw) != `{"id":"w2","env":{}}` {
+		t.Fatalf("env reset params = %s, want env present and empty", raw)
+	}
+	buildErr(t, "set-ws", []string{"w2", "env", "NOEQUALS"}) // not KEY=VALUE
+	buildErr(t, "set-ws", []string{"w2", "env", "=x"})       // no key
+	buildErr(t, "set-ws", []string{"w2", "env", "A=1", "A=2"})
 }
 
 // clean-ws / sleep-ws: an optional id first, then the agent mode; wake-ws
@@ -166,6 +189,10 @@ func TestBuildCleanWorkspace(t *testing.T) {
 		buildOK(t, verb, []string{"w2"}, app.CleanWorkspaceParams{ID: "w2"})
 		buildOK(t, verb, []string{"park"}, app.CleanWorkspaceParams{Agents: "park"})
 		buildOK(t, verb, []string{"w2", "park"}, app.CleanWorkspaceParams{ID: "w2", Agents: "park"})
+		// leave is spelled out to override a workspace whose setting is park.
+		buildOK(t, verb, []string{"leave"}, app.CleanWorkspaceParams{Agents: "leave"})
+		buildOK(t, verb, []string{"w2", "leave"}, app.CleanWorkspaceParams{ID: "w2", Agents: "leave"})
+		buildErr(t, verb, []string{"w2", "leave", "more"}) // leave takes nothing
 		buildOK(t, verb, []string{"w2", "run", "/exit"}, app.CleanWorkspaceParams{ID: "w2", Agents: "command", Command: "/exit"})
 		buildOK(t, verb, []string{"run", "/compact", "then", "rest"}, app.CleanWorkspaceParams{Agents: "command", Command: "/compact then rest"})
 		buildErr(t, verb, []string{"w2", "run"})          // run needs its text

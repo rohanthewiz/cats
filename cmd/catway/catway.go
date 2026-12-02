@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1309,6 +1310,16 @@ func (o *orch) syncDaemon() {
 func (o *orch) createPane(rt *paneRuntime) {
 	cp := orchestration.NewCreatePane(rt.id, rt.cols, rt.rows)
 	cp.Cwd = o.paneCwd(rt.id)
+	// A pane with no more specific directory starts in the workspace's start
+	// directory when one is set (Settings.StartDir). Everything more specific
+	// is applied below and overrides it — a restored pane's saved cwd, an
+	// agent resuming where its conversation lives, a staged cwd (tab.create's
+	// explicit one, or a split's inherited one) — so what reaches this
+	// default is a new tab, the shell a wake starts, or a split whose source
+	// directory was unknown.
+	if dir := o.paneStartDir(rt.id); dir != "" {
+		cp.Cwd = dir
+	}
 	cp.CellWidthPx, cp.CellHeightPx = o.cellW, o.cellH
 	// Arm the integration hooks: every pane learns the hook-report socket and
 	// its own public handle (WS7's catctl installers plant hooks that read
@@ -1322,6 +1333,25 @@ func (o *orch) createPane(rt *paneRuntime) {
 	// agent's state onto someone else's panes.
 	pub, _ := o.session.PublicPaneID(layout.PaneID(rt.id))
 	cp.Env = paneEnvMap(o.hookSocketFor(rt), rt.id, pub)
+	// The workspace's own environment (Settings.Env) goes UNDER cats's
+	// variables: it is laid down first and the per-pane ones copied over it.
+	// Reserved CATS_* names are skipped outright rather than merely
+	// overwritten, because not every one of them is set on every pane (the
+	// control socket can be empty, a plugin id is set only for a plugin) and
+	// an unshadowed one would repoint a pane's tooling or make a shell pass
+	// for a plugin. NormalizeEnv refuses them already; this is what keeps it
+	// true for a session file edited by hand. A tab.create's own env, merged
+	// further down, still wins over all of it — the more specific request.
+	if wsEnv := o.paneWorkspaceEnv(rt.id); len(wsEnv) > 0 {
+		merged := make(map[string]string, len(wsEnv)+len(cp.Env))
+		for k, v := range wsEnv {
+			if !workspace.ReservedEnvName(k) {
+				merged[k] = v
+			}
+		}
+		maps.Copy(merged, cp.Env)
+		cp.Env = merged
+	}
 	// Export the control socket alongside the hook env: in-pane automation
 	// (cats-todo, plugin binaries launched via tab.create) resolves the socket
 	// from CATS_CONTROL_SOCKET, which must hold even when catway listens on a
@@ -1357,13 +1387,23 @@ func (o *orch) createPane(rt *paneRuntime) {
 		cp.Env[ctlproto.SocketEnvVar] = ctlVal
 	}
 	if o.hostOf(rt).connected() {
+		restoredCwd := false
 		if cwd, ok := o.restoredCwds[rt.id]; ok {
 			cp.Cwd = cwd
+			restoredCwd = true
 			delete(o.restoredCwds, rt.id)
 		}
 		if argv, ok := o.resumePlans[rt.id]; ok {
 			cp.Command, cp.Args = argv[0], argv[1:]
 			delete(o.resumePlans, rt.id)
+			// An agent resumed by wake (no saved cwd of its own) goes back to
+			// the workspace's folder, where wake has always started it — not
+			// to the start directory. Several agents find a conversation by
+			// the directory they run in (claude keys sessions by project
+			// path), so a resume in a different directory starts a blank one.
+			if !restoredCwd {
+				cp.Cwd = o.paneCwd(rt.id)
+			}
 			// The resuming pane keeps its ref live so the next snapshot still
 			// carries it (cats's set_persisted_agent_session on restore).
 			if s, ok := o.restoredAgents[rt.id]; ok {
@@ -1455,6 +1495,35 @@ func (o *orch) createPane(rt *paneRuntime) {
 		o.cancelAutoclose(rt)
 		o.sendVisible(rt.id, browserproto.NewPaneRespawned(rt.id))
 	}
+}
+
+// paneStartDir is the workspace start directory a fresh pane opens in, or ""
+// when there is none to apply: no setting, or a pane that is not on the
+// workspace's own host. The setting names a path on that host — the same
+// ownership rule paneCwd applies to the workspace's folder, including its
+// refusal to hand out a path for a host that has left the roster.
+func (o *orch) paneStartDir(pid uint32) string {
+	ws := o.session.PaneWorkspace(layout.PaneID(pid))
+	if ws == nil {
+		return ""
+	}
+	dir := ws.StartDir()
+	if dir == "" || !o.workspaceHostOwns(ws, o.paneHostID(pid)) {
+		return ""
+	}
+	return dir
+}
+
+// paneWorkspaceEnv is the extra environment the pane's workspace gives every
+// pane it spawns (Settings.Env); nil when there is none. Unlike the start
+// directory it is not host-scoped: a variable is not a path on one machine's
+// disk, and a pane placed on another host is still working in this
+// workspace. The map is the model's own and must only be read.
+func (o *orch) paneWorkspaceEnv(pid uint32) map[string]string {
+	if ws := o.session.PaneWorkspace(layout.PaneID(pid)); ws != nil {
+		return ws.Settings.Env
+	}
+	return nil
 }
 
 // paneCwd is the directory a pane's PTY spawns in: its owning workspace's
@@ -1762,8 +1831,15 @@ func (o *orch) BroadcastFlags() {
 // WorkspaceSettingsChanged implements app.Backend: a workspace's preferences
 // changed (workspace.settings). The layout carries them, so every window's
 // settings dialog opens on the new values; the save is armed because they are
-// durable; and the sync dot is re-asked, since the development branch is the
-// very thing it compares. Loop goroutine — the dispatcher runs there.
+// durable; and the sync dot is re-asked, since the development branch and the
+// sync remote are the very pair it compares. Loop goroutine — the dispatcher
+// runs there.
+//
+// The resweep is unconditional, even for a change to a setting the dot does
+// not read (the env, say): the backend is not told which field moved, and the
+// price is one extra sweep per hand edit in a dialog. The start directory and
+// the env need nothing here at all — they are read at the next spawn, and a
+// running shell keeps the directory and environment it was started with.
 func (o *orch) WorkspaceSettingsChanged(wsID string) {
 	o.broadcastLayouts()
 	o.saveSoon()

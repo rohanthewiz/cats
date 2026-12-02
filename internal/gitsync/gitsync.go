@@ -127,11 +127,29 @@ func Resolve(ctx context.Context, dir string) Status {
 // could not be read as an option, but a malformed one would fail git's own
 // parse and land on Unknown without saying why.
 func ResolveBranch(ctx context.Context, dir, branch string) Status {
+	return ResolveAgainst(ctx, dir, branch, "")
+}
+
+// ResolveAgainst is ResolveBranch compared with a named remote: the
+// workspace's configured sync remote (workspace.Settings.SyncRemote), for a
+// fork whose trunk tracks origin but whose question is "has upstream moved?".
+// "" is the automatic choice — the branch's configured remote, else origin.
+//
+// Like a named branch, a named remote is taken at its word: one the checkout
+// does not have makes ls-remote fail and the state Unknown, with Status.Remote
+// still naming it so the tooltip says which remote could not be asked.
+//
+// The name must already be a valid remote name (workspace.NormalizeSyncRemote);
+// it reaches ls-remote after "--", so it could not be read as an option even
+// unchecked.
+func ResolveAgainst(ctx context.Context, dir, branch, remote string) Status {
 	branch, local := trunk(ctx, dir, branch)
 	if branch == "" {
 		return Status{}
 	}
-	remote := remoteFor(ctx, dir, branch)
+	if remote == "" {
+		remote = remoteFor(ctx, dir, branch)
+	}
 	st := Status{Branch: branch, Remote: remote}
 
 	sha := remoteTip(ctx, dir, remote, branch)

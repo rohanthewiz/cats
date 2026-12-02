@@ -84,13 +84,16 @@ const (
 
 // gitSyncTarget is one workspace to resolve: its public id, the directory that
 // IS the workspace as far as the sidebar is concerned, the host that owns
-// that directory, and the branch to compare ("" = automatic main/master; the
-// workspace's development-branch setting otherwise).
+// that directory, the branch to compare ("" = automatic main/master; the
+// workspace's development-branch setting otherwise), and the remote to compare
+// it with ("" = the branch's own remote, else origin; the sync-remote setting
+// otherwise).
 type gitSyncTarget struct {
 	ws     string
 	dir    string
 	host   string
 	branch string
+	remote string
 }
 
 // gitSyncPlan is one sweep's division of labour. Split at planning time, on the
@@ -217,7 +220,7 @@ func (o *orch) gitSyncPlan() gitSyncPlan {
 			// state a detach produces (see workspaceHostOwns).
 			continue
 		}
-		t := gitSyncTarget{ws: ws.ID, dir: dir, host: host, branch: ws.Settings.DevBranch}
+		t := gitSyncTarget{ws: ws.ID, dir: dir, host: host, branch: ws.Settings.DevBranch, remote: ws.Settings.SyncRemote}
 		switch {
 		case o.hostByID(host).supports(orchestration.FeatureGitSync):
 			p.viaHost = append(p.viaHost, t)
@@ -262,7 +265,9 @@ func (o *orch) requestWorkspaceGit(gen uint64, t gitSyncTarget) {
 	o.nextGitSyncReq++
 	id := o.nextGitSyncReq
 	o.registerPending(gitSyncResponder{orch: o, gen: gen, ws: t.ws}, gitSyncKey(t.host, id))
-	o.hostByID(t.host).send(orchestration.NewRequestGitSync(id, t.dir, t.branch))
+	req := orchestration.NewRequestGitSync(id, t.dir, t.branch)
+	req.Remote = t.remote
+	o.hostByID(t.host).send(req)
 }
 
 // gitSyncResponder turns one daemon reply into one collected result.
@@ -306,7 +311,7 @@ func (o *orch) resolveWorkspaceGit(gen uint64, targets []gitSyncTarget) {
 		sem <- struct{}{}
 		go func(i int, t gitSyncTarget) {
 			defer func() { <-sem; wg.Done() }()
-			results[i] = gitSyncResult{ws: t.ws, st: gitsync.ResolveBranch(context.Background(), t.dir, t.branch)}
+			results[i] = gitSyncResult{ws: t.ws, st: gitsync.ResolveAgainst(context.Background(), t.dir, t.branch, t.remote)}
 		}(i, t)
 	}
 	wg.Wait()
@@ -394,7 +399,7 @@ func (o *orch) broadcastWorkspaceGit() { o.broadcast(o.workspaceGitMsg()) }
 // resweepWorkspaceGit (loop goroutine) throws away what is known about one
 // workspace's sync state and starts a fresh sweep at once — for a change that
 // makes the cached answer wrong rather than merely old, which today is a new
-// development branch (see WorkspaceSettingsChanged).
+// development branch or sync remote (see WorkspaceSettingsChanged).
 //
 // The cached entry goes first, so the dot drops to uncoloured immediately
 // instead of showing "main: synced" for a workspace now configured to track

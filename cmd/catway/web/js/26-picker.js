@@ -302,7 +302,8 @@
       const body = document.createElement("div"); body.className = "body";
       const pickers = new Map(); // input -> picker api
       // A field is a text input unless it carries `choices`, in which case it is
-      // a <select> over [{value,label}]. Both expose .value, so submit still
+      // a <select> over [{value,label}], or `rows`, in which case it is a
+      // multi-line <textarea>. Both expose .value, so submit still
       // reads the row uniformly and callers stay unaware of which kind they got
       // — the point of putting the choice here rather than hand-rolling a
       // second dialog for the one prompt that needs a list (new workspace's
@@ -320,6 +321,14 @@
             input.appendChild(o);
           }
           input.value = f.value || "";
+        } else if (f.rows) {
+          // A multi-line text field (`rows` lines tall): a value that is a
+          // list one item per line, which today is a workspace's env as
+          // KEY=VALUE lines. Enter has to be a newline in it, so submitting
+          // from here is ⌘/Ctrl+Enter — see the keydown handler below.
+          input = document.createElement("textarea");
+          input.rows = f.rows; input.value = f.value || ""; input.spellcheck = false;
+          if (f.placeholder) input.placeholder = f.placeholder;
         } else {
           input = document.createElement("input");
           input.type = "text"; input.value = f.value || ""; input.spellcheck = false;
@@ -367,6 +376,10 @@
           e.stopPropagation();
           const pk = pickers.get(input);
           if (pk && pk.key(e)) { e.preventDefault(); return; }
+          // In a multi-line field a plain Enter is the newline the user is
+          // typing, so it is left to the textarea; the modifier form submits,
+          // the convention for a form with a text area in it.
+          if (e.key === "Enter" && input.tagName === "TEXTAREA" && !(e.metaKey || e.ctrlKey)) return;
           if (e.key === "Enter") { e.preventDefault(); submit(); }
           else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
         });

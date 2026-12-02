@@ -94,8 +94,11 @@ func (o *orch) startWorktreeCreate(c *client, r app.Responder, p app.WorktreeCre
 	}
 	// Captured at request time, with the cwd: the request and the settings
 	// the new workspace inherits must describe the same source workspace, even
-	// if that workspace's settings are edited while git runs.
-	settings := o.anchorSettings(pid)
+	// if that workspace's settings are edited while git runs. ForCheckout
+	// rebases an absolute start directory inside the source folder onto the
+	// new checkout (see Settings.ForCheckout); everything else is the same
+	// repository's settings and carries over as is.
+	settings := o.anchorSettings(pid).ForCheckout(o.anchorWorkspaceDir(pid))
 	o.runWorktreeOp(r, host, worktree.OpRequest{
 		Op:        worktree.OpCreate,
 		Cwd:       o.anchorPaneCwd(p.Pane),
@@ -121,11 +124,12 @@ func (o *orch) startWorktreeCreate(c *client, r app.Responder, p app.WorktreeCre
 		}
 		_ = o.session.RenameWorkspace(id, branch)
 		// The checkout is another working tree of the same repository — same
-		// refs, same trunk — so the new workspace inherits the source's
-		// settings. Without this a project configured for "develop" would
-		// open its worktree with a sync dot comparing main, and a worktree
-		// made from that worktree would start from main too. Set before
-		// applyModel, so the snapshot and the first git sweep already see it.
+		// refs, same trunk, same remotes — so the new workspace inherits the
+		// source's settings. Without this a project configured for "develop"
+		// would open its worktree with a sync dot comparing main, and a
+		// worktree made from that worktree would start from main too. Set
+		// before applyModel, so the snapshot, the first git sweep and the
+		// first pane's spawn (start directory, env) already see it.
 		if !settings.IsZero() {
 			_, _, _ = o.session.UpdateWorkspaceSettings(id, func(s *workspace.Settings) { *s = settings })
 		}
@@ -341,6 +345,16 @@ func (o *orch) anchorSettings(pid uint32) workspace.Settings {
 		return ws.Settings
 	}
 	return workspace.Settings{}
+}
+
+// anchorWorkspaceDir is the folder of the workspace the anchor pane belongs
+// to (its IdentityCwd), "" when it belongs to none. worktree.create rebases the
+// inherited start directory against it. Loop-goroutine only.
+func (o *orch) anchorWorkspaceDir(pid uint32) string {
+	if ws := o.session.PaneWorkspace(layout.PaneID(pid)); ws != nil {
+		return ws.IdentityCwd
+	}
+	return ""
 }
 
 // anchorPane is which pane a pane-addressed command anchors on: the one it

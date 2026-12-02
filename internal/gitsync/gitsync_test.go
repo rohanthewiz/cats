@@ -208,6 +208,45 @@ func TestResolveUsesConfiguredRemote(t *testing.T) {
 	_ = bare
 }
 
+// The fork case the sync-remote setting exists for: main tracks origin (the
+// fork) and is level with it, while upstream — the project — has moved on.
+// Automatic compares origin and says synced; naming upstream asks the question
+// a fork's owner actually has, and gets "behind".
+func TestResolveAgainstNamedRemote(t *testing.T) {
+	clone, upstream := fixture(t)
+	// The fork: a second bare repository seeded from the clone, which the
+	// clone's main then tracks as origin. upstream keeps the original.
+	fork := filepath.Join(t.TempDir(), "fork.git")
+	run(t, filepath.Dir(fork), "init", "--bare", "--initial-branch=main", fork)
+	run(t, clone, "remote", "rename", "origin", "upstream")
+	run(t, clone, "remote", "add", "origin", fork)
+	run(t, clone, "push", "-u", "origin", "main")
+	// Somebody lands a commit on the project.
+	other := otherClone(t, upstream)
+	commit(t, other, "theirs")
+	run(t, other, "push", "origin", "main")
+
+	auto := ResolveAgainst(context.Background(), clone, "", "")
+	if auto.State != Synced || auto.Remote != "origin" {
+		t.Fatalf("automatic = %+v, want synced against origin (the branch's own remote)", auto)
+	}
+	got := ResolveAgainst(context.Background(), clone, "", "upstream")
+	if got.State != Behind || got.Remote != "upstream" || got.Branch != "main" {
+		t.Fatalf("against upstream = %+v, want main behind upstream", got)
+	}
+}
+
+// A named remote is taken at its word, like a named branch: one the checkout
+// does not have is Unknown — not a quiet fallback to origin — and the status
+// still names it, so the tooltip can say which remote could not be asked.
+func TestResolveAgainstMissingRemote(t *testing.T) {
+	clone, _ := fixture(t)
+	got := ResolveAgainst(context.Background(), clone, "", "upstream")
+	if got.State != Unknown || got.Remote != "upstream" || got.Branch != "main" {
+		t.Fatalf("missing remote = %+v, want unknown, naming upstream and main", got)
+	}
+}
+
 // Every "nothing to say" path lands on the zero Status, which is what makes the
 // sidebar draw an uncoloured dot rather than guessing.
 func TestResolveUnknownPaths(t *testing.T) {

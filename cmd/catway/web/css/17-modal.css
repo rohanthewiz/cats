@@ -21,9 +21,13 @@
      rather than two controls that happen to be stacked. appearance:none drops
      the platform chrome for the same reason; the ▾ is drawn back on by the rule
      below, since a select with no affordance at all reads as a disabled input. */
-  .modal input[type=text], .modal select { width:100%; box-sizing:border-box; background:var(--bg); color:var(--fg);
+  .modal input[type=text], .modal select, .modal textarea { width:100%; box-sizing:border-box; background:var(--bg); color:var(--fg);
     border:1px solid var(--line); border-radius:5px; padding:6px 8px; font:inherit; outline:none; }
-  .modal input[type=text]:focus, .modal select:focus { border-color:var(--accent); }
+  .modal input[type=text]:focus, .modal select:focus, .modal textarea:focus { border-color:var(--accent); }
+  /* A multi-line field holds code-shaped lines (KEY=VALUE env pairs), so it is
+     monospace like the step list below, and only grows downward: a sideways
+     drag would push the dialog past its max-width. */
+  .modal textarea { font-family:var(--mono, monospace); font-size:12px; resize:vertical; min-height:3.6em; }
   .modal select { appearance:none; cursor:pointer; padding-right:24px;
     background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
     background-size:5px 5px,5px 5px; background-position:calc(100% - 13px) 52%,calc(100% - 8px) 52%;

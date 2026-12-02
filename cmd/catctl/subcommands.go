@@ -54,6 +54,7 @@ const (
 	argRunbook                     // runbook names, from runbook.list
 	argRecordAction                // the four verbs runbook.record takes
 	argFlagKind                    // the named flag kinds, from internal/flags
+	argWsSetting                   // the workspace setting names set-ws takes (wsSettingKeys)
 )
 
 // usageErr reports malformed subcommand arguments; its message is the verb's
@@ -117,12 +118,12 @@ var subcommands = []subcommand{
 	{"rename-ws", app.CmdWorkspaceRename, "rename-ws <id> <name...>", []argKind{argWorkspace}, "rename a workspace (empty name clears)", buildRenameWorkspace},
 	{"lock-ws", app.CmdWorkspaceLock, "lock-ws [id]", []argKind{argWorkspace}, "close a workspace to plugins and agents (active by default)", buildLockWorkspace},
 	{"unlock-ws", app.CmdWorkspaceLock, "unlock-ws [id]", []argKind{argWorkspace}, "reopen a locked workspace (active by default)", buildUnlockWorkspace},
-	{"clean-ws", app.CmdWorkspaceClean, "clean-ws [id] [park | run <text...>]", []argKind{argWorkspace}, "close a workspace's idle panes (active by default); park idle agents, or run a command in them", buildCleanWorkspace},
-	{"sleep-ws", app.CmdWorkspaceSleep, "sleep-ws [id] [park | run <text...>]", []argKind{argWorkspace}, "close every pane and keep the workspace in the list with no terminal (active by default)", buildSleepWorkspace},
+	{"clean-ws", app.CmdWorkspaceClean, "clean-ws [id] [leave | park | run <text...>]", []argKind{argWorkspace}, "close a workspace's idle panes (active by default); idle agents follow its idle-agents setting unless told to leave, park, or run a command", buildCleanWorkspace},
+	{"sleep-ws", app.CmdWorkspaceSleep, "sleep-ws [id] [leave | park | run <text...>]", []argKind{argWorkspace}, "close every pane and keep the workspace in the list with no terminal (active by default)", buildSleepWorkspace},
 	{"wake-ws", app.CmdWorkspaceWake, "wake-ws <id>", []argKind{argWorkspace}, "bring a sleeping workspace back: a shell, plus its parked agents resumed", buildWakeWorkspace},
 	{"flag-ws", app.CmdWorkspaceFlag, "flag-ws <id> <kind> [note...]", []argKind{argWorkspace, argFlagKind}, "pin a flag (and an optional note) to a workspace", buildFlagWorkspace},
 	{"unflag-ws", app.CmdWorkspaceFlag, "unflag-ws [id]", []argKind{argWorkspace}, "clear a workspace's flag (active by default)", buildUnflagWorkspace},
-	{"set-ws", app.CmdWorkspaceSettings, "set-ws <id> dev-branch [name]", []argKind{argWorkspace}, "set a workspace setting; no value resets it (dev-branch: the branch the sync dot compares, default main/master)", buildSetWorkspace},
+	{"set-ws", app.CmdWorkspaceSettings, "set-ws <id> <setting> [value...]", []argKind{argWorkspace, argWsSetting}, "set a workspace setting (dev-branch, sync-remote, idle-agents, start-dir, env); no value resets it", buildSetWorkspace},
 
 	// Host commands. They edit the roster of the RUNNING catway and its config
 	// file together, so neither needs a restart. Only the two positional
@@ -949,37 +950,91 @@ func buildUnflagWorkspace(args []string) (json.RawMessage, error) {
 	return marshal(p)
 }
 
-// buildSetWorkspace: set-ws <id> <setting> [value] — workspace.settings, one
-// setting per call.
+// wsSettingKeys are the settings set-ws knows, each with what it is for — the
+// one list the builder's "known:" message and shell completion both read, so a
+// new setting is offered by completion the moment it can be set.
+var wsSettingKeys = []candidate{
+	{"dev-branch", "the branch the sync dot compares (default main/master)"},
+	{"sync-remote", "the remote it compares with (default the branch's own, else origin)"},
+	{"idle-agents", "leave | park — what a clean or sleep does with idle agents"},
+	{"start-dir", "where new tabs open (relative to the workspace folder, or absolute)"},
+	{"env", "KEY=VALUE... — extra environment for new panes"},
+}
+
+// buildSetWorkspace: set-ws <id> <setting> [value...] — workspace.settings,
+// one setting per call.
 //
-//	catctl set-ws w2 dev-branch develop   compare develop with its remote
-//	catctl set-ws w2 dev-branch           back to automatic (main, or master)
+//	catctl set-ws w2 dev-branch develop       compare develop with its remote
+//	catctl set-ws w2 dev-branch               back to automatic (main, or master)
+//	catctl set-ws w2 sync-remote upstream     compare with upstream (a fork)
+//	catctl set-ws w2 idle-agents park         clean-ws/sleep-ws park by default
+//	catctl set-ws w2 start-dir web            new tabs open in <folder>/web
+//	catctl set-ws w2 env NODE_ENV=dev A=1     new panes get these two variables
+//	catctl set-ws w2 env                      …and none
 //
 // A key/value verb rather than one verb per setting (dev-branch-ws, …) so a
 // new setting is a new case below, not a new command for users to discover.
 // Leaving the value off resets, rather than taking a spelled-out "default",
-// because any word chosen for that is also a legal branch name.
+// because any word chosen for that is also a legal branch name (or remote, or
+// directory).
+//
+// Every setting takes one value except env, which takes the whole set as
+// KEY=VALUE words and replaces what was there (workspace.settings' env is not
+// merged key by key). A path with spaces is one value and needs quoting, which
+// is why a second word is refused rather than joined: joining would make an
+// unquoted `start-dir my dir` work and an unquoted `dev-branch a b` succeed as
+// something nobody typed.
 //
 // The id is required: with it optional, `set-ws dev-branch develop` and
 // `set-ws w2 dev-branch` would be the same shape meaning different things —
-// flag-ws's argument. The value is validated server-side
-// (workspace.NormalizeDevBranch) so the CLI and the dialog refuse the same
-// names with the same words.
+// flag-ws's argument. Values are validated server-side (workspace.Normalize*)
+// so the CLI and the dialog refuse the same values with the same words; only
+// the env's KEY=VALUE split is checked here, since the server receives a map
+// and never sees the words.
 func buildSetWorkspace(args []string) (json.RawMessage, error) {
-	const synopsis = "set-ws <id> dev-branch [name]"
-	if len(args) < 2 || len(args) > 3 {
+	const synopsis = "set-ws <id> <setting> [value...]"
+	if len(args) < 2 {
 		return nil, usageErr{synopsis}
 	}
-	value := ""
-	if len(args) == 3 {
-		value = args[2]
-	}
+	key, vals := args[1], args[2:]
 	p := app.WorkspaceSettingsParams{ID: args[0]}
-	switch args[1] {
+	if key == "env" {
+		env := make(map[string]string, len(vals))
+		for _, kv := range vals {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok || k == "" {
+				return nil, fmt.Errorf("env wants KEY=VALUE words, got %q", kv)
+			}
+			if _, dup := env[k]; dup {
+				return nil, fmt.Errorf("env: %s given twice", k)
+			}
+			env[k] = v
+		}
+		p.Env = &env
+		return marshal(p)
+	}
+	if len(vals) > 1 {
+		return nil, fmt.Errorf("%s takes one value (quote a path with spaces); usage: catctl %s", key, synopsis)
+	}
+	value := ""
+	if len(vals) == 1 {
+		value = vals[0]
+	}
+	switch key {
 	case "dev-branch":
 		p.DevBranch = &value
+	case "sync-remote":
+		p.SyncRemote = &value
+	case "idle-agents":
+		p.IdleAgents = &value
+	case "start-dir":
+		p.StartDir = &value
 	default:
-		return nil, fmt.Errorf("unknown workspace setting %q (known: dev-branch)", args[1])
+		known := make([]string, len(wsSettingKeys))
+		for i, c := range wsSettingKeys {
+			known[i] = c.value
+		}
+		return nil, fmt.Errorf("unknown workspace setting %q (known: %s)", key, strings.Join(known, ", "))
 	}
 	return marshal(p)
 }
@@ -1008,25 +1063,28 @@ func buildWorkspaceLock(args []string, locked bool, synopsis string) (json.RawMe
 	return marshal(p)
 }
 
-// buildCleanWorkspace / buildSleepWorkspace: clean-ws [id] [park | run <text...>]
-// and the same shape for sleep-ws. Two verbs over one params type, as
-// lock-ws/unlock-ws are — the difference is the command. The id is optional
-// and comes first; what follows says what to do with idle agents, which are
-// left alone unless told otherwise:
+// buildCleanWorkspace / buildSleepWorkspace: clean-ws [id] [leave | park |
+// run <text...>] and the same shape for sleep-ws. Two verbs over one params
+// type, as lock-ws/unlock-ws are — the difference is the command. The id is
+// optional and comes first; what follows says what to do with idle agents.
+// With no mode they follow the workspace's idle-agents setting, which leaves
+// them alone unless it was set to park:
 //
 //	catctl clean-ws                 close idle panes in the active workspace
 //	catctl clean-ws w2 park         …and park w2's idle agents for a later wake
+//	catctl clean-ws w2 leave        …and leave them, whatever the setting says
 //	catctl sleep-ws w2 run /exit    type /exit into w2's idle agents, then
 //	                                sleep once they have gone (see the docs)
 //
-// The id is told from the mode by spelling: "park" and "run" are the modes,
-// anything else in the first slot is the id. No workspace is called "park".
+// The id is told from the mode by spelling: "leave", "park" and "run" are the
+// modes, anything else in the first slot is the id. No workspace is called
+// "park" — ids are generated (w1, wH3, …) and never a bare word.
 func buildCleanWorkspace(args []string) (json.RawMessage, error) {
-	return buildWorkspaceClean(args, "clean-ws [id] [park | run <text...>]")
+	return buildWorkspaceClean(args, "clean-ws [id] [leave | park | run <text...>]")
 }
 
 func buildSleepWorkspace(args []string) (json.RawMessage, error) {
-	return buildWorkspaceClean(args, "sleep-ws [id] [park | run <text...>]")
+	return buildWorkspaceClean(args, "sleep-ws [id] [leave | park | run <text...>]")
 }
 
 // buildWakeWorkspace: wake-ws <id>. The id is required — the active workspace
@@ -1040,14 +1098,14 @@ func buildWakeWorkspace(args []string) (json.RawMessage, error) {
 
 func buildWorkspaceClean(args []string, synopsis string) (json.RawMessage, error) {
 	var p app.CleanWorkspaceParams
-	if len(args) > 0 && args[0] != "park" && args[0] != "run" {
+	if len(args) > 0 && args[0] != "leave" && args[0] != "park" && args[0] != "run" {
 		p.ID = args[0]
 		args = args[1:]
 	}
 	switch {
 	case len(args) == 0:
-	case args[0] == "park" && len(args) == 1:
-		p.Agents = "park"
+	case (args[0] == "leave" || args[0] == "park") && len(args) == 1:
+		p.Agents = args[0]
 	case args[0] == "run" && len(args) > 1:
 		p.Agents = "command"
 		p.Command = strings.Join(args[1:], " ")

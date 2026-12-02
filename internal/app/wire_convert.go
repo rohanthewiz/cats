@@ -9,6 +9,8 @@ package app
 // actually operates on.
 
 import (
+	"maps"
+
 	"github.com/rohanthewiz/cats/internal/flags"
 	"github.com/rohanthewiz/cats/internal/layout"
 	"github.com/rohanthewiz/cats/internal/workspace"
@@ -54,8 +56,18 @@ func NewFlagInfo(f *flags.Flag) FlagInfo {
 // and the wire's are different contracts: wire is the stdlib-only package
 // other repositories pin, and a field added to the model is not on the wire
 // until it is added here on purpose.
+//
+// Env is cloned: the result goes into a broadcast built on the loop goroutine
+// and may be marshalled after the model has moved on, so it must not share the
+// model's map.
 func NewWorkspaceSettings(s workspace.Settings) WorkspaceSettings {
-	return WorkspaceSettings{DevBranch: s.DevBranch}
+	return WorkspaceSettings{
+		DevBranch:  s.DevBranch,
+		SyncRemote: s.SyncRemote,
+		IdleAgents: s.IdleAgents,
+		StartDir:   s.StartDir,
+		Env:        maps.Clone(s.Env),
+	}
 }
 
 // optPaneID converts an optional wire pane id into an optional layout.PaneID

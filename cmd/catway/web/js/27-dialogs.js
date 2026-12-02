@@ -314,8 +314,14 @@
   // same prompt is where the agent mode is chosen — but the refusal case
   // (something still busy) is the server’s, and its message names the panes
   // in the way, so the dialog does not try to predict it.
+  //
+  // Every browser path names its mode. "" on the wire means "the workspace's
+  // idle-agents setting", which is right for a CLI or a plugin with no
+  // question to ask but wrong for a menu row whose label promises one
+  // behaviour — "close idle panes" must leave agents even in a workspace whose
+  // default is park. So the plain row sends "leave".
   function cleanWorkspace(w, agents) {
-    sendCmdAwait("workspace.clean", { id: w.id, agents: agents || "" }, (res) => {
+    sendCmdAwait("workspace.clean", { id: w.id, agents: agents || "leave" }, (res) => {
       if (!res.ok) { toast("clean workspace: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
       toast(cleanSummary(w, res.data));
     });
@@ -323,24 +329,26 @@
   // One entry point, not one per mode: what to do with idle agents is a
   // property of *this* sleep, not a second command, so it is asked inside the
   // gate the user already has to pass rather than doubled into the menu above
-  // it. The choice field carries the same two values the server understands
-  // ("" and "park"), and each option says what it costs — the plain one can be
-  // refused, the parking one spends time writing the agents out.
+  // it. The choice field carries the two values the server understands
+  // ("leave" and "park"), opens on the workspace's own idle-agents setting,
+  // and each option says what it costs — the plain one can be refused, the
+  // parking one spends time writing the agents out. The mode is always sent
+  // spelled out, for cleanWorkspace's reason.
   function sleepWorkspace(w) {
     const name = (w.name || w.id) + " (" + w.id + ")";
     dialogFields({
       title: "sleep workspace",
       fields: [{
         label: "idle agents",
-        value: "",
+        value: w.idle_agents === "park" ? "park" : "leave",
         choices: [
-          { value: "", label: "leave them — refuse if anything is still running" },
+          { value: "leave", label: "leave them — refuse if anything is still running" },
           { value: "park", label: "park them — resume on wake" },
         ],
       }],
       hint: "every pane closes · " + name + " keeps its name, flag and todos, and wakes with a fresh shell",
       submitLabel: "sleep",
-      onSubmit: (agents) => sendCmdAwait("workspace.sleep", { id: w.id, agents: agents || "" }, (res) => {
+      onSubmit: (agents) => sendCmdAwait("workspace.sleep", { id: w.id, agents: agents || "leave" }, (res) => {
         if (!res.ok) { toast("sleep workspace: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
         toast(cleanSummary(w, res.data));
       }),
@@ -458,32 +466,50 @@
   // ---- Workspace settings (workspace.settings) ----
   //
   // One dialog for every per-workspace preference, opened from the row's
-  // "settings…". Today that is the development branch: the branch the row's
-  // sync dot compares against its remote.
+  // "settings…":
+  //
+  //   development branch  ┐ the pair the row's sync dot compares
+  //   sync remote         ┘
+  //   idle agents         what clean / sleep do with idle agents by default
+  //   new tabs open in    the start directory for new tabs
+  //   env for new panes   extra environment, KEY=VALUE per line
   //
   // The branch is a choice first and a text box second. Nearly every project's
   // answer is "master / main", the automatic default, so that is one option
   // and no typing; "other" reveals the box for the projects whose trunk is
   // called something else. The box is hidden rather than disabled when it does
   // not apply — the flag dialog's custom-glyph row is the precedent — so the
-  // common case reads as a single question.
+  // common case reads as a single question. The remote, the start directory
+  // and the env are plain boxes whose empty value IS the default, which the
+  // placeholder spells out.
   //
-  // draft ({other, branch}), when given, re-opens the dialog on what the user
-  // had chosen and typed: the dialog closes on submit, so a value the server
-  // refuses would otherwise be lost along with it, and fixing a typo should
-  // not mean retyping it. It carries the choice separately from the text
-  // because "other, with nothing typed" is a draft worth reopening too.
+  // Saving sends only what changed (wsSettingsPatch). workspace.settings is a
+  // patch, and a dialog that re-sent every field would undo whatever another
+  // window or `catctl set-ws` changed while it sat open.
+  //
+  // draft, when given, re-opens the dialog on what the user had chosen and
+  // typed — {other, branch, remote, idle, startDir, envText}: the dialog closes
+  // on submit, so a value the server refuses would otherwise be lost along
+  // with it, and fixing a typo should not mean retyping the rest. It carries
+  // the branch choice separately from its text because "other, with nothing
+  // typed" is a draft worth reopening too.
   const DEV_BRANCH_OTHER = "other"; // never sent: the text box's value is
   function openWorkspaceSettings(w, draft) {
-    const d = draft || { other: !!w.dev_branch, branch: w.dev_branch || "" };
+    const d = draft || {
+      other: !!w.dev_branch, branch: w.dev_branch || "",
+      remote: w.sync_remote || "",
+      idle: w.idle_agents === "park" ? "park" : "leave",
+      startDir: w.start_dir || "",
+      envText: envText(w.env),
+    };
     const name = w.name || w.id;
     dialogFields({
       title: "settings — " + name,
       submitLabel: "save",
-      hint: "the sync dot on the row compares this branch with its remote · enter saves · esc cancels",
+      hint: "enter saves (⌘/ctrl+enter in the env box) · esc cancels · the start directory and env apply to panes started after saving",
       fields: [
         {
-          label: "development branch",
+          label: "development branch — the sync dot compares it with its remote",
           value: d.other ? DEV_BRANCH_OTHER : "",
           choices: [
             { value: "", label: "master / main (automatic)" },
@@ -501,29 +527,123 @@
           },
         },
         { label: "branch name", value: d.branch, placeholder: "e.g. develop, trunk, release/2.0" },
+        { label: "sync remote", value: d.remote, placeholder: "automatic: the branch's own remote, else origin (upstream for a fork)" },
+        {
+          label: "idle agents on clean / sleep",
+          value: d.idle,
+          choices: [
+            { value: "leave", label: "leave them running" },
+            { value: "park", label: "park them — resume on wake" },
+          ],
+        },
+        { label: "new tabs open in", value: d.startDir, placeholder: "beside the current tab — or e.g. web, ../shared, /srv/app" },
+        { label: "env for new panes", value: d.envText, rows: 3, placeholder: "KEY=VALUE, one per line — not for secrets" },
       ],
-      onSubmit: (choice, typed) => {
-        // The server normalizes and validates (workspace.NormalizeDevBranch),
-        // so the CLI and this dialog refuse the same names with the same
-        // words. The one check here is the case only the dialog can produce:
-        // "other" with nothing written, which would otherwise quietly mean
-        // "automatic" and save the opposite of what was picked.
-        const branch = choice === DEV_BRANCH_OTHER ? typed.trim() : "";
-        if (choice === DEV_BRANCH_OTHER && !branch) {
-          toast("settings: enter a branch name, or pick master / main");
-          openWorkspaceSettings(w, { other: true, branch: "" });
+      onSubmit: (choice, typed, remote, idle, startDir, envTextValue) => {
+        const next = { other: choice === DEV_BRANCH_OTHER, branch: typed, remote, idle, startDir, envText: envTextValue };
+        const patch = wsSettingsPatch(w, next);
+        if (patch.error) {
+          toast("settings: " + patch.error, { ms: FAIL_TOAST_MS });
+          openWorkspaceSettings(w, next);
           return;
         }
-        sendCmdAwait("workspace.settings", { id: w.id, dev_branch: branch }, (res) => {
+        if (!patch.changes.length) { toast(name + ": settings unchanged"); return; }
+        sendCmdAwait("workspace.settings", patch.params, (res) => {
           if (!res.ok) {
             toast("settings: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
-            openWorkspaceSettings(w, { other: !!branch, branch });
+            openWorkspaceSettings(w, next);
             return;
           }
-          toast(name + " development branch: " + (branch || "master / main"));
+          toast(name + " — " + patch.changes.join(" · "));
         });
       },
     });
+  }
+
+  // wsSettingsPatch turns what the settings dialog holds (d, the draft shape)
+  // into a workspace.settings patch for workspace w: only the settings that
+  // differ from w's current values. Returns {params, changes} — changes being
+  // the phrases the success toast lists — or {error} for the mistakes only the
+  // dialog can make. Every other check is the server's (workspace.Normalize*),
+  // so the dialog and `catctl set-ws` refuse the same values in the same words.
+  //
+  // Each stored value is compared in its stored form: "" for the defaults, and
+  // "" rather than "leave" for idle agents. The env is only parsed when its
+  // text differs from what the dialog opened on, so a box nobody touched can
+  // never be re-sent because of how a value happened to round-trip.
+  function wsSettingsPatch(w, d) {
+    const params = { id: w.id };
+    const changes = [];
+    // The one case only the dialog can produce: "other" with nothing written,
+    // which would otherwise quietly mean "automatic" and save the opposite of
+    // what was picked.
+    const branch = d.other ? d.branch.trim() : "";
+    if (d.other && !branch) return { error: "enter a branch name, or pick master / main" };
+    if (branch !== (w.dev_branch || "")) {
+      params.dev_branch = branch;
+      changes.push("development branch " + (branch || "master / main"));
+    }
+    const remote = d.remote.trim();
+    if (remote !== (w.sync_remote || "")) {
+      params.sync_remote = remote;
+      changes.push("sync remote " + (remote || "automatic"));
+    }
+    const idle = d.idle === "park" ? "park" : "leave";
+    if ((idle === "park" ? "park" : "") !== (w.idle_agents || "")) {
+      params.idle_agents = idle;
+      changes.push("idle agents: " + idle);
+    }
+    const dir = d.startDir.trim();
+    if (dir !== (w.start_dir || "")) {
+      params.start_dir = dir;
+      changes.push("new tabs open " + (dir ? "in " + dir : "beside the current tab"));
+    }
+    if (d.envText !== envText(w.env)) {
+      const parsed = parseEnvText(d.envText);
+      if (parsed.error) return { error: parsed.error };
+      if (!sameEnv(parsed.env, w.env)) {
+        // The whole set, {} included: workspace.settings replaces the env
+        // rather than merging it, so a removed line is a removed variable.
+        params.env = parsed.env;
+        const n = Object.keys(parsed.env).length;
+        changes.push(n ? "env: " + n + (n === 1 ? " variable" : " variables") : "no env");
+      }
+    }
+    return { params, changes };
+  }
+
+  // envText renders a workspace's env as the dialog edits it: one KEY=VALUE per
+  // line, sorted, since a map has no order of its own and the box should read
+  // the same every time it opens.
+  function envText(env) {
+    return Object.keys(env || {}).sort().map((k) => k + "=" + env[k]).join("\n");
+  }
+
+  // parseEnvText is envText's inverse: {env} for text that parses, {error}
+  // naming the first line that does not. Blank lines are skipped and each line
+  // is trimmed; the name is everything before the first "=", the value
+  // everything after it, so a value may hold "=" itself. Only the shape is
+  // checked — whether a name is allowed is the server's call.
+  function parseEnvText(text) {
+    const env = {};
+    const lines = (text || "").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      const at = line.indexOf("=");
+      if (at <= 0) return { error: "env line " + (i + 1) + " is not KEY=VALUE: " + line };
+      const k = line.slice(0, at).trim();
+      if (Object.prototype.hasOwnProperty.call(env, k)) return { error: "env sets " + k + " twice" };
+      env[k] = line.slice(at + 1);
+    }
+    return { env };
+  }
+
+  // sameEnv reports whether two env maps hold the same variables; a missing
+  // map is an empty one.
+  function sameEnv(a, b) {
+    const ka = Object.keys(a || {}), kb = Object.keys(b || {});
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && b[k] === a[k]);
   }
 
   function confirmCloseWorkspace(w) {

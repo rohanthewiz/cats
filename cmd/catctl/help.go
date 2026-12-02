@@ -229,6 +229,8 @@ func argHints(sc subcommand) string {
 			what = "next|prev"
 		case argFlagKind:
 			what = "the named flag kinds"
+		case argWsSetting:
+			what = "the workspace setting names"
 		default:
 			continue
 		}

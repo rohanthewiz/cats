@@ -74,6 +74,22 @@ const (
 	agentsCommand = "command"
 )
 
+// defaultAgentsMode is what an idle agent gets when a clean or sleep names no
+// mode: the workspace's idle-agents setting, which is leave unless the user
+// chose park for this workspace.
+//
+// The setting holds a default and not a rule — an explicit mode in the params
+// always wins — because the two callers that pass "" are the ones with no
+// question to ask: `catctl clean-ws w2` and a plugin's blanket clean. The
+// browser's menu rows and sleep dialog say which mode they mean, and the
+// dialog opens on this default.
+func defaultAgentsMode(ws *workspace.Workspace) string {
+	if ws.Settings.IdleAgents == workspace.IdleAgentsPark {
+		return agentsPark
+	}
+	return agentsLeave
+}
+
 // classifyWorkspace walks every pane of ws and sorts each into the verdict.
 // Pure: it asks the backend and the session, and changes nothing. Panes are
 // visited in a fixed order (tabs in order, pane ids ascending) so the result,
@@ -128,12 +144,12 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 		r.Fail("bad params: " + err.Error())
 		return
 	}
+	// An explicit mode is checked before the workspace is resolved, so a typo
+	// is reported as one even when the id is also wrong. "" is resolved below,
+	// once there is a workspace whose setting it defers to.
 	agents := p.Agents
-	if agents == "" {
-		agents = agentsLeave
-	}
 	switch agents {
-	case agentsLeave, agentsPark, agentsCommand:
+	case "", agentsLeave, agentsPark, agentsCommand:
 	default:
 		r.Fail(fmt.Sprintf("bad params: agents %q (want leave, park or command)", p.Agents))
 		return
@@ -150,6 +166,9 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 	if ws == nil {
 		r.Fail(fmt.Sprintf("unknown workspace %s", target))
 		return
+	}
+	if agents == "" {
+		agents = defaultAgentsMode(ws)
 	}
 	verb := "clean"
 	if sleep {

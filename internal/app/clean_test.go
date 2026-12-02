@@ -88,6 +88,64 @@ func TestDispatchWorkspaceCleanLeavesAgents(t *testing.T) {
 	}
 }
 
+// A workspace whose idle-agents setting is "park" parks on a clean that names
+// no mode — the CLI's bare `clean-ws w2` — while an explicit "leave" still
+// leaves: the setting is a default, not a rule.
+func TestDispatchWorkspaceCleanFollowsIdleAgentsSetting(t *testing.T) {
+	t.Run("no mode follows the setting", func(t *testing.T) {
+		h := newCleanHarness(t)
+		h.ws.SetSettings(workspace.Settings{IdleAgents: workspace.IdleAgentsPark})
+		r := h.resp()
+
+		h.d.Dispatch(CmdWorkspaceClean, params(t, CleanWorkspaceParams{ID: h.ws.ID}), r)
+
+		res := okData[CleanWorkspaceResult](t, r)
+		if res.Parked != 1 || h.has(h.agent) || len(h.ws.ParkedAgents) != 1 {
+			t.Fatalf("result = %+v, agent kept=%v parked=%v; want the idle agent parked", res, h.has(h.agent), h.ws.ParkedAgents)
+		}
+	})
+	t.Run("an explicit leave overrides it", func(t *testing.T) {
+		h := newCleanHarness(t)
+		h.ws.SetSettings(workspace.Settings{IdleAgents: workspace.IdleAgentsPark})
+		r := h.resp()
+
+		h.d.Dispatch(CmdWorkspaceClean, params(t, CleanWorkspaceParams{ID: h.ws.ID, Agents: "leave"}), r)
+
+		res := okData[CleanWorkspaceResult](t, r)
+		if res.Parked != 0 || !h.has(h.agent) {
+			t.Fatalf("result = %+v, agent kept=%v; want it left", res, h.has(h.agent))
+		}
+	})
+	t.Run("a bad mode is refused before the workspace is looked at", func(t *testing.T) {
+		h := newCleanHarness(t)
+		r := h.resp()
+
+		h.d.Dispatch(CmdWorkspaceClean, params(t, CleanWorkspaceParams{ID: "w404", Agents: "nuke"}), r)
+
+		if !r.failCall || !strings.Contains(r.errMsg, `agents "nuke"`) {
+			t.Fatalf("bad mode: fail=%v msg=%q", r.failCall, r.errMsg)
+		}
+	})
+}
+
+// The sleep side of the same default: with the setting at park, a bare sleep
+// parks the idle agent and sleeps instead of refusing over it.
+func TestDispatchWorkspaceSleepFollowsIdleAgentsSetting(t *testing.T) {
+	h := newCleanHarness(t)
+	delete(h.b.activity, uint32(h.job)) // only the agent stands in the way
+	h.ws.SetSettings(workspace.Settings{IdleAgents: workspace.IdleAgentsPark})
+	r := h.resp()
+
+	h.d.Dispatch(CmdWorkspaceSleep, params(t, CleanWorkspaceParams{ID: h.ws.ID}), r)
+
+	if !r.okCall {
+		t.Fatalf("sleep failed: %q", r.errMsg)
+	}
+	if res := okData[CleanWorkspaceResult](t, r); !res.Asleep || res.Parked != 1 {
+		t.Fatalf("result = %+v, want asleep with the agent parked", res)
+	}
+}
+
 // A pane the backend cannot vouch for (host down, not yet spawned) is kept:
 // "no answer" is never read as "nothing running".
 func TestDispatchWorkspaceCleanKeepsUnknownPanes(t *testing.T) {

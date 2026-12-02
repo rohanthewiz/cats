@@ -926,6 +926,19 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			tabHost = ws.HostID
 		}
 		inherited := d.inheritedTabCwd(targetWS, tabHost)
+		// A workspace start directory (Settings.StartDir) replaces the
+		// neighbour's cwd: "new tabs open in web/" is the whole point of
+		// setting one, and inheriting would only ever let it apply to a tab
+		// with no neighbour. Nothing is staged for it here — the backend
+		// places a pane with no staged cwd in the start directory, the same
+		// rule that starts the shell a wake brings back, and it is the side
+		// that can tell whether the workspace's host is still there to own
+		// that path. A tab sent to another machine keeps the inheritance
+		// rule, since the start directory names a path on the workspace's
+		// own host.
+		if ws.StartDir() != "" && d.sameHost(tabHost, ws.HostID) {
+			inherited = ""
+		}
 		num, root, err := d.session.CreateTabInOn(targetWS, p.Host)
 		if err != nil {
 			r.Fail(err.Error())
@@ -1247,27 +1260,19 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			return
 		}
 		// Validate every named field before touching the model, so a patch
-		// with one bad field changes nothing. A bad branch name is malformed
-		// params (bad), the way a bad flag kind is, not a failed effect.
-		var devBranch *string
-		if p.DevBranch != nil {
-			name, err := workspace.NormalizeDevBranch(*p.DevBranch)
-			if err != nil {
-				bad(err)
-				return
-			}
-			devBranch = &name
+		// with one bad field changes nothing (settingsPatch). A bad value is
+		// malformed params (bad), the way a bad flag kind is, not a failed
+		// effect.
+		patch, err := settingsPatch(p)
+		if err != nil {
+			bad(err)
+			return
 		}
 		target := p.ID
 		if target == "" {
 			target = d.viewWorkspaceID() // the workspace.lock default
 		}
-		wsID, changed, err := d.session.UpdateWorkspaceSettings(target, func(s *workspace.Settings) {
-			// nil = not named by this patch, so left as it is.
-			if devBranch != nil {
-				s.DevBranch = *devBranch
-			}
-		})
+		wsID, changed, err := d.session.UpdateWorkspaceSettings(target, patch)
 		if err != nil {
 			r.Fail(err.Error())
 			return

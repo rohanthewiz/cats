@@ -457,9 +457,9 @@ catctl pane.split --params '{"direction":"v","command":["ced","main.go"]}'
 | `workspace.move` | — |
 | `workspace.lock` | `lock-ws [id]` / `unlock-ws [id]` |
 | `workspace.flag` | `flag-ws <id> <kind> [note...]` / `unflag-ws [id]` |
-| `workspace.settings` | `set-ws <id> dev-branch [name]` |
-| `workspace.clean` | `clean-ws [id] [park \| run <text...>]` |
-| `workspace.sleep` | `sleep-ws [id] [park \| run <text...>]` |
+| `workspace.settings` | `set-ws <id> <setting> [value...]` |
+| `workspace.clean` | `clean-ws [id] [leave \| park \| run <text...>]` |
+| `workspace.sleep` | `sleep-ws [id] [leave \| park \| run <text...>]` |
 | `workspace.wake` | `wake-ws <id>` |
 
 `tab.move_to_workspace` moves a tab, with its panes and their live terminals,
@@ -485,6 +485,8 @@ last call landed. Everything else follows the named workspace too: `title` is
 applied there (tab numbers restart per workspace), the returned `pane` is the new
 tab's root pane rather than whatever the viewport has focused, an omitted `cwd` is
 inherited from *that* workspace's last tab, and the lock consulted is its own.
+A workspace with a `start_dir` setting (see [Settings](#settings)) opens a tab
+with no `cwd` there instead of beside its neighbour.
 
 `workspace.create` takes a `repo` to open a workspace on a project that is not
 on disk yet: the repository is cloned first and the workspace starts in the
@@ -538,19 +540,47 @@ to the active workspace, as for `workspace.lock`.
 | Field | Meaning |
 |---|---|
 | `dev_branch` | The project's development branch — what the workspace row's sync dot compares with its remote. `""` (the default) is automatic: `main`, or `master` where that is still the name. |
+| `sync_remote` | The remote the sync dot compares that branch with. `""` (the default) is automatic: the branch's own configured remote, else `origin`. Set it to `upstream` in a fork, to see when the project has moved on rather than when your fork has. |
+| `idle_agents` | What `workspace.clean` / `workspace.sleep` do with an idle agent when the caller names no `agents` mode: `"leave"` (the default) or `"park"`. `"command"` is not accepted: it needs the text to type. |
+| `start_dir` | Where new tabs open, instead of beside the neighbouring tab: relative to the workspace's folder (`web`, `../shared`) or absolute. `""` (the default) keeps the neighbour rule. |
+| `env` | Extra environment for every pane spawned in the workspace from now on, as an object of strings. It replaces the whole set (`{}` clears it). |
 
 ```json
 {"id": "w2", "dev_branch": "develop"}
 {"id": "w2", "dev_branch": ""}
+{"id": "w2", "sync_remote": "upstream", "idle_agents": "park"}
+{"id": "w2", "start_dir": "web", "env": {"NODE_ENV": "development"}}
 ```
 
 A branch name is trimmed, a leading `refs/heads/` is dropped, and anything git
 would refuse as a branch name (spaces, `..`, a leading `-`, …) fails the command
-without changing anything. A configured branch is taken at its word: where it
-does not exist in the checkout the sync state is unknown, not a silent fallback
-to `main`. Settings are durable, and `workspace.list` (and the layout) carry
-them as flat fields beside `locked` and `flag`, omitted while at their default.
-A setting that changes what the sync dot compares re-runs that check at once.
+without changing anything. A remote name is checked by the same rules, which
+also refuse a URL: the setting names one of the checkout's remotes. Both are
+taken at their word: a branch or remote the checkout does not have makes the
+sync state unknown, not a silent fallback to `main` or `origin`.
+
+A start directory is checked for shape only, since it names a directory on the
+workspace's host, which may be another machine. A leading `~` is refused,
+because nothing expands it. A directory that turns out not to exist is the
+spawning host's to report: the shell starts in the home directory instead, with
+a note in the pane. The start directory applies to panes on the workspace's own
+host: a new tab with no `cwd` of its own, the shell a wake starts, and a split
+whose source directory is unknown. It does not apply to a restored pane, which
+goes back where it was, or to an agent that wake resumes, which starts in the
+workspace's folder where its conversation was recorded. An explicit `cwd`
+always wins.
+
+Env names must be portable identifiers (`[A-Za-z_][A-Za-z0-9_]*`). `CATS_*`
+names are refused, because cats sets those on every pane itself. Values are
+literal: there is no `$VAR` expansion, since no shell sits between the setting
+and the spawn. A value may not contain a NUL or a line break. A `tab.create`'s
+own `env` wins over the workspace's. The env is saved in the session file and
+shown in the settings dialog, so it is not a place for secrets.
+
+Settings are durable, and `workspace.list` (and the layout) carry them as flat
+fields beside `locked` and `flag`, omitted while at their default. A setting
+change re-runs the sync check at once. The start directory and env take effect
+at the next spawn; a running shell keeps what it started with.
 
 ### Clean, sleep and wake
 
@@ -581,11 +611,14 @@ up, not a snapshot.
 What sleep can keep is the one thing worth more than a layout: which agent
 conversations were running. An **idle agent is not idle** by default — its
 context is exactly what you would lose — so both commands leave it alone unless
-told otherwise with `agents`:
+told otherwise with `agents`. An omitted `agents` follows the workspace's
+`idle_agents` setting, which is `"leave"` unless set to `"park"`. A caller that
+means "leave" whatever the setting says sends `"leave"`, as the browser's menu
+rows do:
 
 | `agents` | an idle agent's pane |
 |---|---|
-| `"leave"` (default) | stays; a sleep that finds one fails as for a busy pane |
+| `"leave"` (built-in default) | stays; a sleep that finds one fails as for a busy pane |
 | `"park"` | closes, and its session id is parked on the workspace — `wake` resumes it in a pane of its own; an agent with no known session stays |
 | `"command"` | gets `command` typed into it (and Enter), and stays — `/exit` to have it shut down cleanly, `/compact` to have it tidy up first |
 

@@ -135,8 +135,14 @@ var recordedParamClasses = map[string]map[string]string{
 		"note": ClassPlain,
 	},
 	"workspace.settings": {
-		"id":         ClassWorkspaceHandle,
-		"dev_branch": ClassPlain,
+		"id":          ClassWorkspaceHandle,
+		"dev_branch":  ClassPlain,
+		"sync_remote": ClassPlain,
+		"idle_agents": ClassPlain,
+		"start_dir":   ClassPlain,
+		// Plain, as tab.create's env is: the setting is documented as not a
+		// place for secrets, and a runbook that replays it needs the values.
+		"env": ClassPlain,
 	},
 	"workspace.clean": {
 		"id":      ClassWorkspaceHandle,

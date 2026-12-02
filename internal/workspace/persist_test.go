@@ -32,7 +32,13 @@ func buildWorkspace(t *testing.T) *Workspace {
 	}
 	ws.SetCustomName("myws")
 	ws.SetLocked(true)
-	ws.SetSettings(Settings{DevBranch: "develop"})
+	ws.SetSettings(Settings{
+		DevBranch:  "develop",
+		SyncRemote: "upstream",
+		IdleAgents: IdleAgentsPark,
+		StartDir:   "web",
+		Env:        map[string]string{"NODE_ENV": "development", "AWS_PROFILE": "dev"},
+	})
 	ws.SetFlag(&flags.Flag{Kind: flags.KindFollowup, Note: "waiting on the API review", AtMs: 1_700_000_000_000})
 	// One flag on a pane too, and on a NAMED kind's neighbour — a custom glyph —
 	// so the round trip covers both halves of the vocabulary. The root pane of
@@ -87,7 +93,7 @@ func TestWorkspaceSnapshotRoundTrip(t *testing.T) {
 	}
 	// Settings are preferences, and a preference that reset on restart is not
 	// one.
-	if restored.Settings != ws.Settings {
+	if !restored.Settings.Equal(ws.Settings) {
 		t.Fatalf("settings: got %+v want %+v", restored.Settings, ws.Settings)
 	}
 	// Flags are durable for the same reason the lock is, and more so: the whole

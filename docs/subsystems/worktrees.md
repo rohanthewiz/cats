@@ -139,7 +139,12 @@ flowchart TD
 dialog shows it as the **from** box's placeholder before anything is created.
 The workspace opened on the new checkout inherits the source workspace's
 settings: it is another working tree of the same repository, with the same
-trunk.
+trunk, the same remotes and the same project conventions. One setting is
+adjusted on the way: a start directory given as an absolute path *inside* the
+source checkout is rebased onto the new one (`/repo/web` becomes `web`, so new
+tabs open in `<worktree>/web`). Copied verbatim it would open every new tab of
+the worktree in the original tree. An absolute path outside the checkout is
+kept as it is (`workspace.Settings.ForCheckout`).
 
 An older cathost ignores the base fields and branches from `HEAD`, and its
 answer carries no `base`. The reverse pairing also degrades cleanly: a request

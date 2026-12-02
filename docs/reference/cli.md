@@ -192,10 +192,10 @@ catctl close-ws [id]            catctl rename-ws <id> <name...>
 catctl lock-ws [id]             catctl unlock-ws [id]
 catctl flag-ws <id> <kind> [note...]
 catctl unflag-ws [id]
-catctl clean-ws [id] [park | run <text...>]
-catctl sleep-ws [id] [park | run <text...>]
+catctl clean-ws [id] [leave | park | run <text...>]
+catctl sleep-ws [id] [leave | park | run <text...>]
 catctl wake-ws <id>
-catctl set-ws <id> dev-branch [name]
+catctl set-ws <id> <setting> [value...]
 ```
 
 `lock-ws` sets a workspace aside for hand work: no launching a plugin or an agent
@@ -221,7 +221,9 @@ is not kept. An idle **agent** is left alone by default, since its context is
 what you would lose; `park` closes it and keeps its session id on the workspace
 so `wake-ws` resumes the conversation in a pane of its own, and `run <text>`
 types the text into each idle agent instead (`run /exit`) and leaves it for a
-later sleep. See the [control API](../protocols/control-api.md#clean-sleep-and-wake)
+later sleep. With no mode, idle agents follow the workspace's `idle-agents`
+setting (`set-ws <id> idle-agents park`); `leave` spells out the default for a
+workspace whose setting is park. See the [control API](../protocols/control-api.md#clean-sleep-and-wake)
 for the exact rules.
 
 `flag` pins a persistent, annotated mark to a pane or a workspace — the thing
@@ -255,22 +257,38 @@ same shape meaning different things. Clearing takes one argument and has no such
 collision.
 
 `set-ws` changes a workspace setting — the same values the workspace row's
-**settings…** dialog edits. Today there is one, `dev-branch`: the project's
-development branch, which the sync dot on the workspace row compares with its
-remote. It defaults to main (or master, where that is still the name); set it
-for a project whose shared branch is called something else, and leave the value
-off to go back to the default:
+**settings…** dialog edits. Leave the value off to put a setting back to its
+default:
+
+| Setting | What it changes | Default |
+|---|---|---|
+| `dev-branch` | the branch the sync dot on the workspace row compares with its remote | main (or master) |
+| `sync-remote` | the remote it compares with (`upstream` in a fork) | the branch's own remote, else origin |
+| `idle-agents` | what `clean-ws` / `sleep-ws` do with idle agents when given no mode: `leave` or `park` | leave |
+| `start-dir` | where new tabs open: relative to the workspace folder, or absolute | beside the current tab |
+| `env` | extra environment for new panes, as `KEY=VALUE` words; replaces the whole set | none |
 
 ```bash
 catctl set-ws w2 dev-branch develop
-catctl set-ws w2 dev-branch            # back to main / master
+catctl set-ws w2 dev-branch                  # back to main / master
+catctl set-ws w2 sync-remote upstream
+catctl set-ws w2 idle-agents park
+catctl set-ws w2 start-dir web               # <workspace folder>/web
+catctl set-ws w2 start-dir "my dir/web"      # one value: quote a path with spaces
+catctl set-ws w2 env NODE_ENV=development AWS_PROFILE=dev
+catctl set-ws w2 env                         # no extra environment
 ```
 
-The name is checked against git's branch-name rules, and a pasted
-`refs/heads/` prefix is dropped. A configured branch is taken at its word: if it
-does not exist in the checkout the dot stays uncoloured rather than quietly
-comparing main instead. Settings are durable and `catctl workspaces` reports
-them (`dev_branch`), omitted while at their default.
+The branch and remote names are checked against git's ref-name rules, and a
+pasted `refs/heads/` prefix is dropped from a branch. Both are taken at their
+word: if the checkout does not have one, the dot stays uncoloured rather than
+quietly comparing main or origin instead. The start directory and env apply to
+panes started after the change, and are not a place for secrets. The env is
+saved in the session file, `CATS_*` names are refused, and values are literal
+(no `$VAR` expansion). Settings are durable, and `catctl workspaces` reports
+them (`dev_branch`, `sync_remote`, `idle_agents`, `start_dir`, `env`), each
+omitted while at its default. See the
+[control API](../protocols/control-api.md#settings) for the exact rules.
 
 Command history — one record per command, across every pane and host:
 

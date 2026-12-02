@@ -426,7 +426,7 @@
       // sleeping workspace offers the way back instead.
       ...(w.asleep ? [{ label: "wake", fn: () => wakeWorkspace(w) }] : [
         { label: "clean", sub: [
-          { label: "close idle panes", fn: () => cleanWorkspace(w, "") },
+          { label: "close idle panes", fn: () => cleanWorkspace(w, "leave") },
           { label: "close idle panes, park idle agents", fn: () => cleanWorkspace(w, "park") },
         ] },
         { label: "sleep…", fn: () => sleepWorkspace(w) },

@@ -1753,6 +1753,35 @@ func TestDispatchTabCreateInheritsCwd(t *testing.T) {
 	}
 }
 
+// With a start directory set on the workspace, a new tab does not inherit its
+// neighbour's cwd: nothing is staged, which leaves the backend to place the
+// pane in the start directory (createPane), the same rule a wake's shell gets.
+// An explicit cwd still wins over both.
+func TestDispatchTabCreateStartDirReplacesInheritance(t *testing.T) {
+	h := newCmdHarness(t)
+	ws := h.s.ActiveWorkspace()
+	h.b.paneMeta = map[uint32]PaneMeta{uint32(ws.Tabs[0].RootPane): {Cwd: "/tmp/one"}}
+	ws.SetSettings(workspace.Settings{StartDir: "/srv/app"})
+
+	r := h.resp()
+	h.d.Dispatch(CmdTabCreate, noParams(), r)
+
+	got := okData[TabCreateResult](t, r)
+	if lg := *h.log; len(lg) != 2 || lg[0] != "applyModel" {
+		t.Fatalf("tab.create effects = %v, want [applyModel ok] (nothing staged)", lg)
+	}
+	if ov, staged := h.b.staged[got.Pane]; staged {
+		t.Fatalf("staged %+v, want nothing: the start dir is the backend's to apply", ov)
+	}
+
+	r = h.resp()
+	h.d.Dispatch(CmdTabCreate, params(t, TabCreateParams{Cwd: "/opt/pinned"}), r)
+	got = okData[TabCreateResult](t, r)
+	if ov := h.b.staged[got.Pane]; ov.Cwd != "/opt/pinned" {
+		t.Fatalf("explicit cwd staged as %q, want /opt/pinned", ov.Cwd)
+	}
+}
+
 // tab.create can name a workspace other than the one on screen — the fan-out
 // the browser's "start in all workspaces" plugin launch sends, one call per
 // workspace. Everything the command touches has to follow the target: the tab
@@ -3131,7 +3160,7 @@ func TestDispatchWorkspaceSettings(t *testing.T) {
 		if !r.okCall {
 			t.Fatalf("reset: fail=%v (%q)", r.failCall, r.errMsg)
 		}
-		if got := wsSettings(t, h); got != (WorkspaceSettings{}) {
+		if got := wsSettings(t, h); !reflect.DeepEqual(got, WorkspaceSettings{}) {
 			t.Fatalf("after reset, settings = %+v", got)
 		}
 	})
@@ -3174,8 +3203,88 @@ func TestDispatchWorkspaceSettings(t *testing.T) {
 		if !r.failCall || !strings.Contains(r.errMsg, "invalid branch name") {
 			t.Fatalf("bad name: fail=%v msg=%q", r.failCall, r.errMsg)
 		}
-		if got := wsSettings(t, h); got != (WorkspaceSettings{}) {
+		if got := wsSettings(t, h); !reflect.DeepEqual(got, WorkspaceSettings{}) {
 			t.Fatalf("a refused patch changed settings to %+v", got)
+		}
+	})
+
+	t.Run("sets every other setting, normalized, in one patch", func(t *testing.T) {
+		h := newCmdHarness(t)
+		id := h.s.ActiveWorkspace().ID
+		env := map[string]string{"NODE_ENV": "development"}
+		r := h.resp()
+
+		h.d.Dispatch(CmdWorkspaceSettings, params(t, WorkspaceSettingsParams{
+			ID:         id,
+			SyncRemote: str(" upstream "),
+			IdleAgents: str("PARK"),
+			StartDir:   str("./web/"),
+			Env:        &env,
+		}), r)
+
+		if !r.okCall {
+			t.Fatalf("workspace.settings: fail=%v (%q)", r.failCall, r.errMsg)
+		}
+		// The log first: reading the settings back is a workspace.list, which
+		// logs its own "ok".
+		if lg := *h.log; len(lg) != 2 || lg[0] != "settingsChanged "+id {
+			t.Fatalf("effects = %v, want one settingsChanged", lg)
+		}
+		want := WorkspaceSettings{SyncRemote: "upstream", IdleAgents: "park", StartDir: "web", Env: env}
+		if got := wsSettings(t, h); !reflect.DeepEqual(got, want) {
+			t.Fatalf("settings = %+v, want %+v", got, want)
+		}
+
+		// "leave" is the default's stored form (""), and an empty env object
+		// clears the set, while the untouched fields stay as they were.
+		none := map[string]string{}
+		r = h.resp()
+		h.d.Dispatch(CmdWorkspaceSettings, params(t, WorkspaceSettingsParams{IdleAgents: str("leave"), Env: &none}), r)
+		want = WorkspaceSettings{SyncRemote: "upstream", StartDir: "web"}
+		if got := wsSettings(t, h); !r.okCall || !reflect.DeepEqual(got, want) {
+			t.Fatalf("after reset: ok=%v settings=%+v, want %+v (%q)", r.okCall, got, want, r.errMsg)
+		}
+	})
+
+	t.Run("an unchanged env is a no-op too", func(t *testing.T) {
+		h := newCmdHarness(t)
+		env := map[string]string{"A": "1"}
+		h.d.Dispatch(CmdWorkspaceSettings, params(t, WorkspaceSettingsParams{Env: &env}), h.resp())
+		*h.log = nil
+
+		same := map[string]string{"A": "1"} // equal content, a different map
+		h.d.Dispatch(CmdWorkspaceSettings, params(t, WorkspaceSettingsParams{Env: &same}), h.resp())
+
+		if lg := *h.log; len(lg) != 1 || lg[0] != "ok" {
+			t.Fatalf("no-op effects = %v, want [ok]", lg)
+		}
+	})
+
+	// One bad field fails the whole patch: the good field named alongside it
+	// is not applied either, so there is never a half-saved dialog.
+	t.Run("one bad field refuses the whole patch", func(t *testing.T) {
+		for name, p := range map[string]WorkspaceSettingsParams{
+			"remote":      {DevBranch: str("develop"), SyncRemote: str("https://x/y.git")},
+			"idle agents": {DevBranch: str("develop"), IdleAgents: str("command")},
+			"start dir":   {DevBranch: str("develop"), StartDir: str("~/projs")},
+			"env":         {DevBranch: str("develop"), Env: &map[string]string{"CATS_PLUGIN_ID": "x"}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				h := newCmdHarness(t)
+				r := h.resp()
+
+				h.d.Dispatch(CmdWorkspaceSettings, params(t, p), r)
+
+				if !r.failCall {
+					t.Fatalf("bad %s accepted", name)
+				}
+				if lg := *h.log; len(lg) != 1 || lg[0] != "fail" {
+					t.Fatalf("effects = %v, want [fail]", lg)
+				}
+				if got := wsSettings(t, h); !reflect.DeepEqual(got, WorkspaceSettings{}) {
+					t.Fatalf("a refused patch changed settings to %+v", got)
+				}
+			})
 		}
 	})
 

@@ -479,6 +479,10 @@ func argCandidates(kind argKind, words []string) []candidate {
 			out = append(out, candidate{string(d.Kind), d.Glyph + "  " + d.Meaning})
 		}
 		return out
+	case argWsSetting:
+		// Static for the flag kinds' reason: the setting names are compiled
+		// into the builder, and the descriptions say what each one changes.
+		return wsSettingKeys
 	case argRecordAction:
 		return []candidate{
 			{app.RecordStart, "start recording what you do"},

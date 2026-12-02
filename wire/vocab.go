@@ -1208,13 +1208,29 @@ type LockWorkspaceParams struct {
 // would silently reset whatever another client had just set, because the CLI
 // never knew that field was there.
 //
-// Validation is the server's (workspace.NormalizeDevBranch), so the dialog
-// and the CLI refuse a bad branch name with the same words.
+// Validation is the server's (workspace.NormalizeDevBranch and its siblings),
+// so the dialog and the CLI refuse a bad value with the same words. A patch
+// with one bad field changes nothing at all.
 type WorkspaceSettingsParams struct {
 	ID string `json:"id,omitempty" cats:"handle=workspace"`
 	// DevBranch: the development branch the sync dot compares against its
 	// remote. "" = automatic (main, or master).
 	DevBranch *string `json:"dev_branch,omitempty"`
+	// SyncRemote: the remote the sync dot compares with — upstream, for a
+	// fork. "" = automatic (the branch's own remote, else origin).
+	SyncRemote *string `json:"sync_remote,omitempty"`
+	// IdleAgents: what workspace.clean / workspace.sleep do with an idle agent
+	// when the caller names no mode — "leave" or "park". "" = leave.
+	IdleAgents *string `json:"idle_agents,omitempty"`
+	// StartDir: where new tabs open, relative to the workspace's folder or
+	// absolute. "" = beside the neighbouring tab, as without the setting.
+	StartDir *string `json:"start_dir,omitempty"`
+	// Env: extra environment for every pane spawned in the workspace from now
+	// on. It replaces the whole set — it is not merged key by key — so a
+	// client edits it as one value, the way the dialog does; an empty object
+	// clears it. A pointer like the rest so that "not named" (nil) and "none"
+	// ({}) stay distinct after omitempty.
+	Env *map[string]string `json:"env,omitempty"`
 }
 
 // WorkspaceSettings is a workspace's preferences as they appear on the wire:
@@ -1223,11 +1239,25 @@ type WorkspaceSettingsParams struct {
 // reasons — one more optional scalar per setting for a client to read, and
 // the keys documented once. Every field is omitempty and its zero value means
 // "the default", so a workspace nobody has configured costs nothing.
+//
+// Env makes the struct (and so WorkspaceEntry and WorkspaceInfo, which embed
+// it) incomparable with ==; compare with reflect.DeepEqual where needed.
 type WorkspaceSettings struct {
 	// DevBranch is the configured development branch; "" = automatic (the
 	// sync dot finds main, or master). A client that wants the branch the dot
 	// actually compared reads workspace_git's Branch instead.
 	DevBranch string `json:"dev_branch,omitempty"`
+	// SyncRemote is the configured sync remote; "" = automatic. As with the
+	// branch, workspace_git's Remote is the one actually compared.
+	SyncRemote string `json:"sync_remote,omitempty"`
+	// IdleAgents is the clean/sleep default for idle agents: "" (leave) or
+	// "park".
+	IdleAgents string `json:"idle_agents,omitempty"`
+	// StartDir is where new tabs open, as configured: relative to the
+	// workspace's folder (Cwd) or absolute; "" = beside the neighbouring tab.
+	StartDir string `json:"start_dir,omitempty"`
+	// Env is the extra environment new panes start with; omitted when none.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // CleanWorkspaceParams: workspace.clean and workspace.sleep. ID "" means the
@@ -1245,9 +1275,11 @@ type WorkspaceSettings struct {
 // Agents decides what an IDLE agent counts as — the one kind of idle pane that
 // holds state worth more than the resources it costs:
 //
-//   - "leave" (the default): an idle agent is not idle for this purpose. Its
-//     pane stays, and a sleep that finds one fails the way it fails for a
-//     busy pane. Nothing an agent has in its head is lost by default.
+//   - "leave" (the built-in default): an idle agent is not idle for this
+//     purpose. Its pane stays, and a sleep that finds one fails the way it
+//     fails for a busy pane. Nothing an agent has in its head is lost by
+//     default. A workspace's idle_agents setting may make "park" its default
+//     instead (WorkspaceSettings.IdleAgents); "" follows that setting.
 //   - "park": an idle agent whose conversation is resumable (the runtime
 //     knows its session id) has its pane closed and its id parked on the
 //     workspace; workspace.wake resumes each parked conversation in a pane of
@@ -1260,8 +1292,11 @@ type WorkspaceSettings struct {
 //     the agents have gone (an exited pane is idle, and closes on its own
 //     when panes.autoclose_exited is on).
 type CleanWorkspaceParams struct {
-	ID      string `json:"id,omitempty" cats:"handle=workspace"`
-	Agents  string `json:"agents,omitempty"`  // "leave" | "park" | "command"; "" = leave
+	ID string `json:"id,omitempty" cats:"handle=workspace"`
+	// Agents is "leave" | "park" | "command". "" = the workspace's idle_agents
+	// setting, which is leave unless the user chose park — so a caller that
+	// means leave whatever the setting says has to spell it out.
+	Agents  string `json:"agents,omitempty"`
 	Command string `json:"command,omitempty"` // the text for Agents "command"
 }
 
