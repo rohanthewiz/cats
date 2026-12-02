@@ -54,18 +54,6 @@ window were dated by grepping every session doc.
   N-019's retirement of the release pipeline (ced `2176e90`), which
   deleted the script and its README section.
 
-- **N-079** · raised `2026-1202-1125-n063-buildbadge-own-module` · value low
-  gonotes repo: move off the cats-hosted badge onto the new module.
-  `go get github.com/rohanthewiz/cats@none
-  github.com/rohanthewiz/cats/buildbadge@latest && go mod tidy`. A plain
-  `go get` of the new module fails with `ambiguous import` while the old cats
-  pin remains. That command was checked on a scratch clone, where it built.
-  `scripts/stamp.sh` must then ask `go mod download -json` for
-  `github.com/rohanthewiz/cats/buildbadge` and run `$dir/stamp.sh`, not
-  `$dir/buildbadge/stamp.sh`. Unchanged, it finds nothing, builds go out
-  unstamped, and the badge loses the commit subject. `rweb` stays at v0.1.31
-  unless it is lowered by hand.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -399,6 +387,17 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-079** · raised `2026-1202-1125-n063-buildbadge-own-module` ·
+  closed 2026-12-02, `2026-1202-1125-n063-buildbadge-own-module`. gonotes
+  `e203710`: go.mod requires `github.com/rohanthewiz/cats/buildbadge v0.1.0`
+  and no longer requires cats. The switch ran
+  `go get github.com/rohanthewiz/cats@none …/buildbadge@v0.1.0`.
+  `scripts/stamp.sh` asks `go mod download -json` for the module and runs
+  `$dir/stamp.sh`. A stamped `-trimpath` build has the base64 subject in the
+  binary, and `go version -m` lists buildbadge v0.1.0 and no cats. gonotes'
+  build and tests pass. `rweb` was left at v0.1.31, because nothing needs it
+  lower.
 
 - **N-063** · raised `2026-1015-1022-buildbadge-package-and-gonotes` ·
   closed 2026-12-02, `2026-1202-1125-n063-buildbadge-own-module`.

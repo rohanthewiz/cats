@@ -95,15 +95,38 @@ The user pasted next-list item N-063:
 - `docs/reference/build-and-packaging.md`: a paragraph on the module, the
   workspace and `build-pinned`.
 
+## Follow-on: gonotes (N-079)
+
+The user then asked for N-079 to be done in gonotes. That is gonotes commit
+`e203710`, pushed to master. gonotes keeps its own next list, whose N-079 is
+a different item, so the commit says "cats N-079".
+
+- buildbadge was the only reason gonotes required cats. Its `cats/` package
+  is a cats client it wrote itself and imports nothing from the cats module.
+  So `go get github.com/rohanthewiz/cats@none
+  github.com/rohanthewiz/cats/buildbadge@v0.1.0 && go mod tidy` was safe. In
+  go.mod, the cats line became the buildbadge line, and no Go file changed.
+- `scripts/stamp.sh` asks `go mod download -json` for
+  `github.com/rohanthewiz/cats/buildbadge` and runs `$dir/stamp.sh`. Its
+  header says why, and what the old lookup would have done: found nothing,
+  printed nothing, and left every build without the commit subject.
+  `mac-install.sh` calls the script unchanged.
+- Checked: the script prints all three `-X` values for gonotes' own HEAD. A
+  stamped `CGO_ENABLED=1 -trimpath` build has the base64 subject in the
+  binary, so the linker matched the package path. `go version -m` lists
+  `cats/buildbadge v0.1.0` and no cats. `go build ./...`, `go vet` and
+  `go test ./...` pass.
+- `rweb` was left at v0.1.31. Nothing needs it lower, and lowering it would
+  be an untested change made only to undo history.
+
 ## Not done
 
-- **gonotes itself.** That is a separate repo. Raised as N-079, with the
-  checked command and the `scripts/stamp.sh` path change it also needs.
+- Nothing from N-063 or N-079 remains.
 - cats-todo, cats-mobile and cats-git were left alone. They import cats for
   `wire` (or older pieces), never buildbadge, and their next `go get cats@…`
   needs nothing new.
 
 ## Next
 
-Closed: N-063. Declined: None. Raised: N-079. Deferred: None. Promoted: None.
+Closed: N-063, N-079. Declined: None. Raised: N-079. Deferred: None. Promoted: None.
 Moved: None. Updated: None. Full list: `ai_docs/todo/next-list.md`.
