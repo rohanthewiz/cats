@@ -1005,6 +1005,27 @@ type copilotEvent struct {
 // and that is what a row read between turns should say. So the walk runs
 // backwards, keeps the first of each kind it meets, and stops as soon as it holds
 // both.
+//
+// Unlike claude's (lastAssistantModel), the string carries no context segment
+// ("· 43k/1M"), because copilot does not write that figure to disk. Its live
+// meters, session.usage_info (currentTokens/tokenLimit) and assistant.usage,
+// are both marked ephemeral in copilot's event schema (github/copilot-sdk,
+// nodejs/src/generated/session-events.ts), so neither reaches events.jsonl.
+// The SDK's way to read it after the fact is an RPC to the live process
+// (session.metadata.contextInfo), which a pane's TUI does not expose. What is
+// persisted gives only part of the figure:
+//
+//	used    session.usage_checkpoint → accountingSnapshot.lastCallInputTokens.
+//	        Undocumented, newer runtimes only, and the checkpoint itself was
+//	        missing from 12 of 23 sessions measured (see copilotusage.go).
+//	window  tokenLimit, on session.truncation and session.compaction_start
+//	        only. It appears only after the conversation has overflowed once.
+//
+// A table in the style of claudeContextWindows cannot fill the gap either.
+// Copilot sets its own per-model prompt budget, served at runtime with its
+// model list, and that budget is not the vendor's window: a 1M-window Claude
+// or Gemini model runs at 200K unless the session opts into the long-context
+// tier.
 func lastCopilotModel(path string) string {
 	lines := tailLines(path)
 	model, effort := "", ""

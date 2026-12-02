@@ -54,11 +54,6 @@ window were dated by grepping every session doc.
   N-019's retirement of the release pipeline (ced `2176e90`), which
   deleted the script and its README section.
 
-- **N-037** · raised `2026-0924-1953-context-usage-warn-demotion-tool-types` · value low
-  The context used/window segment on agent rows (`43k/1M`) is claude-only.
-  Copilot's `events.jsonl` would need its own reader, if it records usage at
-  all (`lastCopilotModel`, `cmd/catway/agentmodel.go`).
-
 - **N-063** · raised `2026-1015-1022-buildbadge-package-and-gonotes` · value low
   Make `buildbadge/` its own Go module (a nested `go.mod`, tagged
   `buildbadge/vX.Y.Z`) so a project importing it downloads ~300 lines rather
@@ -400,6 +395,24 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-037** · raised `2026-0924-1953-context-usage-warn-demotion-tool-types` ·
+  closed 2026-12-02, `2026-1202-1115-n037-copilot-context-not-on-disk`. The
+  premise was answered no: copilot does not write the figure to disk. The
+  context meter (`session.usage_info`: `currentTokens`/`tokenLimit`) and
+  `assistant.usage` are both `ephemeral: true` in copilot's event schema
+  (github/copilot-sdk `nodejs/src/generated/session-events.ts`), so neither
+  reaches `events.jsonl`. The SDK reads it after the fact only by an RPC to the
+  live process. On disk there are only partial figures. `used` comes from
+  `session.usage_checkpoint`'s undocumented
+  `accountingSnapshot.lastCallInputTokens`, on newer runtimes and only when a
+  checkpoint lands at all. `window` (`tokenLimit`) appears only on
+  `session.truncation` / `session.compaction_start`, so not until the session
+  has overflowed once. A model table cannot stand in for it either, because
+  copilot runs 1M-window Claude and Gemini models at a 200K prompt budget
+  unless the session opts into long context. No reader was written. The
+  reasoning is recorded on `lastCopilotModel`. With real sessions to check
+  against, the partial pair could still yield a segment late in a long session.
 
 - **N-016** · raised `2026-0922-1301-cats-pane-input-queue` ·
   closed 2026-12-02, `2026-1202-1106-n016-legacy-mouse-droppable`. The premise was weaker than it read: the
