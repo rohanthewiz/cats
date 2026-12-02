@@ -44,8 +44,10 @@ fi
 
 repo="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^(git@|https://)github.com[:/]##; s#\.git$##')}"
 # The previous tag reachable from this one. None means this is the first
-# release, and there is nothing to compare against.
-prev="$(git describe --tags --abbrev=0 "refs/tags/$tag^" 2>/dev/null || true)"
+# release, and there is nothing to compare against. --match skips Go submodule
+# tags (buildbadge/v0.1.0), which are not app releases; without it the first
+# release after one compares against the module tag.
+prev="$(git describe --tags --match 'v[0-9]*' --abbrev=0 "refs/tags/$tag^" 2>/dev/null || true)"
 
 {
   printf '## %s\n\n' "$subject"

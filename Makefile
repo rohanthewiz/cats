@@ -17,7 +17,12 @@ TAGS     := -tags ghostty
 # cats-todo lives in its own repo (github.com/rohanthewiz/cats-todo) and is
 # installed through the plugin host, so it is no longer built here.
 BINS     := catway cathost catctl
-VERSION  := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# --match keeps describe on the app's own release tags (v0.5.0, …). The repo
+# also carries Go submodule tags such as buildbadge/v0.1.0. Those are newer and
+# nearer HEAD, so a bare `--tags` picks them, and the version comes out as
+# "buildbadge/v0.1.0-5-g…". That slash then puts DIST's tarball in a
+# subdirectory and gives Cats.app a module's version in its Info.plist.
+VERSION  := $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 GOOS     := $(shell go env GOOS)
 GOARCH   := $(shell go env GOARCH)
 DIST     := dist/cats_$(VERSION)_$(GOOS)_$(GOARCH)
