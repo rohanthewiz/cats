@@ -412,7 +412,7 @@ Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
 - **N-061** · raised `2026-1015-1022-buildbadge-package-and-gonotes` ·
-  closed 2026-12-02, `SESSDOC-2`. Checked in a stamped catway
+  closed 2026-12-02, `2026-1202-0019-n065-n064-n061-sleep-countdown-and-live-checks`. Checked in a stamped catway
   (`make binaries` at a clean 81ab756) on a scratch port, in headless Chrome
   driven over the DevTools protocol with real `Input.dispatchMouseEvent` and
   `dispatchKeyEvent` input (`scratchpad/live/badge-cdp.mjs`). The hash
@@ -430,7 +430,7 @@ so they are not carried.
   it is the same page in a WKWebView.
 
 - **N-064** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
-  closed 2026-12-02, `SESSDOC-2`. Driven live against real binaries
+  closed 2026-12-02, `2026-1202-0019-n065-n064-n061-sleep-countdown-and-live-checks`. Driven live against real binaries
   (`make binaries` at f5e40d7 plus the N-065 change) in a scratch cathost
   and catway on 127.0.0.1:8532, with their own sockets, state and XDG dirs
   and `panes.autoclose_exited` set to 30s. `catctl new-ws n065` made w2 with
@@ -447,7 +447,7 @@ so they are not carried.
   only.
 
 - **N-065** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
-  closed 2026-12-02, `SESSDOC-2`. `pane_exited` now carries
+  closed 2026-12-02, `2026-1202-0019-n065-n064-n061-sleep-countdown-and-live-checks`. `pane_exited` now carries
   `autoclose_sleeps` (`wire.PaneExited.AutocloseSleeps`, omitempty, so old
   clients still say "close"). It is set when the countdown ends in the
   workspace sleeping (new `Session.RetireSleeps`). Both senders, the first
