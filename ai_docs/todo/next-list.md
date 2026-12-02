@@ -93,15 +93,6 @@ window were dated by grepping every session doc.
   `workspace.Settings`, one pointer on `WorkspaceSettingsParams`, one dialog
   row and one `set-ws` key.
 
-- **N-071** · raised `2026-1112-1531-clipboard-utf8-locale` · value medium
-  Panes run with no locale at all. `hydratePATH` (`cmd/catapp/shellenv.go`)
-  adopts only the login shell's PATH, and launchd sets no `LANG`, so every
-  pane, catway and cathost inherit none. That is the root of N-070's bug
-  class: any tool in a pane that transcodes through the locale gets MacRoman
-  or ASCII (cats-todo's pbpaste was one). Terminal.app, iTerm2 and Ghostty
-  set `LANG=en_US.UTF-8` for their shells when it is unset. Doing the same
-  for panes changes every pane's environment, so it is the user's call.
-
 - **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` · value low
   Only the new-workspace failures are held for `FAIL_TOAST_MS` (10s, in
   `cmd/catway/web/js/34-banner.js`). Every other toast that reports a failure
@@ -341,6 +332,25 @@ and `raised`.
   copy `smart “quotes” — café 🐱` from a browser and ⌘V it into a pane. Copy
   the same text out of a pane and paste it into another app. Ctrl+V it in a
   rebuilt cats-todo and check that no `�` appears.
+
+- **N-071** · raised `2026-1112-1531-clipboard-utf8-locale` · value medium
+  Panes ran with no locale, because launchd sets no `LANG` and every pane,
+  catway and cathost inherited none. Fixed in 41c7243: `hydrateLocale`
+  (`cmd/catapp/locale_darwin.go`) runs in `bootLocal` before `hydratePATH`
+  and any daemon. When `LANG` is unset or empty it sets
+  `<lang>_<region>.UTF-8` from Language & Region, checked with `newlocale`,
+  and falls back to `en_US.UTF-8`. An inherited `LANG`, `LC_ALL` and
+  `LC_CTYPE` are left alone. Covered by `TestHydrateLocaleGivesChildrenUTF8`
+  and the other `locale_test.go` tests, which pass. On 2026-12-01 a pane in
+  the running `dist/Cats.app` still showed an empty `LANG` and a `US-ASCII`
+  charmap, but that build is from 2026-11-08, before the fix. Still to check
+  in a rebuilt, reinstalled Cats.app (`make macapp`) launched from Finder or
+  the Dock, not a terminal. In a new pane, `echo $LANG` should print a UTF-8
+  locale, `locale charmap` should print `UTF-8`, `ls` should show a file
+  named `café` whole, and zsh should delete an `é` with one Backspace.
+  `~/Library/Application Support/cats/boot.log` should have a `locale` line
+  saying LANG was unset and naming the value set. This can be done in the
+  same rebuilt app as N-070.
 
 - **N-072** · raised `2026-1127-0849-cmd-click-plain-urls` · value medium
   ⌘-click on plain-text URLs (and OSC 8 links) in a pane, with a hand cursor
