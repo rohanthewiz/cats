@@ -13,9 +13,14 @@ import (
 const sgrWheelDown = "\x1b[<65;10;5M"
 
 // TestIsDroppable pins which input may be discarded under backpressure: only
-// chunks made ENTIRELY of wheel or buttonless-motion SGR reports. A single
+// chunks made ENTIRELY of wheel or buttonless-motion reports, in any of the
+// three formats the encoder writes (SGR, UTF-8 1005, X10 bytes). A single
 // non-droppable byte anywhere makes the whole chunk lossless, because dropping
 // it would lose that byte too.
+//
+// Legacy reports carry every value +32, so 'a' is button code 65 (wheel down),
+// '`' 64 (wheel up), 'C' 35 (buttonless motion), ' ' 0 (left press), '#' 3 (a
+// release) and '@' 32 (left drag); '!' is coordinate 1.
 func TestIsDroppable(t *testing.T) {
 	cases := []struct {
 		name string
@@ -36,7 +41,32 @@ func TestIsDroppable(t *testing.T) {
 		{"wheel then a key", sgrWheelDown + "a", false},
 		{"key", "a", false},
 		{"arrow (alternate scroll)", "\x1b[B", false},
-		{"legacy X10 mouse", "\x1b[Ma!!", false},
+		{"X10 wheel down", "\x1b[Ma!!", true},
+		{"X10 wheel up", "\x1b[M`!!", true},
+		{"X10 wheel right with ctrl", "\x1b[Ms!!", true}, // 67+16+32
+		{"X10 many wheel reports", strings.Repeat("\x1b[Ma%)", 20), true},
+		{"X10 buttonless motion", "\x1b[MC%)", true},
+		// Raw coordinate bytes past column 94 are ≥ 0x80 and happen to read
+		// as one UTF-8 rune (é); the raw reading must still win.
+		{"X10 wheel at a wide column", strings.Repeat("\x1b[Ma\xc3\xa9", 3), true},
+		{"X10 left press", "\x1b[M !!", false},
+		{"X10 left drag", "\x1b[M@!!", false},
+		{"X10 release", "\x1b[M#!!", false},
+		{"X10 wheel then a release", "\x1b[Ma!!\x1b[M#!!", false},
+		{"X10 extended button 8", "\x1b[M\xa0!!", false}, // 128+32
+		{"X10 coordinate below 1", "\x1b[Ma !", false},
+		{"X10 truncated", "\x1b[Ma!", false},
+		{"bare legacy prefix", "\x1b[M", false},
+		// UTF-8 (1005): column 200 is rune 232 (é, two bytes), so this only
+		// parses when the coordinates are read as runes.
+		{"UTF-8 wheel at a wide column", "\x1b[Ma\xc3\xa8!", true},
+		{"UTF-8 many wheel reports", strings.Repeat("\x1b[Ma\xc3\xa8!", 5), true},
+		{"UTF-8 left press", "\x1b[M \xc3\xa8!", false},
+		{"UTF-8 wheel then a release", "\x1b[Ma\xc3\xa8!\x1b[M#\xc3\xa8!", false},
+		// Neither reading can stretch a coordinate over the next report's ESC.
+		{"wide wheel then a release", "\x1b[Ma\xc3\xa8\x1b[M#!!", false},
+		{"fits neither reading", "\x1b[Ma\xc3\xa8\xa8", false},
+		{"urxvt is not recognised", "\x1b[97;1;1M", false},
 		{"truncated report", "\x1b[<65;10;5", false},
 		{"missing field", "\x1b[<65;10M", false},
 		{"empty", "", false},

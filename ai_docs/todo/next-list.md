@@ -54,10 +54,6 @@ window were dated by grepping every session doc.
   N-019's retirement of the release pipeline (ced `2176e90`), which
   deleted the script and its README section.
 
-- **N-016** · raised `2026-0922-1301-cats-pane-input-queue` · value low
-  Legacy X10 / urxvt mouse encodings are never droppable (the conservative
-  choice). Fine while the browser encoder emits SGR.
-
 - **N-037** · raised `2026-0924-1953-context-usage-warn-demotion-tool-types` · value low
   The context used/window segment on agent rows (`43k/1M`) is claude-only.
   Copilot's `events.jsonl` would need its own reader, if it records usage at
@@ -404,6 +400,17 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-016** · raised `2026-0922-1301-cats-pane-input-queue` ·
+  closed 2026-12-02, `2026-1202-1106-n016-legacy-mouse-droppable`. The premise was weaker than it read: the
+  server-side encoder (libghostty) writes whichever format the app asks for,
+  so an app with mouse tracking on but no SGR (1006) got legacy `ESC [ M`
+  reports, several per wheel event, and none were droppable. `isDroppable`
+  now also takes the X10 (raw bytes) and UTF-8 (1005) forms, trying each
+  chunk under both coordinate readings. urxvt (1015) is left out because the
+  encoder never emits it (`InputModes` does not mirror 1015). A ghostty-tagged
+  test runs the real encoder's output in all three formats through the
+  classifier.
 
 - **N-076** · raised `2026-1201-2358-gemini-usage-group` ·
   closed 2026-12-02, `2026-1202-1058-n076-gemini-requests-row`. The GEMINI

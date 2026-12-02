@@ -1,10 +1,12 @@
 package orchestration
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // paneInput is one pane's queue of bytes bound for its PTY master, drained by
@@ -76,8 +78,8 @@ type paneInput struct {
 }
 
 // droppableBacklog is how much unwritten input a pane may hold before new
-// wheel/motion reports are discarded. One SGR wheel report is ~10 bytes, so
-// this keeps a few hundred notches in flight — far more than any child needs
+// wheel/motion reports are discarded. One wheel report is ~10 bytes (6 in the
+// legacy X10 form), so this keeps a few hundred notches in flight — far more than any child needs
 // to catch up with a gesture, and far less than the seconds of replay a
 // free-spinning wheel otherwise queues.
 const droppableBacklog = 4 << 10
@@ -285,39 +287,121 @@ func (q *paneInput) droppedCount() int {
 	return q.dropped
 }
 
-// isDroppable reports whether b consists ONLY of SGR mouse reports that are
-// wheel events or buttonless motion — the continuous-gesture reports it is
-// safe to discard under backpressure.
+// isDroppable reports whether b consists ONLY of mouse reports that are wheel
+// events or buttonless motion: the continuous-gesture reports it is safe to
+// discard under backpressure.
 //
-// An SGR report is ESC [ < Cb ; Cx ; Cy (M|m). In Cb, bits 0–1 are the button,
-// 4/8/16 are shift/alt/ctrl, 32 marks motion and 64 marks the wheel group
-// (64–67: up, down, left, right). So:
+// The encoder (internal/inputenc, libghostty) writes a report in whichever
+// format the child asked for, so all three that can reach a pane are
+// recognised:
 //
-//   - wheel:            Cb & 64 != 0 and Cb & 128 == 0 (128 is the extended
-//     buttons 8–11, which are real buttons, not a wheel)
-//   - buttonless motion: Cb & 32 != 0 and the button bits are 3 ("none")
+//	SGR    (mode 1006)  ESC [ < Cb ; Cx ; Cy M   decimal fields; 'm' final = release
+//	UTF-8  (mode 1005)  ESC [ M cb cx cy         cb one byte; cx, cy one UTF-8 rune each
+//	X10    (default)    ESC [ M cb cx cy         three raw bytes
 //
-// A release ('m') is never droppable, and neither is anything that is not SGR
-// (the legacy X10 form, keys, alternate-scroll arrows, a paste): those are
-// indistinguishable from input that must arrive. Conservative by design — a
-// wrong "no" costs nothing, a wrong "yes" loses input.
+// In the two legacy forms every value travels with +32 added (coordinates are
+// also 1-based, so they are ≥ 33), and cb is ALWAYS one raw byte: libghostty
+// writes it with writeByte even in UTF-8 mode. An app that turns on mouse
+// tracking without SGR is the case this covers: older ncurses programs do, and
+// a free-spinning wheel into one of them that stops reading is the same
+// pathology as with SGR. urxvt (mode 1015, ESC [ Cb ; Cx ; Cy M) is not
+// recognised because it is never emitted: terminal.InputModes does not mirror
+// 1015, so the encoder falls back to X10 bytes for an app that asks for it.
+//
+// The button code is classified the same way in every format (droppableButton).
+// A release is never droppable: SGR marks it with 'm', and the legacy forms code
+// it as button 3 with no motion bit. Neither is anything that is not a mouse
+// report (keys, alternate-scroll arrows, a paste, the emulator's query replies):
+// those are indistinguishable from input that must arrive. Conservative by
+// design: a wrong "no" costs nothing, a wrong "yes" loses input.
 func isDroppable(b []byte) bool {
 	if len(b) == 0 {
 		return false
 	}
+	// The legacy forms differ only in how coordinates are spelled, and the
+	// bytes alone do not say which one a chunk uses: raw X10 coordinates past
+	// column 94 are single bytes ≥ 0x80, which can also read as UTF-8. A chunk
+	// comes from one Encode call under one mode, so the whole chunk is tried
+	// under one reading, then the other. The second reading cannot turn a
+	// non-droppable chunk droppable by framing it differently: a coordinate is
+	// ≥ 33 and a UTF-8 continuation byte is ≥ 0x80, so neither can swallow an
+	// ESC, and both readings therefore find the same reports with the same
+	// button bytes. They disagree only on whether the coordinate bytes between
+	// them are well formed.
+	return droppableReports(b, false) || droppableReports(b, true)
+}
+
+// droppableReports reports whether b parses to the end as a run of droppable
+// mouse reports, reading legacy coordinates as UTF-8 runes when utf8Coords is
+// set and as raw bytes otherwise.
+func droppableReports(b []byte, utf8Coords bool) bool {
 	for len(b) > 0 {
-		cb, rest, ok := parseSGRMouse(b)
-		if !ok {
+		var cb int
+		ok := false
+		switch {
+		case bytes.HasPrefix(b, sgrMousePrefix):
+			cb, b, ok = parseSGRMouse(b)
+		case bytes.HasPrefix(b, legacyMousePrefix):
+			cb, b, ok = parseLegacyMouse(b, utf8Coords)
+		}
+		if !ok || !droppableButton(cb) {
 			return false
 		}
-		wheel := cb&64 != 0 && cb&128 == 0
-		motionNoButton := cb&32 != 0 && cb&64 == 0 && cb&128 == 0 && cb&3 == 3
-		if !wheel && !motionNoButton {
-			return false
-		}
-		b = rest
 	}
 	return true
+}
+
+var (
+	sgrMousePrefix    = []byte("\x1b[<")
+	legacyMousePrefix = []byte("\x1b[M")
+)
+
+// droppableButton classifies a report's button code (Cb, with the legacy
+// forms' +32 already removed). Bits 0–1 are the button, 4/8/16 are
+// shift/alt/ctrl, 32 marks motion and 64 marks the wheel group (64–67: up,
+// down, left, right). So:
+//
+//   - wheel:             Cb & 64 != 0 and Cb & 128 == 0 (128 is the extended
+//     buttons 8–11, which are real buttons, not a wheel)
+//   - buttonless motion: Cb & 32 != 0 and the button bits are 3 ("none")
+//
+// A legacy release is button bits 3 WITHOUT the motion bit, so it fails both.
+func droppableButton(cb int) bool {
+	wheel := cb&64 != 0 && cb&128 == 0
+	motionNoButton := cb&32 != 0 && cb&64 == 0 && cb&128 == 0 && cb&3 == 3
+	return wheel || motionNoButton
+}
+
+// parseLegacyMouse parses one X10 or UTF-8 (mode 1005) mouse report off the
+// front of b, which must start with ESC [ M, returning its button code (the
+// +32 removed) and the remaining bytes. A legacy report has no final byte, so
+// its length is fixed by the reading: utf8Coords decodes each coordinate as
+// one UTF-8 rune, otherwise each is one raw byte.
+func parseLegacyMouse(b []byte, utf8Coords bool) (cb int, rest []byte, ok bool) {
+	i := len(legacyMousePrefix)
+	if i >= len(b) || b[i] < 32 {
+		return 0, nil, false
+	}
+	cb = int(b[i]) - 32
+	i++
+	for range 2 { // Cx, then Cy
+		if i >= len(b) {
+			return 0, nil, false
+		}
+		if !utf8Coords {
+			if b[i] < 33 {
+				return 0, nil, false
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRune(b[i:])
+		if r == utf8.RuneError || r < 33 { // RuneError: invalid or truncated
+			return 0, nil, false
+		}
+		i += size
+	}
+	return cb, b[i:], true
 }
 
 // parseSGRMouse parses one SGR mouse PRESS/MOTION report ('M' final) off the
