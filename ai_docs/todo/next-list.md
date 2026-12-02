@@ -38,9 +38,34 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-080
+**Next ID:** N-081
 
 ## Open
+
+- **N-080** · raised `2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap` · value medium
+  cats-todo's Ctrl+V in a text field still mangles non-ASCII text when its
+  process has no UTF-8 locale. N-070's cats-todo fix (`cfce052`,
+  `pasteboardEnv`) pins the locale only for cats-todo's own pbcopy and for
+  `readClipboardText`, which the ⌘V chord (`super+v`/`meta+v`) uses. Ctrl+V
+  in the title, prompt, image-path and every other field is not intercepted.
+  It reaches the bubbles textinput's or textarea's own `KeyMap.Paste`, which
+  calls `atotto/clipboard.ReadAll()`, a bare `exec.Command("pbpaste")` with
+  the inherited environment. Measured on 2026-12-02 with the v0.49.0 build in
+  a scratch catway pane: with no locale, Ctrl+V lands
+  `smart “quotes” — café 🐱` as `smart quotes  caf ??`. The bad bytes are
+  dropped rather than shown as `�`, and the emoji becomes `??`. With
+  `LANG=en_US.UTF-8` the same press is exact, and so is the ⌘V chord with no
+  locale. Inside a rebuilt Cats.app this is hidden, because N-071 gives every
+  pane a UTF-8 `LANG`. It still shows under an older Cats.app, in any terminal
+  with no UTF-8 locale or with `LC_ALL=C`, and in a pane of a catway that
+  launchd starts directly (`hydrateLocale` runs only in catapp). Proposed fix
+  in cats-todo: disable `KeyMap.Paste` on its textinputs and textareas, and
+  handle ctrl+v as the chord already is: `readClipboardText` → `tea.PasteMsg`
+  to the focused field (see `pasteFormClipboard`). That keeps the pin
+  per-process and also covers `LC_ALL=C`. Setting a locale process-wide at
+  startup would be smaller, but every child would inherit it, and it could
+  only safely fill in an unset locale. A test should fail when any input's
+  Paste binding is left enabled.
 
 ## Validate
 
@@ -255,10 +280,20 @@ and `raised`.
   `clipboard.UTF8Env` (the app bridge and catway's `catctl clipboard` read),
   and cats-todo pins the same locale for its own pbcopy/pbpaste. Covered by
   `TestPasteboardRoundTripsUnicodeWithoutLocale`, which fails without the
-  fix. Still to check in a rebuilt, reinstalled Cats.app (`make macapp`):
-  copy `smart “quotes” — café 🐱` from a browser and ⌘V it into a pane. Copy
-  the same text out of a pane and paste it into another app. Ctrl+V it in a
-  rebuilt cats-todo and check that no `�` appears.
+  fix. On 2026-12-02 (`2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap`)
+  `make macapp` rebuilt and installed Cats.app `v0.5.0-52-g24307d1`, which
+  includes this fix and N-071's. The cats-todo plugin was updated to v0.49.0,
+  the first release with `cfce052`. The catway half passed live: a scratch
+  catway built from the same `bin/`, started under `env -i` with no
+  `LANG`/`LC_*`, answered `catctl clipboard` with the exact UTF-8 bytes. Raw
+  `pbpaste` in the same environment still gives MacRoman (`d2`, `8e`, `??`).
+  The cats-todo half found a gap: Ctrl+V does not go through the pinned
+  reader, so it is N-080. Still to check by hand after quitting the running
+  Cats.app and opening `/Applications/Cats.app` from Finder or the Dock: copy
+  `smart “quotes” — café 🐱` from a browser and ⌘V it into a pane. Copy the
+  same text out of a pane and paste it into another app. Ctrl+V it into a
+  cats-todo title. That should come out exact, but through N-071's pane
+  locale, not cats-todo's pin (see N-080).
 
 - **N-071** · raised `2026-1112-1531-clipboard-utf8-locale` · value medium
   Panes ran with no locale, because launchd sets no `LANG` and every pane,
