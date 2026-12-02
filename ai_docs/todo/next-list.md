@@ -329,17 +329,25 @@ and `raised`.
 - **N-072** · raised `2026-1127-0849-cmd-click-plain-urls` · value medium
   ⌘-click on plain-text URLs (and OSC 8 links) in a pane, with a hand cursor
   and underline while ⌘ is held. Detection is covered by
-  `cmd/catway/web/jstest/urlclick.test.mjs`; the mouse wiring, the underline
-  and the Mac app's new external-origin → default browser routing
-  (`catsSameOrigin` in `cmd/catapp/window_darwin.m`) are unseen. Still to
-  check in a rebuilt, reinstalled Cats.app (`make macapp`) and in a browser:
-  ⌘-hover `rosync serve`'s token URL and see it underlined whole (also with
-  the pane narrow enough to wrap it), ⌘-click it and land in the default
-  browser, not a Cats window; ⌘-click inside a mouse-capturing app (vim with
-  `mouse=a`) opens the link and the app sees no click; Ctrl-click on a Mac
-  still opens the pane menu; sidebar "open in new window" still opens a Cats
-  window. Known soft spot: the underline does not track new output under a
-  still pointer until the mouse moves.
+  `cmd/catway/web/jstest/urlclick.test.mjs`. Updated 2026-12-02
+  (`SESSDOC-3`): the browser half passed in headless Chrome against a scratch
+  catway, driven over the DevTools protocol with real mouse and key events
+  (`navigator.platform` MacIntel, a 95×30 pane). A 154-character URL
+  wrapped onto a second row. Hovering it showed no hand. Pressing ⌘ with
+  the pointer still turned the hand on, and it stayed on over the wrapped
+  half. The underline ran from `http` to the last character across both
+  rows and stopped before the following ` now.` (screenshot). Releasing ⌘
+  cleared it. ⌘-click opened exactly one new tab, whose URL equalled the
+  whole URL. Ctrl-click opened nothing. In `vim -u NONE -N -c 'set mouse=a
+  ruler'`, ⌘-click on a URL opened it and vim's ruler stayed at `1,1`. A
+  plain click on the same cell moved it to `3,12`, which shows vim does get
+  clicks. Still to check in a rebuilt, reinstalled Cats.app (`make macapp`):
+  ⌘-click lands in the default browser, not a Cats window
+  (`catsSameOrigin` in `cmd/catapp/window_darwin.m`); Ctrl-click opens the
+  pane menu (macOS turns it into a right-click below anything CDP can
+  inject, so it cannot be checked headless); and the sidebar's "open in new
+  window" still opens a Cats window. Known soft spot: the underline does not
+  track new output under a still pointer until the mouse moves.
 
 - **N-073** · raised `2026-1129-1703-clone-reuse-existing-checkout` · value medium
   New workspace from a repo now opens an existing checkout of the same
