@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-078
+**Next ID:** N-079
 
 ## Open
 
@@ -101,16 +101,6 @@ window were dated by grepping every session doc.
   the toast is an error, especially after a wait (worktree create, plugin
   install, a host command).
 
-- **N-075** · raised `2026-1201-2358-gemini-usage-group` · value high
-  The local libghostty-vt build is stale. `third_party/libghostty-vt/zig-out`
-  dates from 2026-07-19, before `9d9730f` (2026-10-22) fixed the u3 grapheme
-  length that overran Go's buffer. The vendored source has the fix, but the
-  library was never rebuilt from it in this checkout. So
-  `TestLongGraphemeCluster` panics in `AppendGraphemes` (confirmed on a clean
-  `266b471`), `make check` fails at `race-ghostty`, and any cathost or catway
-  built here (`make macapp`) would ship the heap overrun again. Fix: `make vt`
-  (`scripts/build-libghostty-vt.sh`), then `make check`.
-
 - **N-076** · raised `2026-1201-2358-gemini-usage-group` · value low
   The GEMINI usage group (`cmd/catway/geminiusage.go`) shows 5 hr / Week token
   counts only because the claude and copilot groups do. Gemini's real limits
@@ -118,6 +108,14 @@ window were dated by grepping every session doc.
   message that carries tokens (each is one API call), would track the number
   that actually runs out. It would still be a rolling 24 hours, not Google's
   daily reset, which is not on disk. Offered, not yet chosen.
+
+- **N-078** · raised `SESSDOC-1` · value medium
+  Nothing notices a stale `third_party/libghostty-vt/zig-out`. N-075's build
+  was four months older than the vendored source, so cathost and catway
+  built here linked a library without the grapheme fix, and the only sign
+  was a panic deep in `race-ghostty`. A guard in the Makefile that compares
+  `zig-out/lib/libghostty-vt.a` against the newest file under the vendored
+  `src/` and `build.zig*` would catch it on every ghostty-tagged build.
 
 ## Validate
 
@@ -454,6 +452,15 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-075** · raised `2026-1201-2358-gemini-usage-group` ·
+  closed 2026-12-02, `SESSDOC-1`. `make vt` rebuilt
+  `third_party/libghostty-vt/zig-out` from the vendored source, using the Zig
+  0.15.2 already cached in `.tools/`. The library is now dated 2026-12-02,
+  after `9d9730f`'s grapheme-length fix. `make check` then passed end to end,
+  `race-ghostty` included, and `TestLongGraphemeCluster` passed uncached
+  under `-race`. `zig-out` is gitignored, so no tracked file changed. Raised
+  N-078 so a stale build is caught next time.
 
 - **N-025** · declined `2026-0914-0158-catway-restart-cats-todo-release` ·
   closed (reversed) 2026-10-22, `2026-1022-1922-n068-cathost-restart-on-exit`,
