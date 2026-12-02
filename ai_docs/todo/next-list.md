@@ -42,11 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-009** · raised `2026-0914-1051-ced-cats-bin-dir` · value low
-  `catctl integration install shell zsh` (the OSC 133 marks that feed the
-  command ledger and HISTORY) has not been run on this machine; the plain
-  `shellinit` eval only covers PATH. This is a user action.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -339,6 +334,11 @@ and `raised`.
 Wanted, but not next. Items move here from Open (or straight here when raised
 as future work) and back to Open when they become next, with their header line
 unchanged.
+
+- **N-009** · raised `2026-0914-1051-ced-cats-bin-dir` · value low
+  `catctl integration install shell zsh` (the OSC 133 marks that feed the
+  command ledger and HISTORY) has not been run on this machine; the plain
+  `shellinit` eval only covers PATH. This is a user action.
 
 - **N-055** · raised `2026-1010-1836-pane-header-recent-agent-prompts` · value low
   The header's **prompts ▾** list can only read claude and copilot histories
