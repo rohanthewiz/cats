@@ -173,7 +173,7 @@ The VT engine (libghostty-vt, Zig) is vendored in `third_party/libghostty-vt`
 — the repo is self-contained.
 
 ```bash
-make vt             # one-time: build the vendored libghostty-vt (downloads pinned Zig 0.15.2)
+make vt             # build the vendored libghostty-vt (downloads pinned Zig 0.15.2); again after its source changes
 make binaries       # catway + cathost + catctl into bin/ (-tags ghostty)
 make check          # everything CI runs: fmt, vet, untagged tests, tagged race tests
 make dist           # release tarball for this host's OS/arch into dist/

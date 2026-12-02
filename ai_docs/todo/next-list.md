@@ -109,14 +109,6 @@ window were dated by grepping every session doc.
   that actually runs out. It would still be a rolling 24 hours, not Google's
   daily reset, which is not on disk. Offered, not yet chosen.
 
-- **N-078** · raised `SESSDOC-1` · value medium
-  Nothing notices a stale `third_party/libghostty-vt/zig-out`. N-075's build
-  was four months older than the vendored source, so cathost and catway
-  built here linked a library without the grapheme fix, and the only sign
-  was a panic deep in `race-ghostty`. A guard in the Makefile that compares
-  `zig-out/lib/libghostty-vt.a` against the newest file under the vendored
-  `src/` and `build.zig*` would catch it on every ghostty-tagged build.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -452,6 +444,22 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-078** · raised `SESSDOC-1` ·
+  closed 2026-12-02, `SESSDOC-1`. A `vt-fresh` Makefile target is now a
+  prerequisite of every ghostty-tagged target (`build-ghostty`,
+  `test-ghostty`, `race-ghostty`, `vet-ghostty`, `binaries`, so `macapp`
+  too). It fails, naming the file, when any input to the zig build (`src/`,
+  `include/`, `pkg/`, `zig-pkg/`, `build.zig`, `build.zig.zon`, the build
+  script) is newer than `libghostty-vt.a`. `VT_STALE_OK=1` skips it. A
+  cached `make vt` left the library's mtime alone, which would have stuck
+  the guard on, so `scripts/build-libghostty-vt.sh` now touches the library
+  after a verified build. Checked by replaying N-075: with the library
+  back-dated to 2026-07-19, `make race-ghostty` stopped, naming
+  `src/terminal/c/render.zig` (the grapheme fix). `make vt` cleared it, and
+  `make check` passed. CI and release are unaffected, since both run
+  `make vt` first. README, getting-started and the build reference no
+  longer call `make vt` one-time.
 
 - **N-075** · raised `2026-1201-2358-gemini-usage-group` ·
   closed 2026-12-02, `SESSDOC-1`. `make vt` rebuilt

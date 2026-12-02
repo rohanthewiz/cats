@@ -17,7 +17,7 @@ required.
 ## Build
 
 ```bash
-make vt          # one-time: build the vendored libghostty-vt
+make vt          # build the vendored libghostty-vt (again after its source changes)
 make binaries    # catway + cathost + catctl into bin/ (-tags ghostty)
 ```
 

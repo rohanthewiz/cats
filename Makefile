@@ -37,7 +37,7 @@ GIT_SUBJ  := $(shell git log -1 --pretty=%s 2>/dev/null | base64 | tr -d '\n')
 GIT_WHEN  := $(shell git log -1 --pretty=%cI 2>/dev/null)
 STAMP     := -ldflags "-X $(STAMP_PKG).hash=$(GIT_HASH) -X $(STAMP_PKG).subjectB64=$(GIT_SUBJ) -X $(STAMP_PKG).when=$(GIT_WHEN)"
 
-.PHONY: all vt build test jstest build-ghostty test-ghostty race-ghostty binaries \
+.PHONY: all vt vt-fresh build test jstest build-ghostty test-ghostty race-ghostty binaries \
         local dist macapp macapp-client fmt-check vet vet-ghostty check clean
 
 all: binaries
@@ -46,6 +46,39 @@ all: binaries
 
 vt:
 	scripts/build-libghostty-vt.sh
+
+# Stale-build guard, a prerequisite of every ghostty-tagged target. zig-out/ is
+# gitignored, so nothing ties the built library to the vendored source it was
+# built from. A pull or a local patch to that source leaves the old library in
+# place, and every later -tags ghostty build links it without complaint. That
+# happened once (N-075): a July build outlived October's grapheme-length fix,
+# so cathost and catway built here still had the heap overrun, and the only
+# sign was a panic deep in race-ghostty.
+#
+# The check is by mtime: any input to the zig build that is newer than the
+# static library means the library may not match it. git rewrites a file only
+# when its content changes, so a newer vendored file is a real reason to
+# rebuild. The false positive (a checkout to another branch and back) costs one
+# `make vt`, and the build script touches the library on success, so that
+# rebuild always clears the guard even when zig's cache leaves the bytes alone.
+# `find … -print -quit` stops at the first newer file.
+#
+# It fails rather than warns, because a stale library here can mean a known
+# memory-safety bug in the daemons this Makefile ships. VT_STALE_OK=1 skips it,
+# for building an old checkout on purpose.
+VT_LIB    := $(VT_DIR)/zig-out/lib/libghostty-vt.a
+VT_INPUTS := $(VT_DIR)/src $(VT_DIR)/include $(VT_DIR)/pkg $(VT_DIR)/zig-pkg \
+             $(VT_DIR)/build.zig $(VT_DIR)/build.zig.zon scripts/build-libghostty-vt.sh
+
+vt-fresh:
+	@if [ -n "$(VT_STALE_OK)" ]; then exit 0; fi; \
+	if [ ! -f "$(VT_LIB)" ]; then \
+	  echo "libghostty-vt is not built: run 'make vt' first" >&2; exit 1; fi; \
+	newer=$$(find $(VT_INPUTS) -type f -newer "$(VT_LIB)" -print -quit 2>/dev/null); \
+	if [ -n "$$newer" ]; then \
+	  echo "libghostty-vt is older than its source ($$newer is newer)." >&2; \
+	  echo "Run 'make vt' to rebuild it, or set VT_STALE_OK=1 to build anyway." >&2; \
+	  exit 1; fi
 
 # --- untagged (no CGO — internal packages and stubs) --------------------------
 
@@ -66,16 +99,16 @@ jstest:
 
 # --- ghostty-tagged (the real terminal path) ----------------------------------
 
-build-ghostty:
+build-ghostty: vt-fresh
 	$(GHOSTTY) go build $(TAGS) ./...
 
-test-ghostty:
+test-ghostty: vt-fresh
 	$(GHOSTTY) go test $(TAGS) ./...
 
-race-ghostty:
+race-ghostty: vt-fresh
 	$(GHOSTTY) go test $(TAGS) -race ./...
 
-binaries:
+binaries: vt-fresh
 	@mkdir -p bin
 	$(foreach b,$(BINS),$(GHOSTTY) go build $(TAGS) -trimpath $(STAMP) -o bin/$(b) ./cmd/$(b) &&) true
 	@ls -lh bin
@@ -178,7 +211,7 @@ fmt-check:
 vet:
 	go vet ./...
 
-vet-ghostty:
+vet-ghostty: vt-fresh
 	$(GHOSTTY) go vet $(TAGS) ./...
 
 # Everything CI runs, in order.

@@ -122,6 +122,14 @@ echo ">> building libghostty-vt in $GHOSTTY_VT_DIR"
 PC_DIR="$GHOSTTY_VT_DIR/zig-out/share/pkgconfig"
 LIB="$GHOSTTY_VT_DIR/zig-out/lib/libghostty-vt.a"
 if [[ -f "$LIB" && -f "$PC_DIR/libghostty-vt-static.pc" ]]; then
+  # Stamp the library as current. The Makefile's vt-fresh guard compares its
+  # mtime with the vendored source's, but zig's install step only rewrites an
+  # output whose bytes changed: after a checkout that rewrites a source file
+  # without changing what it compiles to, a cached `zig build` leaves the old
+  # mtime, and the guard would keep calling a library this script just
+  # verified stale. The build above succeeded against the current tree, so
+  # "now" is the honest timestamp.
+  touch "$LIB"
   echo
   echo ">> SUCCESS. Build the Go code with -tags ghostty:"
   echo "   export PKG_CONFIG_PATH=$PC_DIR"

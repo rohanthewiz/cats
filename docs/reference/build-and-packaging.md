@@ -50,6 +50,17 @@ Supported platforms: `Darwin/arm64`, `Darwin/x86_64`, `Linux/x86_64`,
 `Linux/aarch64`. The script is idempotent — re-running reuses an existing Zig
 download and patched SDK.
 
+### A stale build is refused
+
+`zig-out/` is gitignored, so a pull or a patch that changes the vendored source
+leaves the old library in place. Every ghostty-tagged target (`build-ghostty`,
+`test-ghostty`, `race-ghostty`, `vet-ghostty`, `binaries`, and so `macapp`) first
+runs `make vt-fresh`. That target fails if any input to the Zig build (`src/`,
+`include/`, `pkg/`, `zig-pkg/`, `build.zig`, `build.zig.zon` or the build script)
+is newer than `libghostty-vt.a`, and names the first such file. Run `make vt` to
+clear it. The script touches the library on success, so a cached rebuild clears it
+too. Set `VT_STALE_OK=1` to build an old checkout on purpose.
+
 Zig package dependencies land in the Zig global cache. `uucode` is pre-vendored in
 `zig-pkg/`; a few others are fetched from `deps.files.ghostty.org` on a cold build,
 which CI caches keyed on `build.zig.zon`.
