@@ -438,7 +438,7 @@ Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
 - **N-074** · raised `2026-1129-1703-clone-reuse-existing-checkout` ·
-  closed 2026-12-02, `SESSDOC-1`. Every toast that reports a failed attempt
+  closed 2026-12-02, `2026-1202-0009-n075-n078-n074-vt-rebuild-stale-guard-fail-toasts`. Every toast that reports a failed attempt
   now passes `{ ms: FAIL_TOAST_MS }`: 47 more call sites across 17 part files,
   49 with the two new-workspace ones. That covers a reply that came back
   `!ok`, a caught error, and the browser refusing the clipboard or a popup.
@@ -452,8 +452,8 @@ so they are not carried.
   its reason. A mutation in each direction failed the test, `make jstest`
   and the catway Go tests pass, and the stitched bundle parses.
 
-- **N-078** · raised `SESSDOC-1` ·
-  closed 2026-12-02, `SESSDOC-1`. A `vt-fresh` Makefile target is now a
+- **N-078** · raised `2026-1202-0009-n075-n078-n074-vt-rebuild-stale-guard-fail-toasts` ·
+  closed 2026-12-02, `2026-1202-0009-n075-n078-n074-vt-rebuild-stale-guard-fail-toasts`. A `vt-fresh` Makefile target is now a
   prerequisite of every ghostty-tagged target (`build-ghostty`,
   `test-ghostty`, `race-ghostty`, `vet-ghostty`, `binaries`, so `macapp`
   too). It fails, naming the file, when any input to the zig build (`src/`,
@@ -469,7 +469,7 @@ so they are not carried.
   longer call `make vt` one-time.
 
 - **N-075** · raised `2026-1201-2358-gemini-usage-group` ·
-  closed 2026-12-02, `SESSDOC-1`. `make vt` rebuilt
+  closed 2026-12-02, `2026-1202-0009-n075-n078-n074-vt-rebuild-stale-guard-fail-toasts`. `make vt` rebuilt
   `third_party/libghostty-vt/zig-out` from the vendored source, using the Zig
   0.15.2 already cached in `.tools/`. The library is now dated 2026-12-02,
   after `9d9730f`'s grapheme-length fix. `make check` then passed end to end,
