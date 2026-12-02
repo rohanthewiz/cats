@@ -124,10 +124,91 @@ func TestGeminiEstimatorSumsTheTwoWindows(t *testing.T) {
 	if got := geminiDetail(t, g, "Week"); got != "1K tok" {
 		t.Errorf("Week = %q, want 1K tok", got)
 	}
+	// Only the requests row speaks for a folded group: the token windows are
+	// not what gemini runs out of.
 	for _, w := range g.Windows {
-		if w.Headline {
-			t.Errorf("row %q marked headline; neither window is gemini's limit", w.Name)
+		if w.Headline != (w.Name == "24 hr") {
+			t.Errorf("row %q headline = %v; only the 24 hr requests row is gemini's limit", w.Name, w.Headline)
 		}
+	}
+}
+
+// --- The requests row ---------------------------------------------------------
+
+// Each model message with tokens is one call. The row counts calls, not tokens,
+// over a rolling day: a call 23 hours ago is in, one 25 hours ago is out of the
+// row while its tokens stay in the week.
+func TestGeminiEstimatorCountsRequestsOverADay(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	writeGeminiFile(t, root, "proj", "session-2026-12-01T10-00-1a2b3c4d.jsonl",
+		geminiMetaLine,
+		geminiMsgLine("m1", now.Add(-time.Minute), 5000),
+		geminiMsgLine("m2", now.Add(-time.Minute), 5000), // same minute, separate call
+		geminiMsgLine("m3", now.Add(-23*time.Hour), 10),
+		geminiMsgLine("m4", now.Add(-25*time.Hour), 10), // week only
+	)
+	writeGeminiFile(t, root, "proj", filepath.Join("1a2b3c4d-0000", "sub-9.jsonl"),
+		geminiMetaLine, geminiMsgLine("s1", now.Add(-2*time.Hour), 10)) // a sub-agent's call counts too
+
+	g := geminiGroup(t, newGeminiEstimator([]string{root}), now)
+	if got := geminiDetail(t, g, "24 hr"); got != "4 reqs" {
+		t.Errorf("24 hr = %q, want 4 reqs (m1, m2, m3, s1)", got)
+	}
+	if g.Windows[0].Name != "24 hr" {
+		t.Errorf("first row = %q; the headline row leads the group", g.Windows[0].Name)
+	}
+	if got := geminiDetail(t, g, "Week"); got != "10K tok" {
+		t.Errorf("Week = %q, want 10K tok (m4's tokens still in the week)", got)
+	}
+}
+
+// The per-id dedup that keeps a message's tokens from counting three times
+// keeps its call from counting three times too — and across sweeps, a re-append
+// of an already-counted message adds no call. One call reads "1 req".
+func TestGeminiEstimatorCountsARewrittenMessageAsOneRequest(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	at := now.Add(-5 * time.Minute)
+	path := writeGeminiFile(t, root, "proj", "session-2026-12-01T10-00-1a2b3c4d.jsonl",
+		geminiMetaLine,
+		geminiPendingLine("m1", at), // no tokens yet: not a counted call
+		geminiMsgLine("m1", at, 700),
+		geminiToolUpdateLine("m1", at, 700),
+	)
+	e := newGeminiEstimator([]string{root})
+	g := geminiGroup(t, e, now)
+	if got := geminiDetail(t, g, "24 hr"); got != "1 req" {
+		t.Errorf("24 hr = %q, want 1 req (one message, three appends)", got)
+	}
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := f.WriteString(geminiToolUpdateLine("m1", at, 700) + "\n" +
+		geminiMsgLine("m2", now.Add(-time.Minute), 1) + "\n"); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	f.Close()
+
+	g = geminiGroup(t, e, now)
+	if got := geminiDetail(t, g, "24 hr"); got != "2 reqs" {
+		t.Errorf("24 hr = %q, want 2 reqs (m1 once, plus m2)", got)
+	}
+}
+
+// A capped first read marks every row short, the requests row included: the
+// cap trims bytes, so what it cut can be within the day.
+func TestGeminiEstimatorMarksCappedRequestsShort(t *testing.T) {
+	e := newGeminiEstimator([]string{t.TempDir()})
+	e.capped = true
+	g := geminiGroup(t, e, time.Now())
+	if got := geminiDetail(t, g, "24 hr"); got != "0 reqs+" {
+		t.Errorf("24 hr = %q, want 0 reqs+", got)
+	}
+	if got := geminiDetail(t, g, "5 hr"); got != "0 tok+" {
+		t.Errorf("5 hr = %q, want 0 tok+", got)
 	}
 }
 
@@ -330,6 +411,9 @@ func TestGeminiGroupPresence(t *testing.T) {
 	}
 	if got := geminiDetail(t, g, "5 hr"); got != "0 tok" {
 		t.Errorf("5 hr = %q, want 0 tok", got)
+	}
+	if got := geminiDetail(t, g, "24 hr"); got != "0 reqs" {
+		t.Errorf("24 hr = %q, want 0 reqs", got)
 	}
 	if g.Note != geminiUsageNote {
 		t.Errorf("Note = %q, want %q", g.Note, geminiUsageNote)

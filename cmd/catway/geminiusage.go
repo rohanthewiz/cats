@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -79,9 +80,32 @@ import (
 //
 // Gemini's allowance (requests per minute and per day, set by the account tier)
 // is not on disk, so every row carries Pct = UsagePctUnknown: a figure, no bar.
-// The windows are 5 hr and Week to line up with the claude and copilot groups
-// above, not because gemini meters that way — the same call copilot made for its
-// monthly allowance.
+// The token windows are 5 hr and Week to line up with the claude and copilot
+// groups above, not because gemini meters that way — the same call copilot made
+// for its monthly allowance.
+//
+// # Requests: the number that runs out
+//
+// What gemini actually stops on is a count of calls, so the group also carries
+// a "24 hr" row of requests, and that row is its headline. Each model message
+// that carries tokens is one API call: a turn that runs tools is several
+// messages, one per round trip, each with its own usage. The count reuses the
+// token fold, so it inherits the per-id dedup — a message appended three times
+// is still one request.
+//
+// It is a floor, for two reasons. Gemini spends calls it never records as a
+// message: the next-speaker check, loop detection, history compression and the
+// model router all go to the API and leave nothing in the session log, and a
+// call that failed (a 429 included) or was cancelled before its usage arrived
+// has no tokens to be counted by. And it sums every model together, where an
+// API-key tier meters each model separately; on that tier the row is the
+// account's total, not any one model's remaining day.
+//
+// The window is a rolling 24 hours, not Google's daily reset: when the
+// account's day rolls over is not on disk, and which tier and auth path the
+// calls went through is not either. A rolling day errs high just after a reset
+// (it still holds the hours before it) and is never short a call the account's
+// own day would include.
 
 const (
 	// geminiUsageNote is the group's caption. Copilot's figure counts output
@@ -96,6 +120,10 @@ const (
 	// geminiModelType is the message type that carries tokens; the others are
 	// "user", "info", "error" and "warning".
 	geminiModelType = "gemini"
+	// geminiRequestWindow is the span of the requests row: gemini's per-day
+	// limit, approximated as a rolling day (see this file's header). It must not
+	// exceed usageWeek, the span prune keeps buckets for.
+	geminiRequestWindow = 24 * time.Hour
 )
 
 // geminiTempDirs is every tmp/ directory gemini may record sessions under, as
@@ -136,9 +164,11 @@ type geminiStamp struct {
 // The bookkeeping is usageEstimator's, for the same reason: a full re-read of a
 // week of sessions every poll would be megabytes of JSON for two numbers. Each
 // .jsonl is read once from where the last sweep stopped (offsets), spend is
-// folded into per-minute buckets (minutes) that answer both windows with a
+// folded into per-minute buckets (minutes) that answer every window with a
 // suffix sum, and buckets and dedup keys older than the week are pruned so the
-// structure tracks one week of activity, not the archive.
+// structure tracks one week of activity, not the archive. A bucket holds both
+// of the group's measures — tokens and calls — so the requests row needs no
+// second map, no second prune and no second dedup.
 //
 // Unlike copilot's counter, gemini's tokens are per call rather than cumulative,
 // so a capped tail read on first sight is safe here: it can only miss old calls,
@@ -149,9 +179,16 @@ type geminiEstimator struct {
 	roots   []string               // geminiTempDirs(), captured once
 	offsets map[string]int64       // session .jsonl → bytes already folded
 	legacy  map[string]geminiStamp // legacy session .json → stamp at last read
-	minutes map[int64]int64        // unix minute → tokens first seen in it
+	minutes map[int64]geminiBucket // unix minute → calls first seen in it
 	seen    map[string]int64       // message id → unix minute
 	capped  bool                   // a first read hit usageFirstReadCap
+}
+
+// geminiBucket is one minute of spend: the calls whose replies began in it, and
+// what they cost in tokens.
+type geminiBucket struct {
+	tokens int64
+	calls  int64
 }
 
 func newGeminiEstimator(roots []string) *geminiEstimator {
@@ -159,7 +196,7 @@ func newGeminiEstimator(roots []string) *geminiEstimator {
 		roots:   roots,
 		offsets: map[string]int64{},
 		legacy:  map[string]geminiStamp{},
-		minutes: map[int64]int64{},
+		minutes: map[int64]geminiBucket{},
 		seen:    map[string]int64{},
 	}
 }
@@ -171,9 +208,13 @@ func newGeminiEstimator(roots []string) *geminiEstimator {
 // because a heading that came and went as the week emptied out would read as a
 // bug, where a stable zero reads as an answer.
 //
-// No row is marked Headline. Neither window is the one gemini runs out of — its
-// limits are per minute and per day — so there is no row that stands in for
-// the group, and a folded GEMINI shows no chip, like a folded COPILOT.
+// The requests row comes first and is the Headline: it is the one that counts
+// what gemini runs out of, so a folded GEMINI shows its day's calls ("42
+// reqs"). The token windows follow, named to line up with the groups above.
+//
+//	24 hr    42 reqs   ← Headline; calls, rolling day
+//	5 hr    310K tok
+//	Week    2.1M tok
 func (e *geminiEstimator) group(now time.Time) (browserproto.UsageGroup, bool) {
 	var live []string
 	for _, r := range e.roots {
@@ -193,25 +234,60 @@ func (e *geminiEstimator) group(now time.Time) (browserproto.UsageGroup, bool) {
 		Name: "Gemini",
 		Note: geminiUsageNote,
 		Windows: []browserproto.UsageWindow{
+			e.requests("24 hr", now, geminiRequestWindow),
 			e.window("5 hr", now, usageFiveHour),
 			e.window("Week", now, usageWeek),
 		},
 	}, true
 }
 
-// window sums the last d. No percentage: see this file's header.
+// window is a token row: what the calls of the last d cost. No percentage: see
+// this file's header.
 func (e *geminiEstimator) window(name string, now time.Time, d time.Duration) browserproto.UsageWindow {
+	return e.row(name, formatTokens(e.since(now, d).tokens))
+}
+
+// requests is the call-count row, and the group's headline.
+//
+// The unit rides in Detail rather than in the row's name, as "tok" does on the
+// token rows: a folded group's chip quotes the headline's Detail alone, and a
+// bare "42" beside GEMINI would not say what it counts. The count is exact
+// rather than abbreviated like a token figure — a daily allowance is a few
+// hundred to a few thousand calls, and the last few dozen of it are the ones
+// worth reading precisely.
+func (e *geminiEstimator) requests(name string, now time.Time, d time.Duration) browserproto.UsageWindow {
+	n := e.since(now, d).calls
+	unit := "reqs"
+	if n == 1 {
+		unit = "req"
+	}
+	w := e.row(name, fmt.Sprintf("%d %s", n, unit))
+	w.Headline = true
+	return w
+}
+
+// since sums the buckets of the last d. A bucket is kept whole or dropped
+// whole, so the edge is up to a minute generous — the same rounding the claude
+// estimate's windows make.
+func (e *geminiEstimator) since(now time.Time, d time.Duration) geminiBucket {
 	cutoff := now.Add(-d).Unix() / 60
-	var total int64
-	for min, n := range e.minutes {
+	var sum geminiBucket
+	for min, b := range e.minutes {
 		if min >= cutoff {
-			total += n
+			sum.tokens += b.tokens
+			sum.calls += b.calls
 		}
 	}
-	detail := formatTokens(total)
+	return sum
+}
+
+// row wraps a figure as a no-denominator row, marking it short when the first
+// sweep read only the tail of at least one session: the oldest end of the week
+// is missing calls then. Say so, as the claude estimate does. It applies to
+// every row alike, because the cap trims by bytes, not by age — the cut-off
+// part of a large, busy session can be hours old rather than days.
+func (e *geminiEstimator) row(name, detail string) browserproto.UsageWindow {
 	if e.capped {
-		// The first sweep read only the tail of at least one session, so the
-		// oldest end of the week is short. Say so, as the claude estimate does.
 		detail += "+"
 	}
 	return browserproto.UsageWindow{Name: name, Pct: browserproto.UsagePctUnknown, Detail: detail}
@@ -422,7 +498,8 @@ func (t geminiTokens) spent() int64 {
 	return t.Input + t.Output + t.Thoughts + t.Tool
 }
 
-// fold adds one message's tokens to its minute, once per id.
+// fold adds one message — one call, and its tokens — to its minute, once per
+// id.
 //
 // The order of the checks matters. A message is marked seen only once it has
 // been folded, so the earlier line of the same id — written before its usage
@@ -448,7 +525,12 @@ func (e *geminiEstimator) fold(m geminiMessage, cutoff time.Time) {
 	}
 	min := at.Unix() / 60
 	e.seen[m.ID] = min
-	e.minutes[min] += n
+	// A map of struct values cannot be updated in place, so the bucket is read,
+	// changed and stored back. A missing minute reads as the zero bucket.
+	b := e.minutes[min]
+	b.tokens += n
+	b.calls++
+	e.minutes[min] = b
 }
 
 // prune drops everything that has fallen out of the week. A message's tokens

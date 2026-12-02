@@ -71,14 +71,6 @@ window were dated by grepping every session doc.
   itself would then need the tag (or a workspace) to edit both together, and
   the `go get cats@…` flow in cats-mobile must not see a `replace`.
 
-- **N-076** · raised `2026-1201-2358-gemini-usage-group` · value low
-  The GEMINI usage group (`cmd/catway/geminiusage.go`) shows 5 hr / Week token
-  counts only because the claude and copilot groups do. Gemini's real limits
-  are requests per minute and per day. A "24 hr · reqs" row, one per model
-  message that carries tokens (each is one API call), would track the number
-  that actually runs out. It would still be a rolling 24 hours, not Google's
-  daily reset, which is not on disk. Offered, not yet chosen.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -360,7 +352,11 @@ and `raised`.
   sub-agent if possible), then check that USAGE shows GEMINI under COPILOT and
   that the Week figure is close to the session totals gemini's `/stats`
   prints. If it reads 2-3x high, the per-id dedup has stopped matching how
-  gemini re-appends a message.
+  gemini re-appends a message. Since N-076 (`2026-1202-1058-n076-gemini-requests-row`)
+  the group also leads with a "24 hr" requests row: check it against the
+  request count `/stats` prints (expect it a little low, since side calls such
+  as the next-speaker check are not recorded), and that a folded GEMINI shows
+  "N reqs" in its heading.
 
 ## Roadmap
 
@@ -408,6 +404,16 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-076** · raised `2026-1201-2358-gemini-usage-group` ·
+  closed 2026-12-02, `2026-1202-1058-n076-gemini-requests-row`. The GEMINI
+  group now leads with a "24 hr" row counting calls ("42 reqs"), one per model
+  message that carries tokens, over a rolling day, and that row is the group's
+  headline, so a folded GEMINI shows it. The count shares the token fold's
+  per-minute buckets and per-id dedup. The file header records why it is a
+  floor (unrecorded side calls, failed calls) and a sum across models. The unit
+  sits in Detail rather than in the row name, so the folded chip says what it
+  counts.
 
 - **N-067** · raised `2026-1021-1050-workspace-settings-dev-branch` ·
   closed 2026-12-02, `2026-1202-1051-n067-more-workspace-settings`. The user
