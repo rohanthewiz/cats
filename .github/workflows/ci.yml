@@ -30,6 +30,9 @@ jobs:
       - run: make fmt-check
       - run: make vet
       - run: make build
+      # Builds against the buildbadge tag go.mod pins rather than the go.work
+      # copy: what a project requiring cats compiles (buildbadge/README.md).
+      - run: make build-pinned
       - run: make test
       # The front-end suite. ubuntu-latest ships node, so this is a real run
       # rather than the skip the target falls back to locally.

@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-079
+**Next ID:** N-080
 
 ## Open
 
@@ -54,13 +54,17 @@ window were dated by grepping every session doc.
   N-019's retirement of the release pipeline (ced `2176e90`), which
   deleted the script and its README section.
 
-- **N-063** · raised `2026-1015-1022-buildbadge-package-and-gonotes` · value low
-  Make `buildbadge/` its own Go module (a nested `go.mod`, tagged
-  `buildbadge/vX.Y.Z`) so a project importing it downloads ~300 lines rather
-  than the whole ~33 MB cats module, and stops inheriting cats' requirements
-  through MVS. That is what raised gonotes' `rweb` v0.1.26 → v0.1.31. Cats
-  itself would then need the tag (or a workspace) to edit both together, and
-  the `go get cats@…` flow in cats-mobile must not see a `replace`.
+- **N-079** · raised `2026-1202-1125-n063-buildbadge-own-module` · value low
+  gonotes repo: move off the cats-hosted badge onto the new module.
+  `go get github.com/rohanthewiz/cats@none
+  github.com/rohanthewiz/cats/buildbadge@latest && go mod tidy`. A plain
+  `go get` of the new module fails with `ambiguous import` while the old cats
+  pin remains. That command was checked on a scratch clone, where it built.
+  `scripts/stamp.sh` must then ask `go mod download -json` for
+  `github.com/rohanthewiz/cats/buildbadge` and run `$dir/stamp.sh`, not
+  `$dir/buildbadge/stamp.sh`. Unchanged, it finds nothing, builds go out
+  unstamped, and the badge loses the commit subject. `rweb` stays at v0.1.31
+  unless it is lowered by hand.
 
 ## Validate
 
@@ -395,6 +399,23 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-063** · raised `2026-1015-1022-buildbadge-package-and-gonotes` ·
+  closed 2026-12-02, `2026-1202-1125-n063-buildbadge-own-module`.
+  `buildbadge/go.mod` makes the package its own module, with no requirements
+  and a `go 1.18` floor. It is tagged `buildbadge/v0.1.0`, and the tag is on
+  the public proxy and in the checksum database. An importer now downloads a
+  40 KB zip with 11 files (the repo-root LICENSE is added by Go), not cats.
+  Cats requires the tag like any other module and builds here through a
+  committed `go.work` (`.`, `./buildbadge`, `./scripts/icon/gen-trace`), not a
+  replace. A downstream `go get cats@…` never reads `go.work`, and
+  `go install …@version` keeps working. Checked on a scratch clone of
+  cats-mobile: its `go get cats@<sha>` changed only the pin line, fetched no
+  buildbadge, and built. `./...` stops at a nested module even in workspace
+  mode, so the untagged Makefile targets name `./buildbadge/...` beside it.
+  `make build-pinned` (in CI) builds with `GOWORK=off` against the pin. The
+  README covers stamp.sh from the module cache, the ambiguous-import trap, and
+  releasing. gonotes' own switch is N-079.
 
 - **N-037** · raised `2026-0924-1953-context-usage-warn-demotion-tool-types` ·
   closed 2026-12-02, `2026-1202-1115-n037-copilot-context-not-on-disk`. The
