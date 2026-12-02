@@ -53,16 +53,40 @@
     });
   }
 
+  // labelledInput appends a labelled text box (the .field markup dialogFields
+  // uses) to parent and returns the input.
+  function labelledInput(parent, label) {
+    const wrap = document.createElement("div"); wrap.className = "field";
+    const l = document.createElement("label"); l.textContent = label; wrap.appendChild(l);
+    const input = document.createElement("input");
+    input.type = "text"; input.spellcheck = false;
+    wrap.appendChild(input);
+    parent.appendChild(wrap);
+    return input;
+  }
+
+  // The new-worktree dialog asks two things: the branch to create, and where it
+  // starts. The start point is left empty by default and its placeholder names
+  // what empty means — info.base, which worktree.list resolved on the machine
+  // with the repository by the same rule the create will run (the workspace's
+  // development branch, else main/master, else HEAD). Empty is sent as no base
+  // at all rather than as that name, so the server's resolution stays the one
+  // that decides; typing HEAD (or any branch, tag or sha) starts it there.
   function openNewWorktreeDialog() {
     withWorktreeList((info) => {
       openOverlay((ov) => {
         const m = document.createElement("div"); m.className = "modal";
         const h = document.createElement("header"); h.textContent = worktreeTitle("new", info); m.appendChild(h);
         const body = document.createElement("div"); body.className = "body";
-        const input = document.createElement("input");
-        input.type = "text"; input.spellcheck = false;
+        const input = labelledInput(body, "new branch");
         input.value = generatedBranchSlug(Date.now());
-        body.appendChild(input);
+        const baseInput = labelledInput(body, "from");
+        // An older host reports no base; it would branch from HEAD whatever
+        // was asked, but a typed base still reaches git there, so the box
+        // stays and only the placeholder is less specific.
+        baseInput.placeholder = info.base
+          ? info.base + "  (default — or HEAD, a branch, a tag)"
+          : "development branch (default) — or HEAD, a branch, a tag";
         const pathEl = document.createElement("div"); pathEl.className = "hint"; body.appendChild(pathEl);
         const errEl = document.createElement("div"); errEl.className = "errline"; body.appendChild(errEl);
         m.appendChild(body);
@@ -79,11 +103,17 @@
           if (creating) return;
           creating = true;
           goBtn.disabled = true;
-          sendCmdAwait("worktree.create", { branch }, (res) => {
+          const params = { branch };
+          const base = baseInput.value.trim();
+          if (base) params.base = base;
+          sendCmdAwait("worktree.create", params, (res) => {
             creating = false; goBtn.disabled = false;
             if (!res.ok) { errEl.textContent = res.error || "worktree add failed"; return; }
             closeModal();
-            toast("worktree " + branch + " created");
+            // The base the server actually used, not the one the dialog
+            // guessed: absent only from a host that predates bases.
+            const from = res.data && res.data.base;
+            toast("worktree " + branch + " created" + (from ? " from " + from : ""));
           });
         };
         const btns = document.createElement("div"); btns.className = "btns";
@@ -92,11 +122,16 @@
         btns.appendChild(goBtn);
         m.appendChild(btns);
         input.addEventListener("input", syncPath);
-        input.addEventListener("keydown", (e) => {
-          e.stopPropagation();
-          if (e.key === "Enter") { e.preventDefault(); create(); }
-          else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
-        });
+        baseInput.addEventListener("input", () => { errEl.textContent = ""; });
+        // Both boxes submit on Enter and cancel on Escape; Tab moves between
+        // them as the browser does by default.
+        for (const el of [input, baseInput]) {
+          el.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") { e.preventDefault(); create(); }
+            else if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+          });
+        }
         ov.appendChild(m);
         // Selected prefill: the first keystroke replaces the generated slug.
         focusField(input, true);

@@ -860,6 +860,18 @@ than answered from the wrong disk, and a workspace whose host has been detached
 cannot have its checkout removed at all — the directory is on a filesystem this
 catway can no longer reach.
 
+`worktree.create` (`{pane, branch, path, base}`) starts the new branch at
+`base` when one is given — any revision git accepts, `"HEAD"` for the pane's
+current commit. Without one it starts at the anchor pane's workspace's
+development branch (its `dev_branch` setting), else `main`, else `master`, else
+`HEAD`; a configured `dev_branch` the repository does not have fails the create
+rather than quietly starting somewhere else. The trunk is the **local** branch,
+never `origin/<trunk>`. The result's `base` names the start point actually used,
+and `worktree.list`'s `base` is the one a create with no `base` would use. Both
+are absent from a host whose cathost predates bases, which branches from `HEAD`.
+The workspace opened on the new checkout inherits the source workspace's
+settings, because it is the same repository with the same trunk.
+
 Git work runs **off** the orchestrator loop at both ends, so a slow
 `git worktree add` never stalls input on either machine.
 

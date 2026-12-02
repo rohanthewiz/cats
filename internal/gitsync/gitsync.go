@@ -168,6 +168,19 @@ func ResolveBranch(ctx context.Context, dir, branch string) Status {
 	return st
 }
 
+// TrunkBranch names dir's development branch as it exists locally: want when
+// that branch exists, or — with want "" — main, else master. "" when there is
+// no such branch (or dir is not a repository).
+//
+// It is the same lookup the sync dot runs, exported so that whatever else
+// needs "the trunk" (worktree.create bases a new branch on it) picks the same
+// branch the dot compares, by one rule rather than two that agree until one
+// of them is changed alone. Local refs only: no network, one fork.
+func TrunkBranch(ctx context.Context, dir, want string) string {
+	branch, _ := trunk(ctx, dir, want)
+	return branch
+}
+
 // trunk finds the repository's mainline branch and its local tip. It asks for
 // both candidate refs in one command rather than probing them in turn, so the
 // usual (main-only) repository costs exactly one fork and the master-era one

@@ -156,6 +156,7 @@ var recordedParamClasses = map[string]map[string]string{
 	"chat.cancel":          {},
 	"chat.clear":           {},
 	"worktree.create": {
+		"base":   ClassPlain,
 		"branch": ClassPlain,
 		"pane":   ClassPaneHandle,
 		"path":   ClassPlain,

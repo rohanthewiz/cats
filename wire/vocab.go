@@ -1790,28 +1790,48 @@ type WorktreeInfo struct {
 // on that filesystem. The dialogs name it when the session has more than one
 // host, because "new worktree — cats" is otherwise the same sentence whichever
 // machine's repository is about to grow a checkout.
+//
+// Base is where a worktree.create with no base of its own would start the new
+// branch — the anchor workspace's development branch, else main or master,
+// else "HEAD" — so the new-worktree dialog can say so before anything is made.
+// "" when it could not be resolved (a configured development branch the
+// repository does not have) or the answering host predates bases; the create
+// then reports what happened.
 type WorktreeListResult struct {
 	RepoRoot     string         `json:"repo_root"`
 	RepoName     string         `json:"repo_name"`
 	WorktreeRoot string         `json:"worktree_root"`
 	Host         string         `json:"host,omitempty"`
+	Base         string         `json:"base,omitempty"`
 	Worktrees    []WorktreeInfo `json:"worktrees"`
 }
 
 // WorktreeCreateParams: worktree.create. Branch "" generates a slug; Path ""
 // derives the default checkout path under the configured worktree root.
+//
+// Base is the revision the new branch starts at. "" = the anchor pane's
+// workspace's development branch (workspace settings), else main, else
+// master, else HEAD when the repository has neither — the trunk, because a
+// new worktree is usually new work, and new work starts from the trunk. Any
+// other value is passed to git as given: "HEAD" branches from the pane's
+// current commit (what every create did before bases existed), and a branch,
+// tag or sha branches from that.
 type WorktreeCreateParams struct {
 	Pane   *uint32 `json:"pane,omitempty" cats:"handle=pane"`
 	Branch string  `json:"branch,omitempty"`
 	Path   string  `json:"path,omitempty"`
+	Base   string  `json:"base,omitempty"`
 }
 
 // WorktreeCreateResult is CmdResult.Data for worktree.create: the new
-// workspace's public id and the resolved branch/checkout.
+// workspace's public id and the resolved branch/checkout. Base is the start
+// point the branch was made from, by name ("main", "HEAD", …); "" only when
+// the host that ran git predates bases, which branched from HEAD.
 type WorktreeCreateResult struct {
 	Workspace string `json:"workspace" cats:"handle=workspace"`
 	Branch    string `json:"branch"`
 	Path      string `json:"path"`
+	Base      string `json:"base,omitempty"`
 }
 
 // WorktreeOpenParams: worktree.open — focus the workspace already open on Path,

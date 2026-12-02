@@ -71,13 +71,6 @@ window were dated by grepping every session doc.
   itself would then need the tag (or a workspace) to edit both together, and
   the `go get cats@…` flow in cats-mobile must not see a `replace`.
 
-- **N-066** · raised `2026-1021-1050-workspace-settings-dev-branch` · value low
-  New worktrees branch from the pane's `HEAD` (`worktree.doCreate` →
-  `AddCommand(…, "HEAD")`). With a workspace's development branch now
-  configurable (`Settings.DevBranch`), basing a new worktree on it (or on
-  main/master when automatic) is the natural next use. Not done because it
-  changes today's behaviour; the user's call.
-
 - **N-067** · raised `2026-1021-1050-workspace-settings-dev-branch` · value low
   More workspace settings for the "settings…" dialog, suggested and not yet
   chosen: default host (`HostID`, only pickable at create today), the remote
@@ -418,6 +411,30 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-066** · raised `2026-1021-1050-workspace-settings-dev-branch` ·
+  closed 2026-12-02, `2026-1202-1024-n066-worktree-base-dev-branch`. `worktree.create` now starts the new branch at the
+  anchor pane's workspace's development branch (`Settings.DevBranch`), else
+  `main`, else `master`, else `HEAD`. A new `base` param overrides that:
+  `"HEAD"` gives the old behaviour, and any branch, tag or sha works too. The
+  cathost resolves the start point (`worktree.resolveBase`, using the new
+  `gitsync.TrunkBranch`, so "automatic" is the branch the sync dot compares).
+  It passes the trunk as the local `refs/heads/<name>`: not `origin/<trunk>`,
+  which would set the new branch's upstream to the trunk, and not the bare
+  name, which git resolves to a same-named tag first. A configured branch
+  the repository lacks fails the create and leaves no folder. Both results
+  carry `base`, and an older cathost (no fields read, branches from `HEAD`)
+  answers without one. The new workspace inherits the source workspace's
+  settings. The dialog gained a **from** box whose placeholder is
+  `worktree.list`'s `base`, and the toast says "created from <base>". Seen
+  live in a scratch cathost and catway on a repo whose pane sat on `feature`.
+  Over `catctl`: automatic created from `main`; `base: HEAD` on pane 1
+  created from `feature`; a missing `develop` was refused with no folder
+  left; once `develop` existed, the branch started there and `w5` inherited
+  `dev_branch: develop`. In headless Chrome with real ⌘K, Tab and Enter key
+  input, the dialog's placeholder read `develop  (default — or HEAD, a branch,
+  a tag)`. Enter created from `develop` (2bb46c1), and typing `HEAD` created
+  from `feature` (40398b4), each with the matching toast.
 
 - **N-061** · raised `2026-1015-1022-buildbadge-package-and-gonotes` ·
   closed 2026-12-02, `2026-1202-0019-n065-n064-n061-sleep-countdown-and-live-checks`. Checked in a stamped catway

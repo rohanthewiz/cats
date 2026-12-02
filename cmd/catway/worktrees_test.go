@@ -13,6 +13,7 @@ import (
 	"github.com/rohanthewiz/cats/internal/app"
 	"github.com/rohanthewiz/cats/internal/layout"
 	"github.com/rohanthewiz/cats/internal/orchestration"
+	"github.com/rohanthewiz/cats/internal/workspace"
 	"github.com/rohanthewiz/cats/internal/worktree"
 )
 
@@ -187,6 +188,88 @@ func TestWorktreeCreateOpensTheWorkspaceOnThatHost(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no workspace %q", res.Workspace)
+	}
+}
+
+// worktree.create starts the new branch at the anchor workspace's development
+// branch: the request names it and asks for the trunk, the base the host used
+// comes back in the result, and the workspace opened on the checkout inherits
+// the source's settings (same repository, same trunk). worktree.list asks the
+// same way so its answer can say where a create would start.
+func TestWorktreeCreateStartsAtTheDevBranch(t *testing.T) {
+	o, _, remotePane, _, pdRemote := twoHostOrch(t)
+	go o.run()
+	d := o.hosts[testRemoteHost]
+	d.setFeatures([]string{orchestration.FeatureWorktree})
+
+	syncPost(o, func() {
+		src := o.session.PaneWorkspace(layout.PaneID(remotePane))
+		if _, _, err := o.session.UpdateWorkspaceSettings(src.ID, func(s *workspace.Settings) {
+			s.DevBranch = "develop"
+		}); err != nil {
+			t.Errorf("UpdateWorkspaceSettings: %v", err)
+		}
+	})
+
+	// list: the same base fields travel, and the resolved base comes back.
+	lr := &hostGuardResponder{}
+	syncPost(o, func() { o.StartWorktreeList(lr, app.WorktreeListParams{Pane: &remotePane}) })
+	var lreq orchestration.RequestWorktree
+	if err := json.Unmarshal(pdRemote.expect(t, orchestration.MsgRequestWorktree), &lreq); err != nil {
+		t.Fatalf("decode list request: %v", err)
+	}
+	if !lreq.Req.Trunk || lreq.Req.DevBranch != "develop" {
+		t.Fatalf("list request = %+v, want trunk with dev branch develop", lreq.Req)
+	}
+	d.dispatch(orchestration.MsgWorktreeResult, mustJSON(t, orchestration.NewWorktreeResult(lreq.ID, worktree.OpResult{
+		Checkout: "/srv/repo", Base: "develop",
+		Entries: []worktree.Entry{{Path: "/srv/repo", Branch: "feature"}},
+	})))
+	syncPost(o, func() {})
+	if res, ok := lr.data.(app.WorktreeListResult); !lr.ok || !ok || res.Base != "develop" {
+		t.Fatalf("list result = %+v, want base develop", lr)
+	}
+
+	// create, with no base of its own: the trunk, named by the workspace.
+	r := &hostGuardResponder{}
+	syncPost(o, func() {
+		o.StartWorktreeCreate(r, app.WorktreeCreateParams{Pane: &remotePane, Branch: "feature/y"})
+	})
+	var req orchestration.RequestWorktree
+	if err := json.Unmarshal(pdRemote.expect(t, orchestration.MsgRequestWorktree), &req); err != nil {
+		t.Fatalf("decode create request: %v", err)
+	}
+	if req.Req.Base != "" || !req.Req.Trunk || req.Req.DevBranch != "develop" {
+		t.Fatalf("create request = %+v, want trunk with dev branch develop and no base", req.Req)
+	}
+	d.dispatch(orchestration.MsgWorktreeResult, mustJSON(t,
+		orchestration.NewWorktreeResult(req.ID, worktree.OpResult{Path: "/srv/wt/feature-y", Base: "develop"})))
+	syncPost(o, func() {})
+
+	res, isRes := r.data.(app.WorktreeCreateResult)
+	if !r.ok || !isRes || res.Base != "develop" {
+		t.Fatalf("create result = %+v, want base develop", r)
+	}
+	syncPost(o, func() {
+		for _, ws := range o.session.Workspaces() {
+			if ws.ID == res.Workspace && ws.Settings.DevBranch != "develop" {
+				t.Errorf("new workspace settings = %+v, want the source's dev branch inherited", ws.Settings)
+			}
+		}
+	})
+
+	// An explicit base is passed through untouched — "HEAD" is how a caller
+	// keeps the old behaviour.
+	r2 := &hostGuardResponder{}
+	syncPost(o, func() {
+		o.StartWorktreeCreate(r2, app.WorktreeCreateParams{Pane: &remotePane, Branch: "feature/z", Base: "HEAD"})
+	})
+	var req2 orchestration.RequestWorktree
+	if err := json.Unmarshal(pdRemote.expect(t, orchestration.MsgRequestWorktree), &req2); err != nil {
+		t.Fatalf("decode create request: %v", err)
+	}
+	if req2.Req.Base != "HEAD" {
+		t.Fatalf("create request = %+v, want base HEAD passed through", req2.Req)
 	}
 }
 

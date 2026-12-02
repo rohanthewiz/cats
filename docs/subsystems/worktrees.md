@@ -96,9 +96,54 @@ that will hold the checkout** — see below.
 
 | Operation | git invocation |
 |-----------|----------------|
-| create | `git -C <sourceCheckout> worktree add -b <branch> <path> <base>` |
+| create | `git -C <sourceCheckout> worktree add -b <branch> <path> <base>` (base: see below) |
 | remove | `git -C <repoRoot> worktree remove [--force] <path>` |
 | list | `git -C <repoRoot> worktree list --porcelain` |
+
+## Where a new branch starts
+
+`<base>` in the create command is resolved on the machine with the repository,
+by one function (`resolveBase`) that both create and list use:
+
+```mermaid
+flowchart TD
+  A["worktree.create"] --> B{"base given?"}
+  B -- yes --> R1["that revision, as given<br/>HEAD = the pane's commit"]
+  B -- no --> C{"workspace dev_branch set?"}
+  C -- yes --> D{"refs/heads/&lt;dev_branch&gt; exists?"}
+  D -- yes --> R2["refs/heads/&lt;dev_branch&gt;"]
+  D -- no --> F["fail: name the fix"]
+  C -- no --> E{"main? master?"}
+  E -- found --> R3["refs/heads/main (or master)"]
+  E -- neither --> R4["HEAD"]
+```
+
+* **The trunk is the default** because a new worktree is usually new work, and
+  new work starts from the trunk. Branching off whatever the pane had checked
+  out (the behaviour before this) turned a worktree made from a feature branch
+  into a stacked branch without saying so. That is still one `base: "HEAD"`
+  away, and the dialog's **from** box takes it.
+* **Local, never `origin/<trunk>`.** Creating should not wait on the network.
+  Also, git sets a new branch's upstream to a remote-tracking start point, so a
+  feature branch made from `origin/main` would track `main`. A stale local trunk
+  is already visible: the workspace's sync dot shows "behind".
+* **`refs/heads/<name>`, not the bare name.** git resolves a bare name against
+  tags before branches, so a tag called `main` would otherwise be the base.
+* **A configured branch is taken at its word**, as the sync dot takes it. One
+  the repository does not have fails the create instead of falling back to
+  `main`.
+* **The lookup is gitsync's** (`gitsync.TrunkBranch`), so "automatic" picks the
+  same branch the sync dot compares.
+
+`worktree.list` reports the same resolution as `base`, and the new-worktree
+dialog shows it as the **from** box's placeholder before anything is created.
+The workspace opened on the new checkout inherits the source workspace's
+settings: it is another working tree of the same repository, with the same
+trunk.
+
+An older cathost ignores the base fields and branches from `HEAD`, and its
+answer carries no `base`. The reverse pairing also degrades cleanly: a request
+from an older catway carries no base fields, and no base fields means `HEAD`.
 
 `RepoRoot(dir)` resolves via `git -C <dir> rev-parse --show-toplevel`. For a
 *linked* worktree this returns the worktree's own root, not the main repo's — which

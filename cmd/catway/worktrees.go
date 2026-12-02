@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/rohanthewiz/cats/internal/app"
+	"github.com/rohanthewiz/cats/internal/layout"
 	"github.com/rohanthewiz/cats/internal/orchestration"
+	"github.com/rohanthewiz/cats/internal/workspace"
 	"github.com/rohanthewiz/cats/internal/worktree"
 )
 
@@ -36,12 +38,19 @@ import (
 // StartWorktreeList lists the repo's checkouts, anchored on the addressed (or
 // focused) pane's cwd. The workspace-membership match runs back on the loop so
 // it reflects the model at reply time, not request time.
+//
+// The request carries the same base fields a create would, so the answer can
+// say where a new worktree would start (the dialog's "from" line) by the same
+// resolution the create will run.
 func (o *orch) StartWorktreeList(r app.Responder, p app.WorktreeListParams) {
-	host := o.paneHostID(o.anchorPane(p.Pane))
+	pid := o.anchorPane(p.Pane)
+	host := o.paneHostID(pid)
 	o.runWorktreeOp(r, host, worktree.OpRequest{
-		Op:   worktree.OpList,
-		Cwd:  o.anchorPaneCwd(p.Pane),
-		Root: o.worktreeDir,
+		Op:        worktree.OpList,
+		Cwd:       o.anchorPaneCwd(p.Pane),
+		Root:      o.worktreeDir,
+		Trunk:     true,
+		DevBranch: o.anchorSettings(pid).DevBranch,
 	}, func(res worktree.OpResult) {
 		if res.Error != "" {
 			r.Fail(res.Error)
@@ -58,6 +67,16 @@ func (o *orch) StartWorktreeList(r app.Responder, p app.WorktreeListParams) {
 // is the name the workspace takes and the value the command reports back: an
 // answer that depended on which machine ran the operation would be a different
 // answer for the same request.
+//
+// The branch starts at the anchor workspace's development branch unless the
+// caller names a base (p.Base). Only the *name* is decided here — the
+// configured one, from this process's model — while which branch "automatic"
+// finds, and whether a named one exists, is decided by the machine with the
+// repository (worktree.resolveBase):
+//
+//	p.Base set ─────────────────────► that revision, as given ("HEAD" = old behaviour)
+//	Settings.DevBranch set ─────────► refs/heads/<DevBranch>, or fail if it is missing
+//	automatic ──────────────────────► refs/heads/main, else master, else HEAD
 func (o *orch) StartWorktreeCreate(r app.Responder, p app.WorktreeCreateParams) {
 	o.startWorktreeCreate(nil, r, p)
 }
@@ -67,17 +86,25 @@ func (o *orch) StartWorktreeCreate(r app.Responder, p app.WorktreeCreateParams) 
 // in whichever one happens to be primary. nil = a caller with no window
 // (catctl, a runbook step), which lands on the primary view.
 func (o *orch) startWorktreeCreate(c *client, r app.Responder, p app.WorktreeCreateParams) {
-	host := o.paneHostID(o.anchorPane(p.Pane))
+	pid := o.anchorPane(p.Pane)
+	host := o.paneHostID(pid)
 	branch := p.Branch
 	if branch == "" {
 		branch = worktree.GeneratedBranchSlug(time.Now().UnixMicro())
 	}
+	// Captured at request time, with the cwd: the request and the settings
+	// the new workspace inherits must describe the same source workspace, even
+	// if that workspace's settings are edited while git runs.
+	settings := o.anchorSettings(pid)
 	o.runWorktreeOp(r, host, worktree.OpRequest{
-		Op:     worktree.OpCreate,
-		Cwd:    o.anchorPaneCwd(p.Pane),
-		Path:   p.Path,
-		Branch: branch,
-		Root:   o.worktreeDir,
+		Op:        worktree.OpCreate,
+		Cwd:       o.anchorPaneCwd(p.Pane),
+		Path:      p.Path,
+		Branch:    branch,
+		Root:      o.worktreeDir,
+		Base:      p.Base,
+		Trunk:     true, // p.Base wins when set; see OpRequest
+		DevBranch: settings.DevBranch,
 	}, func(res worktree.OpResult) {
 		if res.Error != "" {
 			r.Fail(res.Error)
@@ -93,13 +120,22 @@ func (o *orch) startWorktreeCreate(c *client, r app.Responder, p app.WorktreeCre
 			return
 		}
 		_ = o.session.RenameWorkspace(id, branch)
+		// The checkout is another working tree of the same repository — same
+		// refs, same trunk — so the new workspace inherits the source's
+		// settings. Without this a project configured for "develop" would
+		// open its worktree with a sync dot comparing main, and a worktree
+		// made from that worktree would start from main too. Set before
+		// applyModel, so the snapshot and the first git sweep already see it.
+		if !settings.IsZero() {
+			_, _, _ = o.session.UpdateWorkspaceSettings(id, func(s *workspace.Settings) { *s = settings })
+		}
 		// CreateWorkspaceAtOn makes the new workspace the session default; move
 		// the issuing window onto it too (and, for a non-primary window,
 		// syncPrimaryActive inside applyModel puts the default back where it
 		// belongs — the primary's workspace).
 		o.setViewWorkspace(c, id)
 		o.applyModel()
-		r.OK(app.WorktreeCreateResult{Workspace: id, Branch: branch, Path: res.Path})
+		r.OK(app.WorktreeCreateResult{Workspace: id, Branch: branch, Path: res.Path, Base: res.Base})
 	})
 }
 
@@ -296,6 +332,17 @@ func (o *orch) anchorPaneCwd(pane *uint32) string {
 	return o.paneCwd(pid)
 }
 
+// anchorSettings is the settings of the workspace the anchor pane belongs to:
+// whose development branch a new worktree starts from, and what the workspace
+// opened on it inherits. The zero value — every setting automatic — when the
+// pane belongs to no workspace. Loop-goroutine only.
+func (o *orch) anchorSettings(pid uint32) workspace.Settings {
+	if ws := o.session.PaneWorkspace(layout.PaneID(pid)); ws != nil {
+		return ws.Settings
+	}
+	return workspace.Settings{}
+}
+
 // anchorPane is which pane a pane-addressed command anchors on: the one it
 // names, else the focused one. Split out of anchorPaneCwd so the host lookup
 // asks about the same pane the cwd will come from — resolving the anchor twice
@@ -326,6 +373,7 @@ func (o *orch) worktreeListResult(hostID string, res worktree.OpResult) app.Work
 		RepoName:     filepath.Base(repoRoot),
 		WorktreeRoot: res.Root,
 		Host:         hostID,
+		Base:         res.Base,
 	}
 	cur := o.canonPathOn(res.Checkout, hostID)
 	for _, e := range res.Entries {
