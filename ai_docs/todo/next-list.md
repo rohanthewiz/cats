@@ -264,17 +264,6 @@ and `raised`.
   a classifier run against real transcripts on this machine and scratch
   catways with stand-in claude processes for the dot and the origin.
 
-- **N-061** · raised `2026-1015-1022-buildbadge-package-and-gonotes` · value low
-  The cats side of the build badge now mounts through the shared package
-  (`BuildBadge.mount` in `js/10-buildbadge.js`, with `armTip`/`showTip` as
-  its show/hide hooks), and nobody has looked at it in a real page. In a
-  stamped catway (`make binaries`) or Cats.app: the hash sits beside the
-  wordmark in the `small.hash` style, the card opens only after the
-  sidebar's dwell (and on contact within the warm window), shows Build /
-  Commit / When with "· Nh ago", and closes on leave, a press, a key and
-  window blur. Covered so far only by the package's node test, the
-  page-injection Go tests and a headless render of gonotes.
-
 - **N-062** · raised `2026-1015-1022-buildbadge-package-and-gonotes` · value low
   The gonotes rollout of the badge (gonotes `619126f`). Restart the live
   gonotes server from a stamped build and relink the cats plugin
@@ -422,6 +411,24 @@ Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
+- **N-061** · raised `2026-1015-1022-buildbadge-package-and-gonotes` ·
+  closed 2026-12-02, `SESSDOC-2`. Checked in a stamped catway
+  (`make binaries` at a clean 81ab756) on a scratch port, in headless Chrome
+  driven over the DevTools protocol with real `Input.dispatchMouseEvent` and
+  `dispatchKeyEvent` input (`scratchpad/live/badge-cdp.mjs`). The hash
+  `81ab756` is a `small.build-badge.hash` at 10.35px, directly after the
+  "Cats Mux" wordmark. The card (`#panetip`) was not up 150ms into a hover
+  and was up at 598ms, after a drift inside the badge that did not restart
+  the dwell. It read BUILD `81ab756`, COMMIT (the subject), and WHEN
+  `2026-12-02 00:17 · 1m ago`. Leaving closed it. Coming back within the
+  800ms warm window reopened it in 60ms. Once the window had lapsed, it was
+  shut at 120ms and open at 570ms. A press closed it, and so did a key, which
+  also cleared the warm window: a move straight back waited for the dwell.
+  A window `blur` closed it too. The blur was a dispatched event, since
+  headless Chrome has no second window to switch to. The dirty build
+  earlier in the run drew `f5e40d7*`. The Mac-app look is still unseen, and
+  it is the same page in a WKWebView.
+
 - **N-064** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
   closed 2026-12-02, `SESSDOC-2`. Driven live against real binaries
   (`make binaries` at f5e40d7 plus the N-065 change) in a scratch cathost
@@ -432,7 +439,9 @@ so they are not carried.
   list. Pane 2 was gone and pane 4, the sleep placeholder, stood in for it.
   catway logged `WARN catway: workspace w2 put to sleep — its last pane (2)
   exited cleanly`. A split pane exited in w1 at the same moment was closed
-  plainly. The rebuilt-app step adds nothing to this: Cats.app runs the same
+  plainly. A second run (a fresh `n064` workspace, after a catway restart)
+  was screenshotted in headless Chrome: the sidebar's WORKSPACES section
+  showed it under ASLEEP with the ☾ mark, below OPEN's `live`. The rebuilt-app step adds nothing to this: Cats.app runs the same
   catway, and `daemons.log` is its stderr filtered by `dlog.Classify`, which
   keeps every `WARN` line. The reaper path (4h) is still covered by tests
   only.
