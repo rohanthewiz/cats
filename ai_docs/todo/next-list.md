@@ -284,14 +284,6 @@ and `raised`.
   The running one (an Oct 12 `go run` build) had the databases open without
   the lock, so a second gonotes could open them at the same time.
 
-- **N-064** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` · value medium
-  Workspace-preserving auto-close and reap (cats `7e4647f`). After rebuilding
-  and reinstalling the Mac app, open a throwaway single-pane workspace, run
-  `exit` in it, and check that ten seconds later it shows under Asleep rather
-  than vanishing, with a "put to sleep" warning in
-  `~/Library/Application Support/cats/daemons.log`. The reaper path (4h) is
-  covered by tests only.
-
 - **N-068** · raised `2026-1022-1835-cathost-grapheme-overflow-crash` · value medium
   catapp now restarts cathost on its own (option (a), the user's call;
   `cmd/catapp/hostrestart.go`). It uses a separate restart budget with the
@@ -429,6 +421,21 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-064** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
+  closed 2026-12-02, `SESSDOC-2`. Driven live against real binaries
+  (`make binaries` at f5e40d7 plus the N-065 change) in a scratch cathost
+  and catway on 127.0.0.1:8532, with their own sockets, state and XDG dirs
+  and `panes.autoclose_exited` set to 30s. `catctl new-ws n065` made w2 with
+  one shell, and `catctl send 2 exit; run 2` ended it at 00:15:04. At
+  00:15:34, `catctl workspaces` listed w2 with `asleep: true`, still in the
+  list. Pane 2 was gone and pane 4, the sleep placeholder, stood in for it.
+  catway logged `WARN catway: workspace w2 put to sleep — its last pane (2)
+  exited cleanly`. A split pane exited in w1 at the same moment was closed
+  plainly. The rebuilt-app step adds nothing to this: Cats.app runs the same
+  catway, and `daemons.log` is its stderr filtered by `dlog.Classify`, which
+  keeps every `WARN` line. The reaper path (4h) is still covered by tests
+  only.
 
 - **N-065** · raised `2026-1015-1507-n064-workspace-last-pane-sleeps` ·
   closed 2026-12-02, `SESSDOC-2`. `pane_exited` now carries
