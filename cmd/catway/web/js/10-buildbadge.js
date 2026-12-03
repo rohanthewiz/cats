@@ -28,7 +28,7 @@
     const attention = tabAttention();
     for (const t of msg.tabs) {
       const el = document.createElement("div");
-      el.className = "tab" + (t.active ? " active" : "");
+      el.className = "tab" + (t.active ? " active" : "") + (t.pinned ? " pinned" : "");
       const label = document.createElement("span");
       label.className = "tname";
       label.textContent = t.name + (t.zoomed ? " ⤢" : "");
@@ -44,14 +44,25 @@
       // dragging and focusing — the tab's focus now hangs off the same guard
       // its drag does, rather than off the button's stopPropagation.
       el.addEventListener("mousedown", (e) => {
-        if (e.target.classList.contains("x")) return; // the close button is not a drag handle
+        // The close button and the pin mark are not drag handles. closest()
+        // rather than classList: the pin is an SVG, so the press can land on
+        // one of its child shapes rather than on the wrapper itself.
+        if (e.target.closest && e.target.closest(".x, .pin-mark")) return;
         beginReorderDrag(e, {
           el, container: tabbarEl, itemSel: ".tab:not(.add)", horizontal: true,
           onDrop: (gap) => sendCmd("tab.move", { num: t.num, index: gap }),
           onClick: () => { if (!t.active) sendCmd("tab.focus", { num: t.num }); },
         });
       });
-      if (msg.tabs.length > 1) {
+      if (t.pinned) {
+        // A pinned tab cannot be closed (tab.pin), so its ✕ slot shows the pin
+        // instead — the affordance that is missing explains why it is missing.
+        // A press on the pin unpins: that is the only thing anyone pressing it
+        // could want, and unpinning destroys nothing, so it needs no confirm.
+        const pin = pinMark("pinned — click to unpin");
+        pressActivate(pin, () => setTabPinned(t, false));
+        el.appendChild(pin);
+      } else if (msg.tabs.length > 1) {
         const x = document.createElement("span");
         x.className = "x"; x.textContent = "✕"; x.title = "close tab";
         // On the press like everything else in this bar; the mousedown above

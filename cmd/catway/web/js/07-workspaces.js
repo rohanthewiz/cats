@@ -796,6 +796,34 @@
     return st === "done" ? "done (unseen)" : st === "blank" ? "blank (new or cleared)" : st;
   }
 
+  // pinMark draws a pushpin for a pinned tab (tab.pin) — an SVG rather than the
+  // 📌 emoji for lockMark's reason: an emoji renders in its own colours and
+  // size, and this has to sit in the tab bar's muted ink beside a 12px label.
+  // The head and collar are filled, the needle stroked, so it still reads as a
+  // pin at the ✕'s size.
+  function pinMark(title) {
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("class", "pin");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.6");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const head = document.createElementNS(SVGNS, "path");
+    head.setAttribute("d", "M5.5 2h5l-.8 4.2 2.3 2.6H4l2.3-2.6z");
+    head.setAttribute("fill", "currentColor");
+    svg.appendChild(head);
+    const needle = document.createElementNS(SVGNS, "path");
+    needle.setAttribute("d", "M8 9v5");
+    svg.appendChild(needle);
+    const wrap = document.createElement("span");
+    wrap.className = "pin-mark";
+    wrap.title = title;
+    wrap.appendChild(svg);
+    return wrap;
+  }
+
   function tabMarker(best) {
     // Resting states earn no tab mark: blank, like idle, is an agent waiting
     // with nothing to report.

@@ -114,6 +114,7 @@ func BuildLayout(workspaces []*workspace.Workspace, active int, area layout.Rect
 			Name:   tab.DisplayName(),
 			Active: i == ws.ActiveTabIndex(),
 			Zoomed: tab.Zoomed,
+			Pinned: tab.Pinned,
 		})
 	}
 	tab := ws.ActiveTab()

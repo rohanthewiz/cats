@@ -47,13 +47,16 @@ type PaneSnapshot struct {
 // TabSnapshot is a tab's durable state: identity, the layout tree with its
 // split ratios, focus, zoom, and per-pane state.
 type TabSnapshot struct {
-	Number     int                            `json:"number"`
-	CustomName string                         `json:"custom_name,omitempty"`
-	RootPane   layout.PaneID                  `json:"root_pane"`
-	Focus      layout.PaneID                  `json:"focus"`
-	Zoomed     bool                           `json:"zoomed,omitempty"`
-	Tree       *layout.SavedNode              `json:"tree"`
-	Panes      map[layout.PaneID]PaneSnapshot `json:"panes"`
+	Number     int           `json:"number"`
+	CustomName string        `json:"custom_name,omitempty"`
+	RootPane   layout.PaneID `json:"root_pane"`
+	Focus      layout.PaneID `json:"focus"`
+	Zoomed     bool          `json:"zoomed,omitempty"`
+	// Pinned is Tab.Pinned, omitted when false so a session with no pinned
+	// tabs (and every file written before pinning existed) is byte-identical.
+	Pinned bool                           `json:"pinned,omitempty"`
+	Tree   *layout.SavedNode              `json:"tree"`
+	Panes  map[layout.PaneID]PaneSnapshot `json:"panes"`
 }
 
 // Snapshot is a workspace's durable state.
@@ -97,6 +100,7 @@ func (t *Tab) Snapshot() TabSnapshot {
 		RootPane:   t.RootPane,
 		Focus:      t.Layout.Focused(),
 		Zoomed:     t.Zoomed,
+		Pinned:     t.Pinned,
 		Tree:       layout.SaveTree(t.Layout.Root()),
 		Panes:      panes,
 	}
@@ -237,5 +241,6 @@ func restoreTab(s PaneSpawner, wsnap Snapshot, snap TabSnapshot) (*Tab, error) {
 		Layout:     lay,
 		Panes:      panes,
 		Zoomed:     snap.Zoomed,
+		Pinned:     snap.Pinned,
 	}, nil
 }

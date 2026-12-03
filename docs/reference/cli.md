@@ -187,6 +187,7 @@ Tabs and workspaces:
 ```bash
 catctl tab <num>                catctl new-tab
 catctl close-tab [num]          catctl rename-tab <num> <name...>
+catctl pin-tab [num]            catctl unpin-tab [num]
 catctl ws <id>                  catctl new-ws [name...]
 catctl close-ws [id]            catctl rename-ws <id> <name...>
 catctl lock-ws [id]             catctl unlock-ws [id]
@@ -197,6 +198,13 @@ catctl sleep-ws [id] [leave | park | run <text...>]
 catctl wake-ws <id>
 catctl set-ws <id> <setting> [value...]
 ```
+
+`pin-tab` protects a tab from closing until `unpin-tab`: `close-tab`, closing
+its last pane, `close-ws`, `sleep-ws` and the exited-pane reaper all refuse, and
+`clean-ws` leaves every pane in it alone. Splitting it, closing one of several
+panes in it, and moving it to another workspace still work. In the browser, a
+pinned tab shows a pin where its ✕ would be (press it to unpin); the tab's
+context menu and the palette carry pin/unpin.
 
 `lock-ws` sets a workspace aside for hand work: no launching a plugin or an agent
 into it (`tab.create` with a command is refused) and no typing into its panes

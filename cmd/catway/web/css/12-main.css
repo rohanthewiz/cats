@@ -21,6 +21,13 @@
   #tabbar .tab .x { color:var(--muted); font-size:11px; align-self:stretch;
     display:flex; align-items:center; padding:0 3px; margin:0 -3px; }
   #tabbar .tab .x:hover { color:var(--err); }
+  /* The pin takes the ✕'s slot on a pinned tab (tab.pin), with the same grown
+     click target, so pinning never shifts the tab's width. Muted at rest like
+     the ✕; the accent on hover says "press to unpin" without reading as danger. */
+  #tabbar .tab .pin-mark { color:var(--muted); align-self:stretch;
+    display:flex; align-items:center; padding:0 3px; margin:0 -3px; }
+  #tabbar .tab .pin-mark svg { width:11px; height:11px; }
+  #tabbar .tab .pin-mark:hover { color:var(--accent); }
   #tabbar .tab .tmark { font-size:8px; }
   #tabbar .tab.add { color:var(--muted); font-weight:600; padding:0 12px; }
   #tabbar .tab.add:hover { color:var(--accent); }

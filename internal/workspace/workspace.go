@@ -328,6 +328,20 @@ func (w *Workspace) AdoptTab(tab *Tab) int {
 	return len(w.Tabs) - 1
 }
 
+// PinnedTabNumbers returns the public numbers of the workspace's pinned tabs
+// (Tab.Pinned), in tab order; nil when none is pinned. Callers outside the
+// session (the runtime's worktree remove) use it to refuse an operation that
+// would close them before doing anything irreversible.
+func (w *Workspace) PinnedTabNumbers() []int {
+	var nums []int
+	for _, t := range w.Tabs {
+		if t.Pinned {
+			nums = append(nums, t.Number)
+		}
+	}
+	return nums
+}
+
 // CloseActiveTab closes the active tab.
 func (w *Workspace) CloseActiveTab() bool {
 	return w.CloseTab(w.activeTab)

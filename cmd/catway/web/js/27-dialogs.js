@@ -300,6 +300,17 @@
       toast((w.name || w.id) + (locked ? " locked — no plugins or agents" : " unlocked"));
     });
   }
+  // ---- Tab pin (tab.pin) ----
+  //
+  // setTabPinned pins or unpins a tab. Awaited so a refusal (an unknown tab,
+  // after a close from another window) says so; the success toast states the
+  // consequence, since "pinned" alone does not say that clean now skips it.
+  function setTabPinned(t, pinned) {
+    sendCmdAwait("tab.pin", { num: t.num, pinned }, (res) => {
+      if (!res.ok) { toast((pinned ? "pin" : "unpin") + " tab: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS }); return; }
+      toast("tab " + t.name + (pinned ? " pinned — it cannot be closed, and clean leaves it alone" : " unpinned"));
+    });
+  }
   // ---- Clean / sleep / wake (workspace.clean / workspace.sleep / workspace.wake) ----
   //
   // cleanWorkspace closes a workspace's idle panes; sleepWorkspace closes all of
@@ -370,6 +381,7 @@
     if (d.parked) parts.push(nOf(d.parked, "agent") + " parked");
     if (d.sent) parts.push("command sent to " + nOf(d.sent, "agent"));
     if (d.kept) parts.push(nOf(d.kept, "pane") + " kept");
+    if (d.pinned) parts.push(nOf(d.pinned, "pinned tab") + " skipped");
     const name = w.name || w.id;
     if (d.asleep) return name + " asleep" + (parts.length ? " — " + parts.join(", ") : "");
     return name + ": " + (parts.length ? parts.join(", ") : "nothing to clean");

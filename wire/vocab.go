@@ -45,18 +45,22 @@ const (
 	// agent running in the pane, which is why the browser offers it from the
 	// AGENTS list; it is stored on the pane because that is the thing with an
 	// identity that outlives the process (see workspace.PaneState.Flag).
-	CmdPaneFlag           = "pane.flag"
-	CmdPaneResizeBorder   = "pane.resize_border"
-	CmdScroll             = "scroll"
-	CmdRead               = "read"
-	CmdCapture            = "capture"
-	CmdWaitForOutput      = "pane.wait_for_output"
-	CmdPaneSendInput      = "pane.send_input"
-	CmdPaneSendKeys       = "pane.send_keys" // send_input's typed twin: keys, not a paste (SendKeysParams)
-	CmdTabCreate          = "tab.create"
-	CmdTabClose           = "tab.close"
-	CmdTabFocus           = "tab.focus"
-	CmdTabRename          = "tab.rename"
+	CmdPaneFlag         = "pane.flag"
+	CmdPaneResizeBorder = "pane.resize_border"
+	CmdScroll           = "scroll"
+	CmdRead             = "read"
+	CmdCapture          = "capture"
+	CmdWaitForOutput    = "pane.wait_for_output"
+	CmdPaneSendInput    = "pane.send_input"
+	CmdPaneSendKeys     = "pane.send_keys" // send_input's typed twin: keys, not a paste (SendKeysParams)
+	CmdTabCreate        = "tab.create"
+	CmdTabClose         = "tab.close"
+	CmdTabFocus         = "tab.focus"
+	CmdTabRename        = "tab.rename"
+	// CmdTabPin sets or clears a tab's close guard (PinTabParams): a pinned
+	// tab refuses every close until it is unpinned, and workspace.clean
+	// leaves it alone.
+	CmdTabPin             = "tab.pin"
 	CmdTabMove            = "tab.move"
 	CmdTabMoveToWorkspace = "tab.move_to_workspace"
 	CmdWorkspaceCreate    = "workspace.create"
@@ -416,6 +420,7 @@ var commandSpecs = []CommandSpec{
 	{Name: CmdTabClose, Params: OptTabParams{}, Recorded: true},
 	{Name: CmdTabFocus, Params: TabParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdTabRename, Params: RenameTabParams{}, ParamsRequired: true, Recorded: true},
+	{Name: CmdTabPin, Params: PinTabParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdTabMove, Params: MoveTabParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdTabMoveToWorkspace, Params: MoveTabToWorkspaceParams{}, Result: MoveTabToWorkspaceResult{},
 		ParamsRequired: true, Recorded: true},
@@ -1068,6 +1073,21 @@ type RenameTabParams struct {
 	Name string `json:"name"`
 }
 
+// PinTabParams: tab.pin — set (or clear, with Pinned false) a tab's pin. Num
+// nil = the active tab, tab.close's default, so a key binding or `catctl
+// pin-tab` can omit it. One command with a bool rather than pin/unpin, on the
+// workspace.lock precedent: the client always knows which state it wants.
+//
+// A pinned tab cannot be closed by any path — tab.close, closing its last
+// pane, closing or sleeping its workspace, the exited-pane reaper — and
+// workspace.clean skips its panes entirely. Splitting it, closing one of
+// several panes in it and moving it to another workspace all still work; the
+// pin guards the tab's existence, not its layout.
+type PinTabParams struct {
+	Num    *int `json:"num,omitempty"`
+	Pinned bool `json:"pinned"`
+}
+
 // MoveTabParams: tab.move — reorder the active workspace's tabs. Index is an
 // insertion point (a gap position 0..=len; len means "to the end"), the same
 // convention the drag-reorder UI computes from a drop location.
@@ -1306,12 +1326,15 @@ type CleanWorkspaceParams struct {
 // wake, Sent the idle agents the command was typed into, Kept the panes left
 // running because they were busy or an agent that was neither parked nor
 // commanded; Asleep reports whether the workspace ended up asleep — always
-// false for clean, and for a sleep that sent a command.
+// false for clean, and for a sleep that sent a command. Pinned counts the
+// pinned tabs (tab.pin) a clean skipped without looking inside; their panes
+// are in neither Kept nor KeptPanes, since nothing about them was judged busy.
 type CleanWorkspaceResult struct {
 	Closed    int      `json:"closed"`
 	Parked    int      `json:"parked,omitempty"`
 	Sent      int      `json:"sent,omitempty"`
 	Kept      int      `json:"kept,omitempty"`
+	Pinned    int      `json:"pinned,omitempty"`
 	Asleep    bool     `json:"asleep,omitempty"`
 	KeptPanes []string `json:"kept_panes,omitempty"` // public handles, for the message
 }
@@ -1387,7 +1410,8 @@ type TabEntry struct {
 	Name   string `json:"name"` // display name (custom or the number)
 	Active bool   `json:"active"`
 	Zoomed bool   `json:"zoomed"`
-	Panes  int    `json:"panes"` // pane count in this tab
+	Pinned bool   `json:"pinned,omitempty"` // tab.pin: cannot be closed until unpinned
+	Panes  int    `json:"panes"`            // pane count in this tab
 }
 
 // TabListResult is CmdResult.Data for tab.list. Workspace echoes the resolved

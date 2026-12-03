@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -219,6 +220,14 @@ func (o *orch) StartWorktreeRemove(r app.Responder, p app.WorktreeRemoveParams) 
 		// checkout. That is exactly the state a forced detach leaves behind.
 		if ws.HostID != "" && o.hosts[ws.HostID] == nil {
 			r.Fail("workspace " + p.Workspace + " belongs to host " + ws.HostID + ", which is not attached")
+			return
+		}
+		// The remove ends in CloseWorkspace, which refuses a workspace holding
+		// a pinned tab. Checked here, before the checkout is touched: failing
+		// after `git worktree remove` would leave panes open on a deleted
+		// folder — the worst of both outcomes.
+		if pinned := ws.PinnedTabNumbers(); len(pinned) > 0 {
+			r.Fail(fmt.Sprintf("workspace %s has pinned tabs (%v): unpin them before removing its checkout", ws.ID, pinned))
 			return
 		}
 		path, host = ws.IdentityCwd, o.workspaceHostID(ws)

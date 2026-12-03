@@ -97,6 +97,10 @@ var recordedParamClasses = map[string]map[string]string{
 		"name": ClassPlain,
 		"num":  ClassPlain,
 	},
+	"tab.pin": {
+		"num":    ClassPlain,
+		"pinned": ClassPlain,
+	},
 	"tab.move": {
 		"index": ClassPlain,
 		"num":   ClassPlain,

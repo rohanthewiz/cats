@@ -616,6 +616,14 @@ func (s *Session) CloseWorkspace(id *string) error {
 		}
 		idx = i
 	}
+	// Closing a workspace closes all its tabs, so a pinned one blocks it the
+	// same way it blocks tab.close (pin.go). This is also the guard for a
+	// worktree remove, which ends in CloseWorkspace (and pre-checks this
+	// before deleting the checkout, so it never removes the folder and then
+	// fails here).
+	if err := workspacePinnedErr(s.workspaces[idx], "close"); err != nil {
+		return err
+	}
 	s.dropWorkspace(idx)
 	return nil
 }

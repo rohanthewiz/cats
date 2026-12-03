@@ -176,6 +176,10 @@ type TabInfo struct {
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
 	Zoomed bool   `json:"zoomed"`
+	// Pinned: the tab refuses every close until unpinned (tab.pin). The tab
+	// bar draws a pin and drops the tab's close affordances while it is set.
+	// omitempty so the layout of a session with no pins is byte-identical.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // PaneRectInfo positions one pane of the active tab (layout.PaneInfo shape).

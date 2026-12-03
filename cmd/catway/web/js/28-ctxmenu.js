@@ -282,7 +282,11 @@
         fn: () => sendCmd("tab.move_to_workspace", { workspace: w.id, num: t.num }),
       })) });
     }
-    if (count > 1) items.push({ label: "close tab", danger: true, fn: () => sendCmd("tab.close", { num: t.num }) });
+    // Pin sits right above close because it is close's guard: a pinned tab
+    // drops the close row altogether (the server would refuse it anyway), and
+    // the "unpin tab" row standing in its place is the way back.
+    items.push({ label: t.pinned ? "unpin tab" : "pin tab", fn: () => setTabPinned(t, !t.pinned) });
+    if (count > 1 && !t.pinned) items.push({ label: "close tab", danger: true, fn: () => sendCmd("tab.close", { num: t.num }) });
     return items;
   }
 

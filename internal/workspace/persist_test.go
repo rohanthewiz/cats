@@ -32,6 +32,7 @@ func buildWorkspace(t *testing.T) *Workspace {
 	}
 	ws.SetCustomName("myws")
 	ws.SetLocked(true)
+	ws.Tabs[0].SetPinned(true)
 	ws.SetSettings(Settings{
 		DevBranch:  "develop",
 		SyncRemote: "upstream",
@@ -90,6 +91,11 @@ func TestWorkspaceSnapshotRoundTrip(t *testing.T) {
 	// the one moment nobody is watching for it.
 	if !restored.Locked {
 		t.Fatal("locked workspace restored unlocked")
+	}
+	// A pin is a close guard; one a restart quietly dropped would be gone at
+	// exactly the moment nobody is watching for it, like the lock.
+	if !restored.Tabs[0].Pinned {
+		t.Fatal("pinned tab restored unpinned")
 	}
 	// Settings are preferences, and a preference that reset on restart is not
 	// one.

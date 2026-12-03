@@ -332,6 +332,11 @@ func (s *Session) ClosePaneIn(wsID string, target *layout.PaneID) (layout.PaneID
 	if s.totalPanes() <= 1 {
 		return 0, errors.New("cannot close the last pane")
 	}
+	// The last pane of a pinned tab IS the tab: closing it would close the
+	// tab, which the pin forbids (pin.go). One of several panes is fine.
+	if tab := s.lastPaneOfPinnedTab(id); tab != nil {
+		return 0, fmt.Errorf("pane is the last in pinned tab %s: unpin the tab before closing it", tabLabel(tab))
+	}
 	idx, ws := s.workspaceIndexOf(id)
 	if ws.ClosePane(id) {
 		s.dropWorkspace(idx)
@@ -367,6 +372,9 @@ func (s *Session) CloseTabIn(wsID string, num *int) error {
 			return fmt.Errorf("unknown tab %d", *num)
 		}
 		idx = i
+	}
+	if idx >= 0 && idx < len(ws.Tabs) && ws.Tabs[idx].Pinned {
+		return tabPinnedErr(ws.Tabs[idx])
 	}
 	if len(ws.Tabs) > 1 {
 		ws.CloseTab(idx)

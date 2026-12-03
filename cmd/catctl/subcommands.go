@@ -110,6 +110,8 @@ var subcommands = []subcommand{
 	{"new-tab", app.CmdTabCreate, "new-tab", nil, "create a tab", noParams},
 	{"close-tab", app.CmdTabClose, "close-tab [num]", []argKind{argTab}, "close a tab (active by default)", buildOptTab},
 	{"rename-tab", app.CmdTabRename, "rename-tab <num> <name...>", []argKind{argTab}, "rename a tab (empty name clears)", buildRenameTab},
+	{"pin-tab", app.CmdTabPin, "pin-tab [num]", []argKind{argTab}, "pin a tab so nothing can close it, and clean-ws skips it (active by default)", buildPinTab},
+	{"unpin-tab", app.CmdTabPin, "unpin-tab [num]", []argKind{argTab}, "unpin a tab so it can be closed again (active by default)", buildUnpinTab},
 
 	// Workspace commands.
 	{"ws", app.CmdWorkspaceFocus, "ws <id>", []argKind{argWorkspace}, "focus a workspace", buildWorkspace},
@@ -627,6 +629,33 @@ func buildOptTab(args []string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("tab number %q is not an integer", args[0])
 	}
 	return marshal(app.OptTabParams{Num: &num})
+}
+
+// buildPinTab / buildUnpinTab: pin-tab [num] / unpin-tab [num]. Two verbs over
+// one command, on the lock-ws/unlock-ws precedent: the difference is the flag,
+// and "unpin-tab 2" is what a user goes looking for. No number pins the active
+// tab (the close-tab default).
+func buildPinTab(args []string) (json.RawMessage, error) {
+	return buildTabPin(args, true, "pin-tab [num]")
+}
+
+func buildUnpinTab(args []string) (json.RawMessage, error) {
+	return buildTabPin(args, false, "unpin-tab [num]")
+}
+
+func buildTabPin(args []string, pinned bool, synopsis string) (json.RawMessage, error) {
+	if len(args) > 1 {
+		return nil, usageErr{synopsis}
+	}
+	p := app.PinTabParams{Pinned: pinned}
+	if len(args) == 1 {
+		num, err := strconv.Atoi(args[0])
+		if err != nil {
+			return nil, fmt.Errorf("tab number %q is not an integer", args[0])
+		}
+		p.Num = &num
+	}
+	return marshal(p)
 }
 
 // buildRenameTab: rename-tab <num> <name...>.

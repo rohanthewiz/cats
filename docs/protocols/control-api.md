@@ -448,6 +448,7 @@ catctl pane.split --params '{"direction":"v","command":["ced","main.go"]}'
 | `tab.close` | `close-tab [num]` |
 | `tab.focus` | `tab <num>` |
 | `tab.rename` | `rename-tab <num> <name...>` |
+| `tab.pin` | `pin-tab [num]` / `unpin-tab [num]` |
 | `tab.move` | — |
 | `tab.move_to_workspace` | — |
 | `workspace.create` | `new-ws [name...]` |
@@ -475,6 +476,18 @@ dropped, as `tab.close` does.
 > — it was set when the process spawned and cannot be rewritten. Nothing breaks
 > (the `p_<raw>` form resolves in any workspace), but a script that cached the
 > `w1:p3` string is holding a handle that has moved.
+
+`tab.pin` guards a tab against closing: `{"num":2,"pinned":true}` pins it,
+`"pinned":false` unpins it, and an omitted `num` means the caller's active tab.
+While pinned, every path that would make the tab disappear is refused with a
+message naming the tab — `tab.close`, `pane.close` on the tab's **last** pane,
+`workspace.close` (and a worktree remove, checked before the checkout is
+touched), `workspace.sleep`, and the exited-pane reaper and auto-close.
+`workspace.clean` skips the tab entirely: none of its panes is closed, parked
+or typed into, and the result counts it under `pinned`. What stays allowed is
+anything the tab survives: splitting it, closing one of several panes in it,
+and `tab.move_to_workspace`, which carries the pin along. The pin is durable
+across restarts and appears as `pinned` in `tab.list` and the layout's tabs.
 
 `tab.create` opens the tab in the active workspace unless it names one:
 `{"workspace":"w2"}` puts the tab there instead, without moving the viewport. It
@@ -594,7 +607,9 @@ exited pane, or a shell sitting at its prompt with no foreground job, closes;
 a running build, an editor, a plugin, or an agent mid-turn stays. `{"id":"w2"}`
 names the workspace, an omitted id means the caller's own (the
 `workspace.lock` default). The result says what happened —
-`{"closed":3,"kept":1,"kept_panes":["w2:p4"]}`.
+`{"closed":3,"kept":1,"kept_panes":["w2:p4"]}`. A **pinned** tab (`tab.pin`)
+is out of reach: its panes are not examined at all, and `"pinned":1` counts the
+tabs skipped; a sleep refuses outright while the workspace holds one.
 
 `workspace.sleep` is clean's empty case made explicit: it requires that nothing
 busy is left, and then keeps the workspace in the list with **no terminal at

@@ -100,6 +100,20 @@ type Tab struct {
 	// Panes holds pane viewport state — always present, testable without PTYs.
 	Panes  map[layout.PaneID]*PaneState
 	Zoomed bool
+	// Pinned protects the tab from being closed (tab.pin). While set, every
+	// path that would make the tab disappear refuses instead: tab.close,
+	// closing the tab's last pane, closing or sleeping its workspace, and the
+	// runtime's own housekeeping (auto-close, reaper). workspace.clean skips a
+	// pinned tab's panes outright — not even an idle shell in it is touched.
+	//
+	// The guard is on the tab's existence, not on its contents: splitting a
+	// pinned tab or closing one of several panes in it is still allowed, since
+	// the tab survives both. Moving it to another workspace is allowed too —
+	// the flag travels with the *Tab — because a move is not a close.
+	//
+	// Durable (TabSnapshot.Pinned): a pin that a daemon restart quietly
+	// dropped would be a guard that is only there until you need it.
+	Pinned bool
 }
 
 // NewTab creates a tab with a single root pane, spawning its terminal via
@@ -136,6 +150,16 @@ func (t *Tab) IsAutoNamed() bool {
 // SetCustomName pins the tab's display name.
 func (t *Tab) SetCustomName(name string) {
 	t.CustomName = name
+}
+
+// SetPinned sets or clears the tab's close guard (see Pinned). Reports whether
+// the flag changed, so a no-op toggle can skip the layout broadcast.
+func (t *Tab) SetPinned(pinned bool) bool {
+	if t.Pinned == pinned {
+		return false
+	}
+	t.Pinned = pinned
+	return true
 }
 
 // SetFlag pins (or clears, with nil) a pane's user flag, cloning it in for the

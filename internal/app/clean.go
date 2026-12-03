@@ -20,6 +20,7 @@ import (
 //
 //	pane activity            clean / sleep verdict
 //	───────────────────────  ─────────────────────────────────────────────
+//	in a pinned tab          clean: untouched · sleep: refused up front
 //	runtime unknown          keep   (host down, or not yet spawned: no say)
 //	exited                   close
 //	agent, not idle          keep   (mid-turn, or waiting on the user)
@@ -60,6 +61,13 @@ type cleanVerdict struct {
 	park     []parkedPane    // idle agents to close, with the ref to park first
 	send     []layout.PaneID // idle agents to type the command into and leave
 	kept     []layout.PaneID // busy, or an idle agent under "leave"
+	// pinned holds every pane of a pinned tab (pin.go), whatever it is doing.
+	// Separate from kept so the result can say "2 pinned tabs skipped" rather
+	// than counting a pinned idle shell as busy, and so the "everything goes"
+	// branches below can tell that something must stay. pinnedTabs is the
+	// number of tabs those panes came from.
+	pinned     []layout.PaneID
+	pinnedTabs int
 }
 
 type parkedPane struct {
@@ -99,6 +107,15 @@ func (d *Dispatcher) classifyWorkspace(ws *workspace.Workspace, agents string, c
 	for _, tab := range ws.Tabs {
 		ids := tab.Layout.PaneIDs()
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		// A pinned tab is out of clean's reach entirely: no pane in it is
+		// closed, parked or typed into, and the backend is not even asked what
+		// they are doing — "unaffected" means unaffected, not "only its busy
+		// panes are kept".
+		if tab.Pinned {
+			v.pinned = append(v.pinned, ids...)
+			v.pinnedTabs++
+			continue
+		}
 		for _, id := range ids {
 			act := d.backend.PaneActivity(uint32(id))
 			switch {
@@ -191,6 +208,16 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 		return
 	}
 
+	// Sleep closes every tab, pinned ones included, so a pinned tab refuses it
+	// here — before any agent is parked or typed into. SleepWorkspace has the
+	// same guard, but reaching it would be too late to undo those side effects.
+	if sleep {
+		if err := workspacePinnedErr(ws, "sleep"); err != nil {
+			r.Fail(err.Error())
+			return
+		}
+	}
+
 	v := d.classifyWorkspace(ws, agents, p.Command)
 	if sleep && len(v.kept) > 0 {
 		r.Fail(fmt.Sprintf("cannot sleep workspace %s: %s still busy (%s)", ws.ID,
@@ -198,7 +225,12 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 		return
 	}
 
-	res := CleanWorkspaceResult{Kept: len(v.kept) + len(v.send), KeptPanes: d.publicIDs(append(append([]layout.PaneID{}, v.kept...), v.send...))}
+	res := CleanWorkspaceResult{Kept: len(v.kept) + len(v.send), KeptPanes: d.publicIDs(append(append([]layout.PaneID{}, v.kept...), v.send...)),
+		Pinned: v.pinnedTabs}
+	// stays: something outlives this clean — a busy pane, a commanded agent,
+	// or a pinned tab. When nothing does, the workspace is emptied (by sleeping
+	// it, or down to one shell); otherwise idle panes close one by one.
+	stays := len(v.kept) > 0 || len(v.send) > 0 || len(v.pinned) > 0
 	// Park before anything closes: the ref must be on the workspace before the
 	// pane it came from is gone, or a save between the two would lose it.
 	for _, pp := range v.park {
@@ -214,7 +246,7 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 	}
 
 	switch {
-	case len(v.kept) == 0 && len(v.send) == 0 && canSleep:
+	case !stays && canSleep:
 		// Everything goes. Rather than closing the panes one by one — which
 		// would drop the workspace on its last pane — the workspace is put to
 		// sleep whole, which is what an empty workspace IS.
@@ -224,7 +256,7 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 		}
 		res.Closed = len(v.closable)
 		res.Asleep = true
-	case len(v.kept) == 0 && len(v.send) == 0:
+	case !stays:
 		// Everything goes but nothing else is awake (clean only; sleep was
 		// refused above). Close all but one so the user keeps a shell to stand
 		// in — the last idle pane in walk order, which for a single-tab
@@ -240,7 +272,7 @@ func (d *Dispatcher) cleanWorkspace(dec ParamDecoder, r Responder, sleep bool) {
 	default:
 		// Something stays, so the idle panes close individually. A tab whose
 		// last pane goes closes with it; the workspace cannot empty because a
-		// kept pane remains.
+		// kept pane (or a pinned tab) remains.
 		for _, id := range v.closable {
 			if _, err := d.session.ClosePaneIn("", &id); err == nil {
 				res.Closed++

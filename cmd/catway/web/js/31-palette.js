@@ -125,7 +125,8 @@
     }
     if (at) {
       items.push({ label: "rename tab…", fn: () => renameTab(at) });
-      if (layoutMsg.tabs.length > 1) items.push({ label: "close tab", fn: () => sendCmd("tab.close", { num: at.num }) });
+      items.push({ label: at.pinned ? "unpin tab" : "pin tab (no close, skipped by clean)", fn: () => setTabPinned(at, !at.pinned) });
+      if (layoutMsg.tabs.length > 1 && !at.pinned) items.push({ label: "close tab", fn: () => sendCmd("tab.close", { num: at.num }) });
     }
     if (aw) {
       items.push(

@@ -88,6 +88,7 @@ type (
 	ReadResult               = wire.ReadResult
 	RenamePaneParams         = wire.RenamePaneParams
 	RenameTabParams          = wire.RenameTabParams
+	PinTabParams             = wire.PinTabParams
 	RenameWorkspaceParams    = wire.RenameWorkspaceParams
 	ResizeBorderParams       = wire.ResizeBorderParams
 	RunbookInfo              = wire.RunbookInfo
@@ -206,6 +207,7 @@ const (
 	CmdTabMove            = wire.CmdTabMove
 	CmdTabMoveToWorkspace = wire.CmdTabMoveToWorkspace
 	CmdTabRename          = wire.CmdTabRename
+	CmdTabPin             = wire.CmdTabPin
 	CmdThemeDelete        = wire.CmdThemeDelete
 	CmdThemeList          = wire.CmdThemeList
 	CmdThemeSave          = wire.CmdThemeSave

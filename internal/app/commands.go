@@ -1008,6 +1008,24 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		d.backend.BroadcastLayout()
 		r.OK(nil)
 
+	case CmdTabPin:
+		var p PinTabParams
+		if err := dec.Decode(&p); err != nil {
+			bad(err)
+			return
+		}
+		changed, err := d.session.SetTabPinIn(d.ws(), p.Num, p.Pinned)
+		if err != nil {
+			r.Fail(err.Error())
+			return
+		}
+		if changed {
+			// Durable state the tab bar draws; the pane set is untouched, so
+			// this is the rename path (which also arms the save).
+			d.backend.BroadcastLayout()
+		}
+		r.OK(nil)
+
 	case CmdTabMove:
 		var p MoveTabParams
 		if err := dec.Decode(&p); err != nil {

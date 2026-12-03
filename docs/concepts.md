@@ -62,6 +62,14 @@ pane's `AttachedTerminalID`.
 * A workspace shows its custom name, otherwise an identity derived from its
   panes' cwds.
 
+### Pinned tabs
+
+A tab can be pinned (`tab.pin`). A pinned tab cannot be closed by any route —
+directly, through its last pane, or by closing or sleeping its workspace —
+until it is unpinned, and `workspace.clean` leaves it untouched. The pin guards
+the tab's existence, not its layout: its panes can still be split and closed
+down to one, and the tab can move to another workspace, pin included.
+
 ## BSP layout
 
 Panes tile: every split turns one leaf into an internal node with a direction

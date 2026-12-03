@@ -42,6 +42,12 @@ func (s *Session) SleepWorkspace(id string) error {
 	if ws.Asleep {
 		return nil
 	}
+	// Sleep closes every tab, so a pinned tab blocks it (pin.go). This is the
+	// single choke point for an explicit workspace.sleep, a clean whose
+	// verdict empties the workspace, and a retire that would sleep it.
+	if err := workspacePinnedErr(ws, "sleep"); err != nil {
+		return err
+	}
 	// Where the active index goes if this was it: the nearest awake workspace
 	// after it, else the nearest before. None means this is the last one awake,
 	// and the session would have nothing to show — refused.
@@ -119,6 +125,13 @@ func (s *Session) RetirePane(id layout.PaneID) (wsID string, slept bool, err err
 func (s *Session) CanRetirePane(id layout.PaneID) bool {
 	idx, ws := s.workspaceIndexOf(id)
 	if ws == nil {
+		return false
+	}
+	// The sole pane of a pinned tab is never retired: the close would take the
+	// tab with it, and the sleep alternative closes every tab. The corpse
+	// stays until the user unpins the tab — a countdown that ends in a refusal
+	// is the thing this function exists to prevent.
+	if s.lastPaneOfPinnedTab(id) != nil {
 		return false
 	}
 	if s.retireSleeps(ws) {

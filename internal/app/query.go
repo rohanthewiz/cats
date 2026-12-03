@@ -96,6 +96,7 @@ func (s *Session) ListTabsIn(viewWS, workspaceID string, meta func(uint32) PaneM
 			Name:   name,
 			Active: i == ws.ActiveTabIndex(),
 			Zoomed: tab.Zoomed,
+			Pinned: tab.Pinned,
 			Panes:  tab.Layout.PaneCount(),
 		})
 	}

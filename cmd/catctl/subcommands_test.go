@@ -296,6 +296,14 @@ func TestBuildTabs(t *testing.T) {
 	buildErr(t, "tab", []string{"two"})
 	buildOK(t, "close-tab", nil, app.OptTabParams{})
 	buildOK(t, "rename-tab", []string{"2", "logs"}, app.RenameTabParams{Num: 2, Name: "logs"})
+	// pin-tab / unpin-tab: one command, the flag set by the verb; no number
+	// means the active tab (the Pinned flag is still sent, so params exist).
+	two := 2
+	buildOK(t, "pin-tab", nil, app.PinTabParams{Pinned: true})
+	buildOK(t, "pin-tab", []string{"2"}, app.PinTabParams{Num: &two, Pinned: true})
+	buildOK(t, "unpin-tab", []string{"2"}, app.PinTabParams{Num: &two, Pinned: false})
+	buildErr(t, "pin-tab", []string{"two"})
+	buildErr(t, "unpin-tab", []string{"1", "2"})
 }
 
 // No-params verbs emit no params and reject any argument.
