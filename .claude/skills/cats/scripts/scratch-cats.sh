@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# scratch-cats.sh — a throwaway cathost + catway for checking a change live,
+# fully isolated from the cats instance the current session may be running in.
+#
+#   scratch-cats.sh up   <dir> [port]   build into <dir>/bin, start both daemons
+#   scratch-cats.sh env  <dir>          print `export` lines for catctl (eval them)
+#   scratch-cats.sh down <dir>          stop the two daemons this script started
+#
+# Design notes:
+#
+# * Isolation is by environment, not by care. Every path cats reads or writes
+#   (XDG config/state/data/cache, the plugins root, the plugin bin farm, the
+#   config file) is pointed inside <dir>, and catway runs with --persist=false,
+#   --auth none and --hook-socket none. Nothing reaches ~/.config/cats,
+#   ~/.local/state/cats or the real control socket, so the user's live session
+#   cannot see this instance and vice versa.
+#
+# * Socket paths are absolute when they fit, relative when they do not.
+#   macOS caps a unix socket path (sun_path) at 104 bytes including the NUL,
+#   and some Claude scratchpad paths alone overflow it: bind fails with
+#   "invalid argument". A relative name always fits, but catway exports its
+#   control socket path to every local pane VERBATIM as CATS_CONTROL_SOCKET,
+#   so a relative one breaks in-pane catctl and plugins as soon as the pane's
+#   cwd differs from <dir>. Absolute is therefore preferred; relative is the
+#   fallback, with a warning, and `env` then also prints a `cd <dir>`.
+#
+# * Binaries are built into <dir>/bin, never the repo's bin/. `make local` and
+#   `make macapp` copy from bin/, so a scratch build there could leak into the
+#   user's installed daemons.
+#
+# * `down` kills ONLY the two PIDs `up` recorded. Never stop cats by process
+#   name (pkill catway / killall cathost): the user's own catway and cathost
+#   carry the same names, and this session's terminal is very likely one of
+#   their panes.
+#
+#   <dir>/
+#     bin/{cathost,catway,catctl}   scratch build
+#     h.sock  c.sock                cathost socket, catway control socket
+#     cathost.pid  catway.pid       what `down` stops
+#     cathost.log  catway.log       stderr of each daemon
+#     config.json                   minimal CATS_CONFIG (catway refuses a missing one)
+#     xdg/{config,state,data,cache} XDG roots
+#     plugins/  catsbin/  wt/       CATS_PLUGINS_DIR, CATS_BIN_DIR, worktrees
+set -euo pipefail
+
+usage() { sed -n '5,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+[ $# -ge 2 ] || usage
+cmd=$1
+dir=$2
+port=${3:-8532}
+
+# The repo root is four levels above this script (.claude/skills/cats/scripts).
+repo=$(cd "$(dirname "$0")/../../../.." && pwd)
+
+# socks sets hsock/csock for <dir>. 100 leaves headroom under the 104-byte
+# sun_path for the longest name used here ("/c.sock" is 7 bytes) plus the NUL.
+socks() {
+  local d=$1
+  if [ $((${#d} + 8)) -lt 100 ]; then
+    hsock="$d/h.sock" csock="$d/c.sock" relative=
+  else
+    hsock=h.sock csock=c.sock relative=1
+  fi
+}
+
+# isolate exports the environment both daemons and catctl must share. A
+# function rather than a file so `up` and `env` cannot disagree.
+isolate() {
+  local d=$1
+  export XDG_CONFIG_HOME="$d/xdg/config"
+  export XDG_STATE_HOME="$d/xdg/state"
+  export XDG_DATA_HOME="$d/xdg/data"
+  export XDG_CACHE_HOME="$d/xdg/cache"
+  export CATS_PLUGINS_DIR="$d/plugins"
+  export CATS_BIN_DIR="$d/catsbin"
+  export CATS_CONFIG="$d/config.json"
+  export CATS_NO_DEFAULT_PLUGINS=1 # no background cats-todo clone on first start
+  export CATS_CONTROL_SOCKET="$csock"
+  # A pane of the live cats exports its own pane id; a scratch catctl must not
+  # inherit it, or verbs that default to "this pane" aim at a pane the scratch
+  # server has never heard of.
+  unset CATS_PANE_ID
+}
+
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+case "$cmd" in
+up)
+  mkdir -p "$dir"
+  dir=$(cd "$dir" && pwd)
+  if alive "$dir/catway.pid" || alive "$dir/cathost.pid"; then
+    echo "scratch cats already running in $dir (run: $0 down $dir)" >&2
+    exit 1
+  fi
+  mkdir -p "$dir"/bin "$dir"/xdg/{config,state,data,cache} "$dir"/plugins "$dir"/catsbin "$dir"/wt
+  socks "$dir"
+  if [ -n "$relative" ]; then
+    echo "warning: $dir is too long for an absolute socket path; using relative" \
+      "names, so in-pane catctl and plugins only work with the pane cwd at $dir" >&2
+  fi
+
+  # Same recipe as the Makefile's ghostty targets, minus the stamp. pkg-config
+  # falls back to the repo's minimal reader when the system has none.
+  pc=$(command -v pkg-config 2>/dev/null || echo "$repo/scripts/pkg-config-lite")
+  echo "building cathost catway catctl -> $dir/bin" >&2
+  (cd "$repo" && PKG_CONFIG="$pc" \
+    PKG_CONFIG_PATH="$repo/third_party/libghostty-vt/zig-out/share/pkgconfig" \
+    go build -tags ghostty -o "$dir/bin/" ./cmd/cathost ./cmd/catway ./cmd/catctl)
+
+  # catway dies with "config file … not found" when CATS_CONFIG names nothing.
+  # Worktrees land inside <dir> too, so a worktree check leaves no checkout
+  # behind in ~/.cats/worktrees. Edit this file and `catctl reload` (or restart
+  # with down/up) to try a config change.
+  [ -f "$dir/config.json" ] || cat >"$dir/config.json" <<EOF
+{ "worktrees": { "directory": "$dir/wt" } }
+EOF
+
+  isolate "$dir"
+  cd "$dir"
+  # cathost's own control and hook relays keep their defaults: short per-PID
+  # paths in /tmp. They serve panes on a remote host; a local pane is handed
+  # catway's control socket directly.
+  bin/cathost -socket "$hsock" -persistent -idle-timeout 0 -manifest-update=false \
+    >cathost.log 2>&1 &
+  echo $! >cathost.pid
+  # Wait for each socket rather than sleeping a fixed time.
+  for _ in $(seq 50); do [ -S h.sock ] && break; sleep 0.1; done
+  [ -S h.sock ] || { echo "cathost did not come up; see $dir/cathost.log" >&2; exit 1; }
+
+  bin/catway --addr "127.0.0.1:$port" --auth none --persist=false \
+    --hook-socket none --socket "$hsock" --control-socket "$csock" \
+    --state-dir "$dir/xdg/state/cats" >catway.log 2>&1 &
+  echo $! >catway.pid
+  for _ in $(seq 100); do [ -S c.sock ] && break; sleep 0.1; done
+  [ -S c.sock ] || { echo "catway did not come up; see $dir/catway.log" >&2; exit 1; }
+
+  echo "scratch cats up: http://127.0.0.1:$port  (logs: $dir/{cathost,catway}.log)"
+  echo "drive it with:  eval \"\$($0 env $dir)\" && catctl panes"
+  ;;
+
+env)
+  dir=$(cd "$dir" && pwd)
+  socks "$dir"
+  isolate "$dir"
+  # Printed for eval in the caller's shell: every export isolate() makes, and
+  # the scratch catctl first on PATH so a stale ~/bin/catctl is not the one
+  # that answers.
+  for v in XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME \
+    CATS_PLUGINS_DIR CATS_BIN_DIR CATS_CONFIG CATS_NO_DEFAULT_PLUGINS CATS_CONTROL_SOCKET; do
+    printf 'export %s=%q\n' "$v" "${!v}"
+  done
+  echo "unset CATS_PANE_ID"
+  printf 'export PATH=%q:"$PATH"\n' "$dir/bin"
+  # A relative control socket only resolves from <dir>.
+  [ -z "$relative" ] || printf 'cd %q\n' "$dir"
+  ;;
+
+down)
+  dir=$(cd "$dir" && pwd)
+  # catway first so it does not log a burst of reconnect attempts at a
+  # vanished cathost. Only the recorded PIDs, never a name match.
+  for name in catway cathost; do
+    pidf="$dir/$name.pid"
+    if alive "$pidf"; then
+      kill "$(cat "$pidf")" && echo "stopped $name ($(cat "$pidf"))"
+    fi
+    rm -f "$pidf"
+  done
+  rm -f "$dir/h.sock" "$dir/c.sock"
+  ;;
+
+*) usage ;;
+esac
