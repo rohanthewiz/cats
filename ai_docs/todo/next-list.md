@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-083
+**Next ID:** N-084
 
 ## Open
 
@@ -380,10 +380,24 @@ and `raised`.
   2. On the phone, More → Forget once. It still holds a pre-grant session.
   3. Run `catctl pair device fold` in a pane and scan. `catctl device-grants`
      should list it under the label "fold", with the device "cats app on
-     Android …".
+     Android …". The scan needs N-083's renderer fix in the rebuilt Cats.app:
+     before it, a pairing QR drawn in a cats pane did not scan.
   4. Restart catway (`catctl server.stop`; catapp relaunches it) or relaunch
      Cats.app. The phone should reconnect with no re-pair.
   5. More → Forget on the phone. The row should leave `catctl device-grants`.
+
+- **N-083** · raised `2026-1204-1223-qr-half-block-render` · value medium
+  Built in `2026-1204-1223-qr-half-block-render`: the pane renderer
+  (`18-render.js`, `blockShape`/`drawBlock`) now paints U+2580–U+259F as
+  exact cell-fraction rects instead of font glyphs. Before, `▀` covered 15px
+  of a 35px line and left a 1px seam between lines, so `catctl pair`'s QR
+  would not scan from a cats pane. On a scratch catway, gozxing decoded a
+  headless-Chrome screenshot of a 160-byte pairing QR with the fix and failed
+  without it (two runs each). Still to check by hand: after `make macapp` and
+  a Cats.app relaunch (which ends the panes), run `catctl pair` in a pane and
+  point the Fold 6's camera at it. The camera should offer the cats app, and
+  the app's Pairing link field should fill. Also look at the code in WKWebView
+  for seams at the ▀ midline.
 
 ## Roadmap
 
