@@ -36,7 +36,12 @@
 //	         [--hook-socket /tmp/cats-hooks.sock] \
 //	         [--auth password|none] [--password SECRET] [--session-ttl 24h] \
 //	         [--tls] [--tls-cert cert.pem] [--tls-key key.pem] [--tls-san NAME,…] \
+//	         [--lan-addr :8443] \
 //	         [--persist=false] [--state-dir DIR] [--push-url URL]
+//
+// --lan-addr opens a second listener for other devices beside --addr, always
+// HTTPS and password-guarded whatever --auth says (lan.go). It is how Cats.app,
+// whose own listener is loopback-only with --auth none, reaches a phone.
 //
 // Push notifications (--push-url, or the config's push section) POST every
 // agent notification to an ntfy-shaped webhook, so a phone reachable nowhere
@@ -102,6 +107,8 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "TLS private key PEM (implies --tls)")
 	tlsSANs := flag.String("tls-san", "",
 		"comma-separated extra names/IPs for the auto-generated certificate, e.g. cats.lan (implies --tls)")
+	lanAddr := flag.String("lan-addr", "",
+		`second listener for other devices, always HTTPS and password-guarded whatever --auth/--tls say, e.g. ":8443" ("" = off)`)
 	persistOn := flag.Bool("persist", true, "persist and restore session state (WS3)")
 	stateDir := flag.String("state-dir", "", "session state directory (default $XDG_STATE_HOME/cats)")
 	pushURL := flag.String("push-url", "",
@@ -158,6 +165,19 @@ func main() {
 	}
 	if set["tls-san"] {
 		eff.TLS.SANs = splitCSV(*tlsSANs)
+	}
+	if set["lan-addr"] {
+		eff.LANAddr = *lanAddr
+	}
+	// config.Validate checked the file's lan_addr against the file's addr, but
+	// either may have been replaced by a flag since. Cats.app is the case that
+	// matters: it passes --addr 127.0.0.1:<port> from its own band, and the LAN
+	// address comes from config.json. A clash here is a warning and a disabled
+	// LAN listener rather than a fatal error, for the reason lan.go gives: the
+	// Mac window's listener must not be held hostage by the other one.
+	if err := config.ValidateLANAddr(eff.LANAddr, eff.Addr); err != nil {
+		dlog.Warnf("catway: LAN listener disabled: server.lan_addr: %v", err)
+		eff.LANAddr = ""
 	}
 	effPersist := cfg.Persistence
 	if set["persist"] {
@@ -364,44 +384,34 @@ func main() {
 	if guard != nil {
 		guard.peers = openPeerGrants(o.stateDir)
 	}
+
+	// The LAN listener (lan.go), when one is configured. It is started before
+	// the main listener only because the main one's Run never returns: the
+	// order has no other meaning, and pairing below needs to know whether it
+	// came up. Its guard is built after guard.peers above is set, so the copy
+	// it takes carries the grant table rather than opening the file twice.
+	var lan *lanListener
+	if eff.LANAddr != "" {
+		lanGuard, err := buildLANGuard(guard, *password, effTTL, eff.AllowedOrigins, o.stateDir)
+		if err != nil {
+			dlog.Warnf("catway: LAN listener disabled: auth: %v", err)
+		} else if lan, err = startLAN(o, eff.LANAddr, eff.TLS, lanGuard); err != nil {
+			dlog.Warnf("catway: LAN listener at %s disabled: %v", eff.LANAddr, err)
+			lan = nil
+		}
+	}
+
 	// Device pairing (catctl pair) needs the guard's authenticator plus the URL
 	// and certificate pin a phone will dial, so it can only be assembled once
 	// both are resolved — after the control socket is already listening, which is
 	// why orch holds it atomically. nil under --auth none: there is nothing to
-	// pair with, and catctl pair says so.
-	o.pairing.Store(buildPairing(guard, eff.Addr, certPath))
+	// pair with, and catctl pair says so. With a LAN listener up, it is the one
+	// advertised (pairingTarget), and pairing works under --auth none too.
+	pairGuard, pairAddr, pairCert := pairingTarget(guard, eff.Addr, certPath, lan)
+	o.pairing.Store(buildPairing(pairGuard, pairAddr, pairCert))
 
 	s := rweb.NewServer(rweb.ServerOptions{Address: eff.Addr, TLS: tlsCfg, Verbose: true})
-	if guard != nil {
-		s.Use(guard.middleware)
-		s.Get("/login", guard.handleLoginGet)
-		s.Post("/login", guard.handleLoginPost)
-	}
-	s.Get("/", func(ctx rweb.Context) error {
-		return ctx.WriteHTML(string(*o.page.Load()))
-	})
-	// The notification-action callback. Registered unconditionally so a stale
-	// button gets a straight refusal rather than the login redirect a phone
-	// would render as a mysterious success — but no token can exist unless
-	// push.actions is set, so with the feature off every request here is one.
-	//
-	// POST only, deliberately: notification clients and link previewers fetch
-	// URLs they are shown, and a GET that answered a prompt would be answered
-	// by whatever prefetched it.
-	s.Post(notifyActionPath+":token", o.handleNotifyAction)
-	// The peer-sync surface another catway dials (peers.go). Behind the guard
-	// like everything but the three public paths above: the credential is
-	// this catway's own secret, presented as a bearer token.
-	o.registerPeerRoutes(s)
-	// Compressed (permessage-deflate) with any client that offers it — every
-	// browser does. Terminal frames are repetitive JSON, and with the
-	// compressor's window carried from message to message a pane_diff
-	// shrinks ~7× and a full frame ~8×: the difference between a phone on
-	// cellular keeping up with a streaming agent and falling behind it. A
-	// client that offers nothing connects uncompressed, as before.
-	s.WebSocketWithOptions("/ws", rweb.WSOptions{Compression: true}, func(ws *rweb.WSConn) error {
-		return o.serve(ws)
-	})
+	registerRoutes(s, o, guard)
 
 	scheme := "http"
 	if tlsOn {
@@ -436,6 +446,46 @@ func main() {
 	// signal. The signal goroutine above got the same signal and is driving the
 	// graceful shutdown (save + final capture → os.Exit); block until it does.
 	select {}
+}
+
+// registerRoutes installs the route table on s behind guard (nil ⇒ no auth).
+//
+// One function for every listener so that the main listener and the LAN one
+// (lan.go) cannot drift: a route added to one and forgotten on the other would
+// be a phone that cannot reach a feature. The guard needs no such care: rweb's
+// Use puts middleware in one chain in front of the router, so it covers every
+// route on s whatever order they are registered in.
+func registerRoutes(s *rweb.Server, o *orch, guard *authGuard) {
+	if guard != nil {
+		s.Use(guard.middleware)
+		s.Get("/login", guard.handleLoginGet)
+		s.Post("/login", guard.handleLoginPost)
+	}
+	s.Get("/", func(ctx rweb.Context) error {
+		return ctx.WriteHTML(string(*o.page.Load()))
+	})
+	// The notification-action callback. Registered unconditionally so a stale
+	// button gets a straight refusal rather than the login redirect a phone
+	// would render as a mysterious success — but no token can exist unless
+	// push.actions is set, so with the feature off every request here is one.
+	//
+	// POST only, deliberately: notification clients and link previewers fetch
+	// URLs they are shown, and a GET that answered a prompt would be answered
+	// by whatever prefetched it.
+	s.Post(notifyActionPath+":token", o.handleNotifyAction)
+	// The peer-sync surface another catway dials (peers.go). Behind the guard
+	// like everything but the three public paths above: the credential is
+	// this catway's own secret, presented as a bearer token.
+	o.registerPeerRoutes(s)
+	// Compressed (permessage-deflate) with any client that offers it — every
+	// browser does. Terminal frames are repetitive JSON, and with the
+	// compressor's window carried from message to message a pane_diff
+	// shrinks ~7× and a full frame ~8×: the difference between a phone on
+	// cellular keeping up with a streaming agent and falling behind it. A
+	// client that offers nothing connects uncompressed, as before.
+	s.WebSocketWithOptions("/ws", rweb.WSOptions{Compression: true}, func(ws *rweb.WSConn) error {
+		return o.serve(ws)
+	})
 }
 
 // spawnRoot is the directory new panes spawn in when nothing more specific

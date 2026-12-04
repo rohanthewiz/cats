@@ -169,7 +169,10 @@ and what it buys is an ordinary session credential: bounded by the session TTL
 and revoked by restarting the server. That is the whole reason pairing exists
 rather than a command that prints the password.
 
-Requires auth to be enabled; under --auth none there is nothing to pair with.
+Requires auth to be enabled, or a LAN listener (server.lan_addr, --lan-addr):
+that listener always requires a password, so a catway running --auth none,
+as Cats.app's does, can still pair a phone through it, and the code then
+names the LAN listener's https URL. With neither, there is nothing to pair with.
 
   catctl pair            print the code
   catctl --json pair     the raw response, for scripting

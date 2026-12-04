@@ -642,3 +642,40 @@ func TestParsePeersRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %+v", back.Peers)
 	}
 }
+
+// server.lan_addr is a second listener that exists to be dialled from another
+// device, so the addresses it refuses are the ones that would start without
+// error and then never be reachable (loopback), or fail only once the main
+// listener is already up (a shared port).
+func TestValidateLANAddr(t *testing.T) {
+	cases := []struct {
+		lan, addr string
+		ok        bool
+	}{
+		{"", "127.0.0.1:8422", true},                  // off
+		{":8443", "127.0.0.1:8422", true},             // the Cats.app case
+		{"0.0.0.0:8443", ":8421", true},               // wildcard beside wildcard, distinct ports
+		{"192.168.1.20:8443", ":8421", true},          // a specific interface
+		{"192.168.1.20:8421", "127.0.0.1:8421", true}, // same port, distinct specific hosts
+		{"8443", "127.0.0.1:8422", false},             // no host:port
+		{":8421", ":8421", false},                     // identical
+		{":8422", "127.0.0.1:8422", false},            // wildcard overlaps the main bind
+		{"192.168.1.20:8421", ":8421", false},         // main wildcard overlaps it
+		{"127.0.0.1:8443", "127.0.0.1:8422", false},
+		{"localhost:8443", "127.0.0.1:8422", false},
+		{"[::1]:8443", "127.0.0.1:8422", false},
+	}
+	for _, c := range cases {
+		err := ValidateLANAddr(c.lan, c.addr)
+		if (err == nil) != c.ok {
+			t.Errorf("ValidateLANAddr(%q, %q) = %v, want ok=%v", c.lan, c.addr, err, c.ok)
+		}
+	}
+
+	// And through Validate, so a config file with a bad value fails at load.
+	cfg := Default()
+	cfg.Server.LANAddr = "localhost:8443"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "server.lan_addr") {
+		t.Errorf("Validate with a loopback lan_addr: %v", err)
+	}
+}

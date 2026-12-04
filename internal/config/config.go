@@ -440,6 +440,20 @@ type Server struct {
 	// keeps an unset list out of a saved file, so it round-trips as nil (not [])
 	// and stays equal to the default.
 	AllowedOrigins []string `yaml:"allowed_origins,omitempty" json:"allowed_origins,omitempty"`
+	// LANAddr opens a second listener for other devices (a phone, a tablet, a
+	// browser on another machine) beside Addr, e.g. ":8443". "" ⇒ off.
+	//
+	// That listener is always HTTPS and always behind a password, whatever
+	// Auth and TLS say: those describe Addr. Cats.app is why it exists. Its
+	// catway serves the Mac's own window on loopback with Auth "none", because
+	// a login prompt there is pure friction, so that listener can never be
+	// opened to the network. This one can, without touching it. The password
+	// is the shared secret (--password / CATS_PASSWORD) when there is one, else
+	// one generated and logged at start, and `catctl pair` mints grants for
+	// this listener's URL and certificate.
+	//
+	// Restart-only, like the rest of server.*: a listener is bound once.
+	LANAddr string `yaml:"lan_addr" json:"lan_addr"`
 }
 
 // Persistence is session persistence & restore (WS3): the model snapshot that
@@ -785,6 +799,67 @@ func (s Server) TTL() (time.Duration, error) {
 	return d, nil
 }
 
+// ValidateLANAddr checks a LAN listener address against the main one. "" is
+// valid: it means the listener is off.
+//
+// Exported because catway validates twice. config.Validate sees the file, but
+// --addr and --lan-addr are applied after it, and a flag pair that collides is
+// just as wrong as a file that does.
+//
+// What it refuses, and why each is worth a startup error rather than a log line:
+//
+//   - Not host:port. A bare "8443" is the likeliest slip, and net.Listen would
+//     reject it anyway, only later and less clearly.
+//   - The same address as Addr. Two listeners cannot bind one port, and the
+//     second would fail at runtime after the first had already started.
+//   - A loopback host. The listener exists to be reached from another device;
+//     on 127.0.0.1 nothing else can reach it, and pairing would advertise a URL
+//     that a phone cannot dial while appearing to work.
+//
+// A wildcard host (":8443", "0.0.0.0:8443") is the expected form. It binds
+// every interface, Wi-Fi and VPN alike, and pairing substitutes the LAN
+// address when it advertises the URL.
+func ValidateLANAddr(lan, addr string) error {
+	if lan == "" {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(lan)
+	if err != nil {
+		return fmt.Errorf("%q: want host:port, e.g. \":8443\": %w", lan, err)
+	}
+	if port == "" {
+		return fmt.Errorf("%q: no port", lan)
+	}
+	if lan == addr {
+		return fmt.Errorf("%q is also server.addr; give the LAN listener its own port", lan)
+	}
+	// Ports equal and either side a wildcard: the two binds overlap, so the
+	// second would fail with "address already in use". Only distinct specific
+	// hosts on one port can coexist, and that is rare enough not to model.
+	if _, addrPort, err := net.SplitHostPort(addr); err == nil && addrPort == port {
+		addrHost, _, _ := net.SplitHostPort(addr)
+		if wildcardHost(host) || wildcardHost(addrHost) || host == addrHost {
+			return fmt.Errorf("%q shares port %s with server.addr %q", lan, port, addr)
+		}
+	}
+	if host == "localhost" {
+		return fmt.Errorf("%q is loopback; other devices cannot reach it", lan)
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return fmt.Errorf("%q is loopback; other devices cannot reach it", lan)
+	}
+	return nil
+}
+
+// wildcardHost reports whether a listen host binds every interface.
+func wildcardHost(host string) bool {
+	switch host {
+	case "", "0.0.0.0", "::":
+		return true
+	}
+	return false
+}
+
 // --- peers --------------------------------------------------------------------
 
 // Peer is another catway whose backend this one can synchronize with
@@ -1081,6 +1156,9 @@ func (c Config) Validate() error {
 	// surface months later as an unexplained browser trust warning.
 	if _, _, err := gwtls.ParseSANs(c.Server.TLS.SANs); err != nil {
 		return fmt.Errorf("server.tls.sans: %w", err)
+	}
+	if err := ValidateLANAddr(c.Server.LANAddr, c.Server.Addr); err != nil {
+		return fmt.Errorf("server.lan_addr: %w", err)
 	}
 	if err := c.validateHosts(); err != nil {
 		return err

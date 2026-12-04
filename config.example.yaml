@@ -30,6 +30,12 @@ server:
   # proxy or relay serves the UI under a different host. Full origins or bare
   # host[:port] authorities. Empty ⇒ strict same-origin only.
   # allowed_origins: ["https://home.relay.example"]
+  # A second listener for other devices (a phone, a tablet), beside addr.
+  # Always HTTPS and always password-guarded, whatever auth and tls say: those
+  # describe addr. It is how Cats.app, whose own listener is loopback with
+  # auth "none", reaches a phone; `catctl pair` then advertises this listener.
+  # "" ⇒ off. Pick a port outside Cats.app's 8422-8431 band.
+  lan_addr: ""                         # e.g. ":8443"
   # The shared secret is NOT read from this file — set CATS_PASSWORD or pass
   # --password so it never lands in a committed config.
   tls:

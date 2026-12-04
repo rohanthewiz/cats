@@ -125,6 +125,12 @@ Local mode binds `127.0.0.1` only, so there is no network exposure and a login
 prompt would be pure friction. The password/cookie machinery is still compiled
 in — it is simply not armed. See [Auth and TLS](../subsystems/auth-and-tls.md).
 
+To reach this desk from a phone or another machine, set `server.lan_addr` in
+`config.json` (`":8443"`, say) and restart catway. That opens a second listener,
+always HTTPS and always behind a password, beside the loopback one, which keeps
+its `--auth none`. `catctl pair` then pairs a phone through it. See
+[the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener).
+
 ### Private `$TMPDIR` sockets
 
 All three sockets move off the default world-visible `/tmp/cats-*.sock` to

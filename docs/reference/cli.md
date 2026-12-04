@@ -27,7 +27,7 @@ catway [--config PATH] [--addr :8421] [--socket /tmp/cats-cathost.sock]
        [--control-socket PATH] [--hook-socket PATH]
        [--auth password|none] [--password SECRET] [--session-ttl 24h]
        [--allowed-origins a,b] [--tls] [--tls-cert PEM] [--tls-key PEM]
-       [--tls-san NAME,IP]
+       [--tls-san NAME,IP] [--lan-addr :8443]
        [--persist=false] [--state-dir DIR] [--push-url URL]
 ```
 
@@ -45,6 +45,7 @@ catway [--config PATH] [--addr :8421] [--socket /tmp/cats-cathost.sock]
 | `--tls` | off | auto self-signed unless cert/key given |
 | `--tls-cert` / `--tls-key` | — | both required together; either implies `--tls` |
 | `--tls-san` | — | comma-separated extra names/IPs for the **auto-generated** cert; implies `--tls`. Adding one re-mints |
+| `--lan-addr` | — | a second listener for other devices: always HTTPS and password-guarded, whatever `--auth` says. `catctl pair` advertises it. See [the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener) |
 | `--persist` | `true` | |
 | `--state-dir` | `$XDG_STATE_HOME/cats` | |
 | `--push-url` | — | ntfy topic URL for [push notifications](configuration.md#push). Passing it is the opt-in; `""` forces the bridge off. Token: `$CATS_PUSH_TOKEN` |

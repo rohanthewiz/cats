@@ -99,6 +99,7 @@ pair — `host.attach` / `host.detach` — for the same reason: see
   "auth": "password",
   "session_ttl": "24h",
   "allowed_origins": [],
+  "lan_addr": "",
   "tls": {
     "enabled": false,
     "cert": "",
@@ -117,6 +118,7 @@ pair — `host.attach` / `host.detach` — for the same reason: see
 | `auth` | `--auth` | `none` skips login. Safe on loopback **only** |
 | `session_ttl` | `--session-ttl` | login cookie lifetime, as a Go duration string |
 | `allowed_origins` | `--allowed-origins` | extra WebSocket origins beyond same-origin. Full origins or bare `host[:port]`. Empty means strict same-origin |
+| `lan_addr` | `--lan-addr` | a second listener for other devices, e.g. `:8443`. Always HTTPS and always password-guarded, whatever `auth` and `tls` say. Pairing advertises it. Empty means off. See [the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener) |
 | `tls.enabled` | `--tls` | HTTPS. Auto self-signed unless cert/key are given |
 | `tls.cert` / `tls.key` | `--tls-cert` / `--tls-key` | operator PEMs. Both must be set together; either implies `--tls` |
 | `tls.sans` | `--tls-san` | extra names/IPs for the auto-generated cert (a LAN DNS name, a relay hostname). Implies `--tls`; ignored when operator PEMs are given. Adding one re-mints the certificate |

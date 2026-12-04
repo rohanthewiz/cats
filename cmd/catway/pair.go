@@ -80,7 +80,7 @@ func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 		// Two very different causes, one message each would be better, but the
 		// caller cannot act differently on them: either auth is off (nothing to
 		// pair with) or catway has not finished starting.
-		r.Fail("pairing unavailable: the server is starting, or auth is disabled (--auth none)")
+		r.Fail("pairing unavailable: the server is starting, or auth is disabled (--auth none) with no LAN listener (server.lan_addr) to pair through")
 		return
 	}
 	var (

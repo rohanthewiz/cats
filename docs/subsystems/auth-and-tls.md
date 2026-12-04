@@ -137,7 +137,9 @@ grant is printed into a terminal whose scrollback may reach disk; that is
 acceptable precisely because it is worth minutes and one use, which the password
 would not be.
 
-Under `--auth none` there is nothing to pair with, and `catctl pair` says so.
+Under `--auth none` there is nothing to pair with, and `catctl pair` says so,
+unless a [LAN listener](#the-lan-listener) is up: it always has a password, so
+pairing goes through it.
 
 ### Peer grants
 
@@ -255,6 +257,60 @@ dot.
 `--tls-cert`, `--tls-key`, or `--tls-san` alone implies `--tls`; cert and key must
 be set together.
 
+## The LAN listener
+
+`server.lan_addr` (`--lan-addr`) opens a second listener beside `addr`, for
+devices that are not this machine. It serves the same routes, from one route
+table, but its policy is fixed rather than configured. It is **always HTTPS and
+always behind a password**, whatever `auth` and `tls` say, because those settings
+describe `addr`.
+
+```mermaid
+flowchart LR
+  WIN["Mac window"] -->|"http, no login"| MAIN["addr<br/>127.0.0.1:8422<br/>--auth none"]
+  PHONE["phone, tablet,<br/>browser on the LAN"] -->|"https + password<br/>or paired session"| LAN["lan_addr<br/>:8443"]
+  MAIN --> ORCH["one catway:<br/>same session, same panes"]
+  LAN --> ORCH
+```
+
+It exists for [Mode 1](../architecture/standalone-mac.md). Cats.app runs its
+catway on loopback with `--auth none`, because a login prompt in the Mac's own
+window is friction, and that listener cannot be opened to the network without
+either arming auth for the window or exposing an unauthenticated terminal. A
+second catway on the same cathost is no way round it: cathost serves one client
+at a time, and a second catway would hold a separate session model anyway.
+
+What it uses:
+
+* **The secret** is the main guard's when `auth` is `password`, so one password
+  and one set of sessions cover both listeners. Under `auth: none` one is
+  generated at start and logged, like any password catway started without one.
+  A paired phone never needs it, because a phone holds a session and not the
+  password.
+* **The certificate** is the one `--tls` would use: operator PEMs, or the cached
+  self-signed pair. With both listeners on TLS they present the same pin.
+* **Pairing** advertises it whenever it is up. `catctl pair` names its `https`
+  URL, with the LAN address substituted for a wildcard bind, and its
+  fingerprint.
+
+A LAN listener that cannot start (a port another program holds, or a
+`lan_addr` that clashes with `--addr`) is logged as a warning and left off. The
+main listener carries on, because it is the one the Mac window needs. A
+`lan_addr` that is malformed or loopback fails config validation like any other
+bad value.
+
+To reach Cats.app from a phone, set the key in `~/.config/cats/config.json`:
+
+```json
+"server": { "lan_addr": ":8443" }
+```
+
+Then restart catway. Cats.app relaunches it with the same arguments, the new
+one reads the key, and the panes survive, because they live in cathost. Run
+`catctl pair` in a pane and scan the code with the cats app.
+
+Pick a port outside Cats.app's own `8422`–`8431` band.
+
 ## The local sockets
 
 Neither local socket has authentication of its own, by design.
@@ -284,7 +340,9 @@ strictly better than the world-visible `/tmp` defaults.
 | Exposure | none | the network | the LAN |
 
 `--auth none` is safe on `127.0.0.1` and **only** there. Never combine it with a
-routable bind address.
+routable bind address. To reach a Mode 1 desk from another device, add a
+[LAN listener](#the-lan-listener) instead: it brings its own password and TLS,
+and leaves the loopback listener as it is.
 
 ## What is not in the model
 
