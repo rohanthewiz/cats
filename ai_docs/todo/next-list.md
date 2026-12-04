@@ -378,26 +378,6 @@ and `raised`.
   as the next-speaker check are not recorded), and that a folded GEMINI shows
   "N reqs" in its heading.
 
-- **N-081** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value high
-  Live check of the LAN listener in the real Cats.app. The code is in
-  (`server.lan_addr` / `--lan-addr`, `cmd/catway/lan.go`), Cats.app and
-  `~/bin` were reinstalled with `make macapp`, and `~/.config/cats/config.json`
-  has `"lan_addr": ":8443"`. But the running catway is still the pre-change
-  binary. Restart it with `catctl server.stop` in a pane: Cats.app relaunches
-  the new binary with the same arguments, and the panes should survive in
-  cathost. Then check:
-  (1) This session's pane, and an agent's, kept their processes (same pids).
-  (2) `daemons.log` shows "LAN listener at https://<lan-ip>:8443".
-  (3) `curl -sk -o /dev/null -w '%{http_code}' https://<lan-ip>:8443/` gives
-      302, and the Mac window still opens with no login.
-  (4) `catctl pair` prints an `https://<lan-ip>:8443` code with a
-      fingerprint.
-  (5) On the Galaxy Z Fold 6: More → Forget, then open or scan the code and
-      press Pair. It connects over Wi-Fi with the cable unplugged (or
-      `adb reverse --remove-all`), and the roster shows the live desk.
-  (6) CI's `mkdocs build --strict` passes on the new "The LAN listener"
-      section (mkdocs is not installed locally).
-
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -449,6 +429,20 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-081** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` ·
+  closed 2026-12-04, `2026-1204-1104-fold6-wifi-tls-lan-listener`. The user restarted the live catway with
+  `catctl server.stop`. `daemons.log` shows it exiting with status 0 and
+  catapp relaunching it 250ms later (pid 95004), and this session's pane
+  survived. `:8443` gives 302 with no credential, and loopback still gives
+  200, so the Mac window needs no login. On the Galaxy Z Fold 6: More →
+  Forget, a fresh `catctl pair` link from the live desk, then Pair. Result:
+  "Connected 192.168.2.26:8443", with a pin matching the served
+  certificate, connections from the phone's Wi-Fi address, and `adb reverse`
+  cleared. CI's docs job passed on `a281450`. Check (2) had a wrong premise:
+  `daemons.log` keeps warnings only, so the "LAN listener at" line and the
+  generated password are not in it. The auth doc now says so, and points a
+  browser at a `catctl pair` code or `CATS_PASSWORD`.
 
 - **N-010** · raised `2026-0914-1051-ced-cats-bin-dir` ·
   closed 2026-12-02, `2026-1202-1402-n010-ced-make-alt-kept`. Kept, which

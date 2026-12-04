@@ -168,6 +168,37 @@ Corrections made along the way:
   `app/deeplink.go`), so first More → Forget, then `catctl pair`. The USB
   pairing keeps working until then. This is N-081.
 
+## 7. After `/sw`: the restart, the Wi-Fi pairing, and a correction
+
+- The user ran `catctl server.stop`. `daemons.log` shows catway (pid 73042)
+  exiting with status 0 at 11:17:14, and catapp relaunching it 250ms later as
+  pid 95004 on the same `127.0.0.1:8422`. This session's pane, and the claude
+  running in it, carried on. `:8443` was listening: `/` with no credential
+  gave 302, and loopback `/` gave 200, so the Mac window still needs no login.
+- The phone had been unplugged. Unplugging dropped the `adb reverse`, so the
+  app showed "Reconnecting…" against `localhost:8422`. When it was plugged
+  back in: More → Forget this device (a confirm dialog), then `adb reverse
+  --remove-all`. A grant was minted on the live desk with `catctl --json
+  pair` and built into the `cats://pair` link without printing the token,
+  then delivered with `am start -a VIEW`. The pair screen showed
+  `https://192.168.2.26:8443`, and a tap on Pair gave "Connected
+  192.168.2.26:8443", desk "direct · pin d3982aa6…3ce95055", which matches
+  the served certificate. `lsof` on the Mac showed catway's `:8443`
+  connections coming from the phone's Wi-Fi address, 192.168.2.22.
+- The More screen has **Pair another desk** beside Forget, so a phone can
+  hold more than one desk. Forget was used because the USB-only
+  `localhost:8422` entry has no use without the tunnel.
+- CI passed on `a281450`, including the docs job (`mkdocs build --strict`).
+- **Correction.** `daemons.log` keeps warnings and errors only (catapp's
+  log tap), so the LAN listener's startup line and its generated password,
+  both `log.Printf`, never reach it. This session's summary, §Decisions, N-081
+  and `docs/subsystems/auth-and-tls.md` had said otherwise. The doc now says
+  a browser on another machine signs in with a `catctl pair` code, since
+  `/login` redeems a grant wherever it takes the password, or with
+  `CATS_PASSWORD` given to Cats.app via `launchctl setenv`. catapp only
+  `os.Setenv`s its own process and never sets `cmd.Env`, so catway inherits
+  it.
+
 ## Decisions
 
 - **A second listener, not a reconfigured first one.** Loopback trusts this
@@ -182,14 +213,16 @@ Corrections made along the way:
 - **Under `--auth none`, a generated password for the LAN listener.** A
   paired phone holds a session, never the password, and sessions die with
   the process anyway. So a per-process secret costs the phone nothing. A
-  browser on another machine needs it from `daemons.log`, or from
-  `CATS_PASSWORD`.
+  browser on another machine signs in with a `catctl pair` code typed as the
+  password, or uses `CATS_PASSWORD` if one is set. (This line first said
+  `daemons.log`. That was wrong, corrected in §7: the log keeps warnings
+  only.)
 - **Port 8443.** Outside Cats.app's 8422–8431 band.
 - **Not committed in cats-mobile.** It had no changes from this session; its
   untracked `.cats-todo/` predates it.
 
 ## Next
 
-Closed: None. Declined: None. Raised: N-081, N-082.
+Closed: N-081. Declined: None. Raised: N-081, N-082.
 Deferred: None. Promoted: None. Moved: None.
 Updated: None. Full list: `ai_docs/todo/next-list.md`.

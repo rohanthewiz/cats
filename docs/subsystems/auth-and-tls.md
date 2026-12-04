@@ -284,9 +284,15 @@ What it uses:
 
 * **The secret** is the main guard's when `auth` is `password`, so one password
   and one set of sessions cover both listeners. Under `auth: none` one is
-  generated at start and logged, like any password catway started without one.
-  A paired phone never needs it, because a phone holds a session and not the
-  password.
+  generated at start and printed to catway's stderr, like any password catway
+  started without one. Under Cats.app that line is not kept: `daemons.log`
+  records warnings and errors only. Nobody needs it, though. A paired phone
+  holds a session, not the password. A browser on another machine can sign in
+  with a `catctl pair` code typed into the login form, because `/login` takes
+  a pairing grant wherever it takes the password. For a password that lasts,
+  give Cats.app `CATS_PASSWORD` with `launchctl setenv`. It takes a full
+  relaunch of Cats.app, which ends its panes: a catway-only restart keeps
+  the environment catapp started with.
 * **The certificate** is the one `--tls` would use: operator PEMs, or the cached
   self-signed pair. With both listeners on TLS they present the same pin.
 * **Pairing** advertises it whenever it is up. `catctl pair` names its `https`
