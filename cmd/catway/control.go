@@ -40,8 +40,9 @@ func (o *orch) controlDispatch(method string, params json.RawMessage, r app.Resp
 	// These methods are answered here and never reach the dispatcher, because
 	// the §7 table is shared with the browser and these must stay behind the
 	// owner-only socket: minting credentials (pair.go), administering the peer
-	// grants those become (peergrants.go), and reading the user's system
-	// clipboard (clipboard.go). Each file carries the full argument.
+	// and device grants those become (peergrants.go, devicegrants.go), and
+	// reading the user's system clipboard (clipboard.go). Each file carries
+	// the full argument.
 	switch method {
 	case ctlproto.MethodPair:
 		o.handlePair(params, r)
@@ -51,6 +52,12 @@ func (o *orch) controlDispatch(method string, params json.RawMessage, r app.Resp
 		return
 	case ctlproto.MethodPeerRevoke:
 		o.handlePeerRevoke(params, r)
+		return
+	case ctlproto.MethodDeviceGrants:
+		o.handleDeviceGrants(r)
+		return
+	case ctlproto.MethodDeviceRevoke:
+		o.handleDeviceRevoke(params, r)
 		return
 	case ctlproto.MethodClipboardRead:
 		o.handleClipboardRead(r)

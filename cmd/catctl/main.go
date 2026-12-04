@@ -55,8 +55,10 @@
 // (cmd/catway/clipboard.go); it prints raw text so it can be piped.
 //
 // `catctl pair` is how a phone gets in. It mints a single-use grant that expires
-// in minutes and prints it as a QR code; the device redeems it for a session
-// credential. The shared password never appears — see internal/gwauth/pair.go.
+// in minutes and prints it as a QR code; the device redeems it for a durable
+// device grant (cmd/catway/devicegrants.go) — which `device-grants` lists and
+// `revoke-device-grant` cancels — or, if the app is too old to ask, a session.
+// The shared password never appears — see internal/gwauth/pair.go.
 // `catctl pair peer` is the same for another catway: it prints a cats://peer
 // link that `catctl attach-peer <id> <link>` on the other machine redeems for a
 // durable, revocable peer-sync grant (internal/peergrant) — which `peer-grants`
@@ -217,7 +219,7 @@ func run() int {
 			return 2
 		}
 		// pair is the one raw-path method with operands of its own (`pair
-		// peer [label...]`); runPair validates them.
+		// [device|peer] [label...]`); runPair validates them.
 		if len(pos) > 0 && method != ctlproto.MethodPair {
 			fmt.Fprintf(os.Stderr, "catctl: unexpected extra arguments: %v\n", pos)
 			return 2
@@ -289,6 +291,8 @@ func run() int {
 		// A credential listing is read by eye, against machine names — a
 		// table, like flag-list, with the JSON behind --json.
 		printPeerGrants(resp)
+	case method == ctlproto.MethodDeviceGrants && resp.OK:
+		printDeviceGrants(resp)
 	case method == app.CmdPeerSync && resp.OK:
 		// A sync answers with a report, and the report's own rendering is the
 		// thing to read — the JSON behind it is for --json.

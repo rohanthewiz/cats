@@ -41,7 +41,8 @@ import (
 //     on either listener is good on both. Under --auth none there is no secret,
 //     so one is generated and logged, the same as a password catway started
 //     without one. That costs nothing a phone notices: a paired device holds a
-//     session, never the password, and sessions die with the process anyway.
+//     device grant (devicegrants.go), never the password, and the grant lives
+//     in the state directory, so it outlives the generated password.
 //   - TLS always. Over the network the session token would otherwise travel in
 //     clear, and the self-signed certificate's fingerprint is what pairing pins.
 //     The certificate is the one --tls would use (resolveTLS), so with both on
@@ -79,10 +80,10 @@ type lanListener struct {
 // The main guard is copied, not shared, because secure differs: the main
 // listener may be plain HTTP, where a Secure cookie would never be sent back.
 // Everything that decides who gets in (the authenticator, which holds the
-// secret, the signing key and the pairing tokens, and the peer-grant table) is
-// the same pointer, so both listeners agree on every credential.
+// secret, the signing key and the pairing tokens, and the grant table of peers
+// and devices) is the same pointer, so both listeners agree on every credential.
 //
-// stateDir is for the peer-grant table when this guard is the only one. Opening
+// stateDir is for the grant table when this guard is the only one. Opening
 // it only here, and never a second time beside the main guard's, matters:
 // the store is a single-writer file.
 func buildLANGuard(main *authGuard, password string, ttl time.Duration, allowedOrigins []string, stateDir string) (*authGuard, error) {
@@ -97,7 +98,7 @@ func buildLANGuard(main *authGuard, password string, ttl time.Duration, allowedO
 	if err != nil {
 		return nil, err
 	}
-	g.peers = openPeerGrants(stateDir)
+	g.grants = openPeerGrants(stateDir)
 	return g, nil
 }
 

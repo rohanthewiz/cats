@@ -30,11 +30,18 @@ import (
 //	                             ▼
 //	          POST /login password=<token> ──▶ RedeemPairToken ──▶ session
 //
-// What the phone ends up holding is an ordinary session credential: signed with
-// the per-process key, expiring at the configured TTL, and invalidated by a
-// restart. That is the point — it is exactly the revocability the password
-// lacks. A token that leaks is worth minutes, not years, and only until the
-// first redemption.
+// What the phone ends up holding is a credential that can be taken back, which
+// is exactly the revocability the password lacks. A token that leaks is worth
+// minutes, not years, and only until the first redemption.
+//
+// Which credential it holds is cmd/catway's decision at /login, not this
+// package's. A client that asks for one gets a durable device grant
+// (internal/peergrant, N-082): it survives restarts and is revoked one device
+// at a time. Any other redemption gets an ordinary session: signed with the
+// per-process key, expiring at the configured TTL, and invalidated by a
+// restart. Both come out of the same device-kind token, because the operator's
+// act is the same either way (let this device in). What differs is only
+// whether the client can keep something durable.
 const (
 	// PairTTL is how long a minted pairing token stays redeemable. Long enough
 	// to put the phone down, unlock it and open the camera; short enough that a
@@ -69,13 +76,15 @@ type pairStore struct {
 // single use — but they buy different things, so neither may be spent at the
 // other's door:
 //
-//	kindDevice ─▶ POST /login          ─▶ a session (full access, session TTL, dies on restart)
+//	kindDevice ─▶ POST /login          ─▶ a device grant (full access, durable, revocable one by one)
+//	                                       or, for a client that does not ask, a session
+//	                                       (full access, session TTL, dies on restart)
 //	kindPeer   ─▶ POST /peer/v1/pair   ─▶ a peer grant (peer sync only, durable, revocable)
 //
 // A peer token accepted at /login would hand a remote catway full terminal
 // access when its operator asked for sync; a device token accepted at the peer
-// door would mint a durable credential from a flow the operator believes ends
-// in something a restart revokes.
+// door would mint a sync credential the operator never asked for, from a flow
+// they started to let a phone in.
 type pairKind uint8
 
 const (
@@ -83,9 +92,9 @@ const (
 	kindPeer
 )
 
-// pairGrant is one outstanding token's terms. label rides along on a peer
-// grant so the durable credential it becomes can be named by the operator who
-// minted it, rather than only by the peer that redeemed it.
+// pairGrant is one outstanding token's terms. label rides along so the durable
+// credential it becomes (a peer grant, or a device grant) can be named by the
+// operator who minted it, rather than only by whatever redeemed it.
 type pairGrant struct {
 	expires time.Time
 	kind    pairKind
@@ -96,7 +105,15 @@ type pairGrant struct {
 // returning it with its expiry. Callers reach this only over the local control
 // socket — the browser front end has no path to it, deliberately.
 func (a *Authenticator) IssuePairToken(now time.Time) (token string, expires time.Time, err error) {
-	return a.issue(pairGrant{kind: kindDevice}, now)
+	return a.IssueDevicePairToken("", now)
+}
+
+// IssueDevicePairToken is IssuePairToken with the operator's name for the
+// device (`catctl pair device <label>`), which the device grant the token
+// becomes is listed under. "" leaves the device to be named by what it reports
+// about itself.
+func (a *Authenticator) IssueDevicePairToken(label string, now time.Time) (token string, expires time.Time, err error) {
+	return a.issue(pairGrant{kind: kindDevice, label: label}, now)
 }
 
 // IssuePeerPairToken mints a single-use token that a peer catway redeems for a
@@ -139,8 +156,15 @@ func (a *Authenticator) issue(g pairGrant, now time.Time) (token string, expires
 // Only a device token redeems here; a peer token is left untouched (see
 // pairKind), so presenting one at /login neither succeeds nor burns it.
 func (a *Authenticator) RedeemPairToken(token string, now time.Time) bool {
-	_, ok := a.redeem(token, kindDevice, now)
+	_, ok := a.RedeemDevicePairToken(token, now)
 	return ok
+}
+
+// RedeemDevicePairToken is RedeemPairToken returning the label the token was
+// issued with, for the device grant it is about to become.
+func (a *Authenticator) RedeemDevicePairToken(token string, now time.Time) (label string, ok bool) {
+	g, ok := a.redeem(token, kindDevice, now)
+	return g.label, ok
 }
 
 // RedeemPeerPairToken consumes a peer pairing token, reporting whether it was

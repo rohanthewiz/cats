@@ -245,3 +245,32 @@ func TestPeerPairTokenExpires(t *testing.T) {
 		t.Fatal("peer token redeemed at its expiry instant")
 	}
 }
+
+// A device token carries the operator's label to its redemption, like a peer
+// token, so the device grant it becomes is listed under the name the operator
+// chose. The unlabelled issuer is the same thing with "".
+func TestDevicePairTokenLabel(t *testing.T) {
+	a := newPairAuth(t)
+	now := time.Unix(1_700_000_000, 0)
+
+	labelled, _, err := a.IssueDevicePairToken("fold", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _, _ := a.IssuePairToken(now)
+
+	if _, ok := a.RedeemPeerPairToken(labelled, now); ok {
+		t.Fatal("a labelled device token redeemed at the peer door")
+	}
+	label, ok := a.RedeemDevicePairToken(labelled, now)
+	if !ok || label != "fold" {
+		t.Fatalf("RedeemDevicePairToken = %q, %v; want \"fold\", true", label, ok)
+	}
+	if _, ok := a.RedeemDevicePairToken(labelled, now); ok {
+		t.Fatal("device token redeemed twice")
+	}
+	label, ok = a.RedeemDevicePairToken(plain, now)
+	if !ok || label != "" {
+		t.Fatalf("unlabelled token = %q, %v; want \"\", true", label, ok)
+	}
+}

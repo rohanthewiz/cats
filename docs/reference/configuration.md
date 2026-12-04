@@ -116,7 +116,7 @@ pair — `host.attach` / `host.detach` — for the same reason: see
 | `control_socket` | `--control-socket` | empty defers to `$CATS_CONTROL_SOCKET`, then the default |
 | `hook_socket` | `--hook-socket` | `none` disables the hook API entirely |
 | `auth` | `--auth` | `none` skips login. Safe on loopback **only** |
-| `session_ttl` | `--session-ttl` | login cookie lifetime, as a Go duration string |
+| `session_ttl` | `--session-ttl` | login session lifetime (browser cookies, and a phone app too old for [device grants](../subsystems/auth-and-tls.md#device-grants)), as a Go duration string. A paired current app holds a device grant, which does not expire |
 | `allowed_origins` | `--allowed-origins` | extra WebSocket origins beyond same-origin. Full origins or bare `host[:port]`. Empty means strict same-origin |
 | `lan_addr` | `--lan-addr` | a second listener for other devices, e.g. `:8443`. Always HTTPS and always password-guarded, whatever `auth` and `tls` say. Pairing advertises it. Empty means off. See [the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener) |
 | `tls.enabled` | `--tls` | HTTPS. Auto self-signed unless cert/key are given |

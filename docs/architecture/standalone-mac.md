@@ -128,7 +128,9 @@ in — it is simply not armed. See [Auth and TLS](../subsystems/auth-and-tls.md)
 To reach this desk from a phone or another machine, set `server.lan_addr` in
 `config.json` (`":8443"`, say) and restart catway. That opens a second listener,
 always HTTPS and always behind a password, beside the loopback one, which keeps
-its `--auth none`. `catctl pair` then pairs a phone through it. See
+its `--auth none`. `catctl pair` then pairs a phone through it, and the phone
+keeps its pairing across Cats.app launches: it holds a
+[device grant](../subsystems/auth-and-tls.md#device-grants), not a session. See
 [the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener).
 
 ### Private `$TMPDIR` sockets

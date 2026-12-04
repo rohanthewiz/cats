@@ -116,7 +116,10 @@ catctl [flags] <method> [--params '<json>']     raw command
 catctl help [verb]                              the verb table, or one verb's page
 catctl commands                                 list the raw method names
 catctl pair                                     pair a phone with a scannable code
+catctl pair device [label...]                   the same, naming the device grant it becomes
 catctl pair peer [label...]                     a pairing link for another catway (peer sync)
+catctl device-grants                            the paired devices' grants
+catctl revoke-device-grant <grant-id>           cut one device off
 catctl peer-grants                              the peer-sync grants this catway has issued
 catctl revoke-peer-grant <grant-id>             cut one peer off
 catctl completion <bash|zsh|fish>               shell completion script
@@ -641,21 +644,35 @@ code plus a `cats://pair?…` link. Scan it to join a phone without typing the
 access password into it.
 
 ```bash
-catctl pair            # the scannable code
-catctl --json pair     # the raw payload, for scripting
+catctl pair                 # the scannable code
+catctl pair device fold     # the same, naming the grant it becomes "fold"
+catctl --json pair          # the raw payload, for scripting
 ```
 
 The code carries the server URL, the grant, and — under HTTPS — the certificate
 fingerprint the device pins. The grant is **not** the password: redeeming it
-buys an ordinary session, bounded by `--session-ttl` and revoked by restarting
-`catway`. See [Auth and TLS](../subsystems/auth-and-tls.md#device-pairing).
+buys the device a **device grant**, a credential of its own that survives
+`catway` restarts and is revoked one device at a time. An app too old to ask
+for one gets an ordinary session instead, bounded by `--session-ttl` and ended
+by a restart. See [Auth and TLS](../subsystems/auth-and-tls.md#device-grants).
+
+```bash
+catctl device-grants                   # id, label, device, created, last used
+catctl revoke-device-grant 8c5813c2    # that device is refused from its next request
+```
+
+The label is yours (`catctl pair device <label>`); the device column is what
+the phone called itself when it paired. **Forget this device** in the app
+revokes its own grant too, when the desk is reachable at that moment. A
+revoked device comes back by pairing again.
 
 The QR is rendered by `internal/qr`, an in-repo byte-mode encoder — no new
 dependency. Piped output and `NO_COLOR` drop the ANSI colours; the code is only
 guaranteed to have the right polarity for a scanner in the coloured form, so the
 link below it is always printed too.
 
-Requires auth to be enabled; under `--auth none` there is nothing to pair with.
+Requires auth to be enabled, or a [LAN listener](../subsystems/auth-and-tls.md#the-lan-listener):
+under `--auth none` with neither there is nothing to pair with.
 
 #### Pairing a peer
 
@@ -674,10 +691,11 @@ catctl attach-peer mini 'cats://peer?f=…&t=…&u=…'
 
 The laptop's catway redeems the token at mini's `/peer/v1/pair` for a
 **peer grant** and keeps it in `<state_dir>/peer-tokens/mini.token` (0600),
-which the new `peers:` entry names as its `token_file`. Unlike a device's
-session, the grant survives restarts of both sides; unlike the password, it
+which the new `peers:` entry names as its `token_file`. Like a device grant, it
+survives restarts of both sides; unlike a device grant or the password, it
 opens only the `/peer/v1/*` sync routes, never a terminal, and it can be
-revoked on its own. mini keeps only a hash of it, in `<state_dir>/peer-grants.db`.
+revoked on its own. mini keeps only a hash of it, in `<state_dir>/peer-grants.db`
+(the same table as device grants, under a different kind).
 
 ```bash
 catctl peer-grants                   # on mini: id, label, holder, created, last used

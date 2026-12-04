@@ -207,9 +207,17 @@ Three candidates, in order of likelihood:
 
 ## I have to log in again after every restart
 
-Expected. The signing key is generated per process precisely so no secret is
-written to disk. If the restarts are the problem, keep `catway` up — restarting it
-does not cost you any panes.
+Expected in a browser. The session signing key is generated per process
+precisely so no secret is written to disk. If the restarts are the problem, keep
+`catway` up — restarting it does not cost you any panes.
+
+A paired phone should **not** have to pair again: it holds a
+[device grant](../subsystems/auth-and-tls.md#device-grants), which survives
+restarts. If it does, either the app predates device grants (it then holds a
+session, and updating it fixes this from the next pairing), or `catway` could
+not open `<state_dir>/peer-grants.db`, which it logs as a warning at startup. A
+phone whose grant was revoked (`catctl device-grants` no longer lists it) is
+refused by design: pair it again.
 
 ## `catctl` says the socket is missing
 

@@ -75,8 +75,10 @@ func openPeerGrants(stateDir string) *peergrant.Store {
 		dlog.Warnf("catway: peer pairing disabled (%v)", err)
 		return nil
 	}
-	if n := len(s.List()); n > 0 {
-		log.Printf("catway: %d peer grant(s) in %s", n, path)
+	// Device grants share the file (internal/peergrant's package comment says
+	// why), so the startup line counts both kinds.
+	if np, nd := len(s.List(peergrant.KindPeer)), len(s.List(peergrant.KindDevice)); np+nd > 0 {
+		log.Printf("catway: %d peer grant(s), %d device grant(s) in %s", np, nd, path)
 	}
 	return s
 }
@@ -106,7 +108,7 @@ func (o *orch) handlePeerGrants(r app.Responder) {
 		return
 	}
 	list := ctlproto.PeerGrantList{Grants: []ctlproto.PeerGrant{}}
-	for _, g := range s.List() {
+	for _, g := range s.List(peergrant.KindPeer) {
 		list.Grants = append(list.Grants, toWireGrant(g))
 	}
 	r.OK(list)
@@ -133,7 +135,7 @@ func (o *orch) handlePeerRevoke(params json.RawMessage, r app.Responder) {
 		r.Fail("peer.revoke: id is required (catctl peer-grants lists them)")
 		return
 	}
-	g, err := s.Revoke(p.ID)
+	g, err := s.Revoke(peergrant.KindPeer, p.ID)
 	if err != nil {
 		r.Fail(err.Error())
 		return
@@ -143,23 +145,23 @@ func (o *orch) handlePeerRevoke(params json.RawMessage, r app.Responder) {
 }
 
 func toWireGrant(g peergrant.Grant) ctlproto.PeerGrant {
-	w := ctlproto.PeerGrant{ID: g.ID, Label: g.Label, Peer: g.Peer, Created: g.Created.Unix()}
+	w := ctlproto.PeerGrant{ID: g.ID, Label: g.Label, Peer: g.Holder, Created: g.Created.Unix()}
 	if !g.LastUsed.IsZero() {
 		w.LastUsed = g.LastUsed.Unix()
 	}
 	return w
 }
 
-// grantWho names a grant for a log line: the operator's label first, since
-// that is the name they will recognise.
+// grantWho names a grant (of either kind) for a log line: the operator's
+// label first, since that is the name they will recognise.
 func grantWho(g peergrant.Grant) string {
 	switch {
-	case g.Label != "" && g.Peer != "":
-		return g.Label + ", held by " + g.Peer
+	case g.Label != "" && g.Holder != "":
+		return g.Label + ", held by " + g.Holder
 	case g.Label != "":
 		return g.Label
-	case g.Peer != "":
-		return g.Peer
+	case g.Holder != "":
+		return g.Holder
 	}
 	return "unlabelled"
 }
@@ -202,7 +204,7 @@ func (o *orch) handlePeerPair(ctx rweb.Context) error {
 		// distinguishing them would tell a guesser which tokens exist.
 		return ctx.Status(http.StatusUnauthorized).WriteText("invalid pairing token")
 	}
-	cred, g, err := p.grants.Mint(label, req.Name, now)
+	cred, g, err := p.grants.Mint(peergrant.KindPeer, label, req.Name, now)
 	if err != nil {
 		dlog.Errorf("catway: peer pairing: %v", err)
 		return ctx.Status(http.StatusInternalServerError).WriteText("could not mint a peer grant; see the catway log")
@@ -230,12 +232,12 @@ func (o *orch) handlePeerUnpair(ctx rweb.Context) error {
 		return ctx.Status(http.StatusServiceUnavailable).WriteText(peerGrantsUnavailable)
 	}
 	token, _ := gwauth.BearerToken(ctx.Request().Header("Authorization"))
-	g, ok := p.grants.Check(token, time.Now())
+	g, ok := p.grants.Check(peergrant.KindPeer, token, time.Now())
 	if !ok {
 		return ctx.Status(http.StatusBadRequest).
 			WriteText("unpair revokes the peer grant the request is authenticated with, and this request carries none")
 	}
-	if _, err := p.grants.Revoke(g.ID); err != nil {
+	if _, err := p.grants.Revoke(peergrant.KindPeer, g.ID); err != nil {
 		dlog.Errorf("catway: peer unpair: %v", err)
 		return ctx.Status(http.StatusInternalServerError).WriteText("could not revoke the grant; see the catway log")
 	}

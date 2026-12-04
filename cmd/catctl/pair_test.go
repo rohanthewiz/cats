@@ -190,7 +190,9 @@ func TestTransportMethodsDoNotShadowCommands(t *testing.T) {
 }
 
 // `pair` alone sends no params — the request a pre-peer catway expects — and
-// `pair peer <label...>` asks for a peer grant with the label joined.
+// `pair peer <label...>` asks for a peer grant with the label joined. `pair
+// device <label...>` labels the device grant, and bare `pair device` is
+// plain `pair`.
 func TestPairParams(t *testing.T) {
 	if raw, err := pairParams(nil); raw != nil || err != nil {
 		t.Fatalf("pairParams(nil) = %s, %v; want nil, nil", raw, err)
@@ -203,7 +205,15 @@ func TestPairParams(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil || !p.Peer || p.Label != "home laptop" {
 		t.Fatalf("pairParams(peer home laptop) = %+v, %v", p, err)
 	}
-	if _, err := pairParams([]string{"device"}); err == nil {
+	if raw, err := pairParams([]string{"device"}); raw != nil || err != nil {
+		t.Fatalf("pairParams(device) = %s, %v; want nil, nil (the plain request)", raw, err)
+	}
+	raw, err = pairParams([]string{"device", "Pixel", "Fold"})
+	p = ctlproto.PairParams{}
+	if err != nil || json.Unmarshal(raw, &p) != nil || p.Peer || p.Label != "Pixel Fold" {
+		t.Fatalf("pairParams(device Pixel Fold) = %s (%+v), %v", raw, p, err)
+	}
+	if _, err := pairParams([]string{"phone"}); err == nil {
 		t.Fatal("pairParams accepted an unknown operand")
 	}
 }
@@ -244,6 +254,21 @@ func TestRenderPeerGrants(t *testing.T) {
 		{ID: "0a0b0c0d", Label: "laptop", Peer: "me@laptop", Created: 1_700_000_000},
 	}})
 	for _, want := range []string{"ID", "0a0b0c0d", "laptop", "me@laptop", "never"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("listing lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderDeviceGrants(t *testing.T) {
+	if out := renderDeviceGrants(ctlproto.DeviceGrantList{}); !strings.Contains(out, "no device grants") {
+		t.Fatalf("empty listing = %q", out)
+	}
+	out := renderDeviceGrants(ctlproto.DeviceGrantList{Grants: []ctlproto.DeviceGrant{
+		{ID: "0a0b0c0d", Label: "fold", Device: "Pixel Fold 6", Created: 1_700_000_000},
+		{ID: "1a1b1c1d", Created: 1_700_000_000, LastUsed: 1_700_000_600},
+	}})
+	for _, want := range []string{"DEVICE", "0a0b0c0d", "fold", "Pixel Fold 6", "never", "1a1b1c1d", "-"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("listing lacks %q:\n%s", want, out)
 		}

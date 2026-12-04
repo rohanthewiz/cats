@@ -65,8 +65,8 @@ func TestBuildLANGuardWithoutMainAuth(t *testing.T) {
 	if !g.secure {
 		t.Error("LAN guard cookie is not Secure")
 	}
-	if g.peers == nil {
-		t.Error("LAN guard has no peer-grant table, so `catctl pair peer` would be refused")
+	if g.grants == nil {
+		t.Error("LAN guard has no grant table, so `catctl pair peer` would be refused and phones would get sessions")
 	}
 }
 

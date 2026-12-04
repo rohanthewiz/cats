@@ -164,18 +164,27 @@ device) to pair a phone with this server. The code carries the server's URL,
 a single-use token, and — when serving HTTPS — the certificate fingerprint the
 app pins.
 
-The token is not the access password. It expires in a few minutes, works once,
-and what it buys is an ordinary session credential: bounded by the session TTL
-and revoked by restarting the server. That is the whole reason pairing exists
-rather than a command that prints the password.
+The token is not the access password. It expires in a few minutes and works
+once. What it buys the device is a credential of its own, a device grant: it
+survives server restarts, and it can be revoked here one device at a time,
+which a leaked password cannot. That is the whole reason pairing exists rather
+than a command that prints the password. (An app too old to ask for a grant
+gets an ordinary session instead, which the session TTL and a restart end.)
 
 Requires auth to be enabled, or a LAN listener (server.lan_addr, --lan-addr):
 that listener always requires a password, so a catway running --auth none,
 as Cats.app's does, can still pair a phone through it, and the code then
 names the LAN listener's https URL. With neither, there is nothing to pair with.
 
-  catctl pair            print the code
-  catctl --json pair     the raw response, for scripting
+  catctl pair                     print the code
+  catctl pair device <label...>   the same, naming the grant it becomes
+  catctl --json pair              the raw response, for scripting
+
+  catctl device-grants              list paired devices (id, label, device, last use)
+  catctl revoke-device-grant <id>   cut one device off; it pairs again to return
+
+Forget this device in the app revokes its grant here too, when the desk is
+reachable at the time.
 
 Peers. catctl pair peer [label...] does the same for another catway, so peer
 sync never needs this machine's password copied over. It prints a
@@ -183,9 +192,9 @@ cats://peer link; on the other machine run
 
   catctl attach-peer <id> '<link>'
 
-and that catway redeems the link for a peer-sync grant. Unlike a device's
-session, the grant survives restarts of both sides, and it opens only the
-/peer/v1 sync routes — never a terminal. The label names it here:
+and that catway redeems the link for a peer-sync grant. Like a device grant
+it survives restarts of both sides, but it opens only the /peer/v1 sync
+routes — never a terminal. The label names it here:
 
   catctl peer-grants                 list issued grants (id, label, holder, last use)
   catctl revoke-peer-grant <id>      cut one peer off; it pairs again to return

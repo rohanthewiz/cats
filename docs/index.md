@@ -123,6 +123,7 @@ internal/ctlproto/    control-API protocol + server
 internal/integration/ agent hook installers (claude, codex, kimi, ...)
 internal/plugin/      plugin host (~/.config/cats/plugins)
 internal/gwauth/      login/cookie auth + device-pairing grants
+internal/peergrant/   durable peer-sync and device grants (peer-grants.db)
 internal/gwtls/       TLS certificate handling
 internal/qr/          byte-mode QR encoder (the pairing code)
 internal/worktree/    git-worktree creation

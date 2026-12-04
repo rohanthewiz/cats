@@ -86,6 +86,7 @@ import (
 	"github.com/rohanthewiz/cats/internal/persist"
 	"github.com/rohanthewiz/cats/internal/push"
 	"github.com/rohanthewiz/cats/internal/startdir"
+	"github.com/rohanthewiz/cats/wire"
 )
 
 func main() {
@@ -377,18 +378,18 @@ func main() {
 	if err != nil {
 		dlog.Fatalf("catway: auth: %v", err)
 	}
-	// Peer grants (peergrants.go) exist only alongside a guard: under --auth
-	// none the peer routes are open and there is nothing to grant. The table
-	// is attached to the guard before the server is built, so the first
+	// Grants (peergrants.go, devicegrants.go) exist only alongside a guard:
+	// under --auth none every route is open and there is nothing to grant. The
+	// table is attached to the guard before the server is built, so the first
 	// request already sees it.
 	if guard != nil {
-		guard.peers = openPeerGrants(o.stateDir)
+		guard.grants = openPeerGrants(o.stateDir)
 	}
 
 	// The LAN listener (lan.go), when one is configured. It is started before
 	// the main listener only because the main one's Run never returns: the
 	// order has no other meaning, and pairing below needs to know whether it
-	// came up. Its guard is built after guard.peers above is set, so the copy
+	// came up. Its guard is built after guard.grants above is set, so the copy
 	// it takes carries the grant table rather than opening the file twice.
 	var lan *lanListener
 	if eff.LANAddr != "" {
@@ -458,8 +459,13 @@ func main() {
 func registerRoutes(s *rweb.Server, o *orch, guard *authGuard) {
 	if guard != nil {
 		s.Use(guard.middleware)
-		s.Get("/login", guard.handleLoginGet)
-		s.Post("/login", guard.handleLoginPost)
+		s.Get(wire.PathLogin, guard.handleLoginGet)
+		s.Post(wire.PathLogin, guard.handleLoginPost)
+		// A device forgetting this desk revokes its own grant (devicegrants.go).
+		// Behind the guard like any route: the grant it revokes is the one it
+		// authenticated with. Only where there is a guard, because only there
+		// can a device hold a grant.
+		s.Post(wire.PathDeviceUnpair, guard.handleDeviceUnpair)
 	}
 	s.Get("/", func(ctx rweb.Context) error {
 		return ctx.WriteHTML(string(*o.page.Load()))

@@ -67,9 +67,9 @@ flowchart LR
   end
 
   subgraph paired["Paired devices (a phone)"]
-    P["catctl pair mints a grant"]
-    Q["POST /login with the grant<br/>Accept: application/json"]
-    R["Authorization: Bearer SESSION"]
+    P["catctl pair mints a code"]
+    Q["POST /login with the code<br/>+ device=NAME, Accept: application/json"]
+    R["Authorization: Bearer catsdev_…<br/>(a device grant)"]
   end
 
   B --> C --> D
@@ -104,6 +104,10 @@ device presents: it has no cookie jar, and the session is the credential it
 holds. This grants nothing new — the same value is already accepted from the
 cookie, and `ValidSession` still bounds it by signature and expiry.
 
+So is a **device grant** (`catsdev_…`, [below](#device-grants)), which is what a
+current phone app holds instead of a session. It is accepted wherever a session
+is, and only from this header, never from a cookie.
+
 ### Device pairing
 
 `catctl pair` puts a **single-use, five-minute grant** on screen as a QR code so a
@@ -120,10 +124,10 @@ catctl pair ──socket──▶ IssuePairToken ──▶ token (5 min, single 
 
 The grant is minted over the **control socket only** (`ctlproto.MethodPair`,
 answered before `app.Dispatcher` — see [Control API](../protocols/control-api.md#pair)),
-never over the browser protocol. What the device ends up holding is an ordinary
-session: signed with the per-process key, bounded by `session_ttl`, and killed by
-a restart. That revocability is the entire reason pairing is not a method that
-returns the password — a leaked password has none.
+never over the browser protocol. What the device ends up holding is a
+[device grant](#device-grants): durable, and revocable one device at a time.
+That revocability is the entire reason pairing is not a method that returns the
+password — a leaked password has none.
 
 The payload also carries the served certificate's **SHA-256 fingerprint** (over
 the DER, not the SPKI — `gwtls` mints a fresh key on every regeneration, so SPKI
@@ -131,15 +135,82 @@ pinning would survive nothing DER pinning does not), so a device learns the pin
 out of band at the moment it first learns the address rather than trusting
 whatever it is handed on a later connection.
 
-Two honest limits. Sessions carry no identity, so paired devices are **not
-individually revocable** — the granularity is the TTL and the process. And the
-grant is printed into a terminal whose scrollback may reach disk; that is
-acceptable precisely because it is worth minutes and one use, which the password
-would not be.
+One honest limit: the code is printed into a terminal whose scrollback may
+reach disk. That is acceptable precisely because it is worth minutes and one
+use, which the password would not be.
 
 Under `--auth none` there is nothing to pair with, and `catctl pair` says so,
 unless a [LAN listener](#the-lan-listener) is up: it always has a password, so
 pairing goes through it.
+
+### Device grants
+
+Until N-082, pairing bought a phone a session, and a session ends at
+`session_ttl` and on every catway restart, because the signing key lives only
+in the process. With a [LAN listener](#the-lan-listener) under Cats.app, a
+restart happens at every app launch, so the phone had to be paired again each
+time: More → Forget, `catctl pair`, scan.
+
+So a phone that asks gets a **device grant** instead. It asks by adding a
+`device` field (its name) to its JSON login:
+
+```
+POST /login   password=<code>  device=Pixel Fold 6   Accept: application/json
+  ◀── {"credential":"catsdev_…","grant_id":"8c5813c2"}
+GET  /ws      Authorization: Bearer catsdev_…
+```
+
+| | Session | Device grant |
+|---|---|---|
+| Ends | at `session_ttl`, and on any catway restart | when revoked, never by time |
+| Stored on the desk | nothing (HMAC-signed) | a SHA-256 of it, in `<state_dir>/peer-grants.db` |
+| Revoked by | restart, for every client at once | `catctl revoke-device-grant <id>`, or the device's own Forget, for that device alone |
+| Opens | everything | everything a session opens |
+| Who gets one | browsers; an app too old to ask | a native client that sends `device` |
+
+It is a [peer grant](#peer-grants) of a second kind: the same table and the same
+mint, check, list and revoke, with its own prefix (`catsdev_` against
+`catspeer_`). The kinds never cross. A peer grant presented at `/ws` fails the
+device check by kind, so sync access can never open a terminal, and each set of
+verbs lists and revokes only its own kind.
+
+```bash
+catctl pair device fold                # name the grant before it exists
+catctl device-grants                   # id, label, device, created, last used
+catctl revoke-device-grant 8c5813c2    # refused from its next request
+```
+
+**Forget this device** in the app calls `POST /device/v1/unpair` with the grant
+as its bearer, which revokes exactly that grant. It is best effort: a phone that
+forgets a desk it cannot reach still forgets it, and the grant stays listed for
+the operator to revoke by hand.
+
+The alternative was to persist the session signing key and give devices a
+longer TTL. It was rejected because that key forges a session for anyone,
+so it would be a far worse file to leak than a table of hashes, and because a
+long-lived anonymous session still cannot be revoked short of rotating the key,
+which logs out every client at once.
+
+Things that stay as they were:
+
+* **Browsers keep sessions.** A browser's WebSocket upgrade can carry only a
+  cookie, and a durable cookie would be an unrevocable-per-device credential of a
+  third kind. `/login`'s cookie path ignores the `device` field.
+* **Old apps keep sessions.** An app that sends no `device` field gets the
+  `{"session","expires_at"}` reply it always parsed, and a new app talking to an
+  older catway gets the same (the field is ignored there). The reply shape,
+  `wire.LoginReply`, says which one came back.
+* **No table, no grant.** If the grant table cannot be opened (no state
+  directory), a device that asks gets a session instead of a refusal. By then
+  the pairing code is spent, and refusing would cost the operator a new one for
+  a failure that is not the device's.
+* **Auth is checked once.** Revoking a grant refuses the device's next request
+  and next socket. A socket it already has open runs until it drops, which on a
+  phone happens whenever the app leaves the foreground. See
+  [Auth is checked once](#auth-is-checked-once).
+* **The password still logs a device in,** and with `device` set it gets a grant
+  too: the password already reaches everything, and a revocable credential on the
+  phone beats one that sends its owner back to typing the password each restart.
 
 ### Peer grants
 
@@ -153,7 +224,8 @@ or anything else it is not a credential at all. Unlike sessions, grants are
 durable and **individually revocable** (`catctl peer-grants`,
 `catctl revoke-peer-grant <id>`), which is what a long-lived credential needs.
 `/peer/v1/pair` joins `/login` among the public paths — the pairing token in its
-body is what it checks.
+body is what it checks. [Device grants](#device-grants) live in the same table,
+under a kind of their own.
 
 ## WebSocket origin checking
 
@@ -287,7 +359,8 @@ What it uses:
   generated at start and printed to catway's stderr, like any password catway
   started without one. Under Cats.app that line is not kept: `daemons.log`
   records warnings and errors only. Nobody needs it, though. A paired phone
-  holds a session, not the password. A browser on another machine can sign in
+  holds a [device grant](#device-grants), not the password, and the grant
+  outlives the generated password. A browser on another machine can sign in
   with a `catctl pair` code typed into the login form, because `/login` takes
   a pairing grant wherever it takes the password. For a password that lasts,
   give Cats.app `CATS_PASSWORD` with `launchctl setenv`. It takes a full
@@ -353,11 +426,12 @@ and leaves the loopback listener as it is.
 ## What is not in the model
 
 Named to be explicit about the boundaries: no multi-user accounts, no per-user
-permissions, no OAuth or SSO, no rate limiting on `/login`, no audit log, no
-mid-session revocation, and no per-device revocation (a paired phone holds an
-anonymous session like everyone else). If you need any of those, put cats behind
-something that provides them and use `allowed_origins` to let the WebSocket
-through.
+permissions, no OAuth or SSO, no rate limiting on `/login`, no audit log, and
+no mid-session revocation. Per-device revocation exists for paired native
+clients ([device grants](#device-grants)); a browser holds an anonymous session
+like everyone else, revoked only by a restart. If you need any of those, put
+cats behind something that provides them and use `allowed_origins` to let the
+WebSocket through.
 
 For the symptoms this subsystem produces — a WebSocket that
 [connects then immediately fails](../reference/troubleshooting.md#websocket-connects-then-immediately-fails),

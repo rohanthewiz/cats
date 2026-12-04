@@ -51,9 +51,10 @@ type pairing struct {
 	// fingerprint is the hex SHA-256 of the served certificate's DER, "" when
 	// serving plain HTTP.
 	fingerprint string
-	// grants is the durable peer-grant table (peergrants.go), nil when the
-	// state directory could not hold it — device pairing still works then;
-	// only `catctl pair peer` is refused.
+	// grants is the durable grant table (peergrants.go, devicegrants.go), nil
+	// when the state directory could not hold it — device pairing still works
+	// then, buying a session instead of a grant; only `catctl pair peer` is
+	// refused.
 	grants *peergrant.Store
 }
 
@@ -66,7 +67,9 @@ type pairing struct {
 //
 // params selects the grant's kind (ctlproto.PairParams): absent or zero is a
 // device grant, as it always was; Peer mints a token that only another catway
-// can redeem, for a durable peer-sync grant (peergrants.go).
+// can redeem, for a durable peer-sync grant (peergrants.go). Label names
+// either: the peer grant, or the device grant a phone's redemption becomes
+// (devicegrants.go).
 func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 	var pp ctlproto.PairParams
 	if len(params) > 0 {
@@ -100,7 +103,7 @@ func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 		token, expires, err = p.auth.IssuePeerPairToken(pp.Label, time.Now())
 		kind = ctlproto.PairKindPeer
 	} else {
-		token, expires, err = p.auth.IssuePairToken(time.Now())
+		token, expires, err = p.auth.IssueDevicePairToken(pp.Label, time.Now())
 	}
 	if err != nil {
 		r.Fail("mint pairing token: " + err.Error())
@@ -142,7 +145,7 @@ func buildPairing(guard *authGuard, addr, certPath string) *pairing {
 			fingerprint = fp
 		}
 	}
-	return &pairing{auth: guard.a, baseURL: advertiseURL(scheme, addr), fingerprint: fingerprint, grants: guard.peers}
+	return &pairing{auth: guard.a, baseURL: advertiseURL(scheme, addr), fingerprint: fingerprint, grants: guard.grants}
 }
 
 // advertiseURL turns the listen address into a URL another device can dial.

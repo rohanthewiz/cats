@@ -19,13 +19,14 @@ import (
 	"github.com/rohanthewiz/cats/internal/gwauth"
 	"github.com/rohanthewiz/cats/internal/peergrant"
 	"github.com/rohanthewiz/cats/internal/peersync"
+	"github.com/rohanthewiz/cats/wire"
 )
 
 // grantorFixture is a catway's grantor half wired the way main wires it: one
 // authenticator shared by the guard and the pairing context, one grant store
 // shared by the guard (checking) and the control handlers (minting, listing,
 // revoking), and an rweb server with the real middleware in front of the real
-// peer routes plus stand-ins for / and /ws.
+// login, device-unpair and peer routes, plus stand-ins for / and /ws.
 type grantorFixture struct {
 	o      *orch
 	guard  *authGuard
@@ -45,12 +46,16 @@ func newGrantor(t *testing.T) *grantorFixture {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	guard := &authGuard{a: a, peers: store}
+	guard := &authGuard{a: a, grants: store}
 	o := &orch{}
 	o.pairing.Store(buildPairing(guard, "127.0.0.1:9431", ""))
 
 	s := rweb.NewServer(rweb.ServerOptions{})
 	s.Use(guard.middleware)
+	// The guard's own routes, as registerRoutes adds them: the login a phone
+	// redeems its code at, and the unpair it forgets with (devicegrants_test.go).
+	s.Post(wire.PathLogin, guard.handleLoginPost)
+	s.Post(wire.PathDeviceUnpair, guard.handleDeviceUnpair)
 	o.registerPeerRoutes(s)
 	s.Get("/", func(ctx rweb.Context) error { return ctx.WriteText("app") })
 	// A stand-in for the WebSocket route: what matters here is whether the
@@ -201,7 +206,7 @@ func TestPeerUnpairRevokesOnlyThePresentedGrant(t *testing.T) {
 	if r := f.get(peersync.PathHello, other.Credential); r.Status() != http.StatusOK {
 		t.Fatalf("the other grant was touched: hello %d", r.Status())
 	}
-	if n := len(f.store.List()); n != 1 {
+	if n := len(f.store.List(peergrant.KindPeer)); n != 1 {
 		t.Fatalf("%d grants left, want the other one only", n)
 	}
 }

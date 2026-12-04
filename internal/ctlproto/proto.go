@@ -64,6 +64,21 @@ const (
 	MethodPeerRevoke = "peer.revoke"
 )
 
+// MethodDeviceGrants lists the durable device grants this catway has issued
+// to paired phones (internal/peergrant, kind device; N-082); its Response.Data
+// is a DeviceGrantList. MethodDeviceRevoke deletes one by id (params
+// DeviceRevokeParams, data the revoked DeviceGrant), after which that device
+// must pair again.
+//
+// They are transport methods for MethodPeerGrants' reason, with more at stake:
+// a device grant opens terminals. Revoking one from a browser session would
+// let a thief holding a stolen cookie lock the owner's phone out, and listing
+// them would tell the thief which devices to expect.
+const (
+	MethodDeviceGrants = "device.grants"
+	MethodDeviceRevoke = "device.revoke"
+)
+
 // MethodClipboardRead returns the host system clipboard's text; its
 // Response.Data is a ClipboardData. Like MethodPair it is deliberately NOT an app
 // §7 command, and for the same structural reason: the §7 table is shared with the
@@ -100,10 +115,11 @@ type ClipboardData struct {
 // reach this catway, and nothing it does not.
 //
 // Token is short-lived and single-use (internal/gwauth), redeemed by POSTing it
-// to /login in place of the password; what the device ends up holding is an
-// ordinary session credential, which a restart or the session TTL revokes. The
-// shared secret is never part of this payload — that is the entire point of the
-// pairing flow.
+// to /login in place of the password; what the device ends up holding is a
+// device grant, durable and revocable on its own (`catctl device-grants`), or,
+// for a client that does not ask for one, an ordinary session that a restart
+// or the session TTL ends. The shared secret is never part of this payload —
+// that is the entire point of the pairing flow.
 type PairInfo struct {
 	// URL is the catway's base URL as a client on another device should reach
 	// it — a routable address, never localhost.
@@ -128,8 +144,9 @@ type PairInfo struct {
 // PairParams are MethodPair's optional params. The zero value (and an absent
 // params object) mints a device grant, which is what `catctl pair` has always
 // done. Peer asks for a peer-sync grant instead: redeemable only by another
-// catway at /peer/v1/pair, for a durable credential rather than a session.
-// Label names that credential in `catctl peer-grants`.
+// catway at /peer/v1/pair. Label names the durable credential either kind
+// becomes, in `catctl peer-grants` or `catctl device-grants`; a catway that
+// predates device grants ignores it on a device token.
 type PairParams struct {
 	Peer  bool   `json:"peer,omitempty"`
 	Label string `json:"label,omitempty"`
@@ -160,6 +177,29 @@ type PeerRevokeParams struct {
 	ID string `json:"id"`
 }
 
+// DeviceGrant is one paired device's credential as the control socket reports
+// it, PeerGrant's twin: Label is the operator's name for it (`catctl pair
+// device <label>`), Device what the device called itself when it redeemed the
+// code. Never the credential or its hash. Times are Unix seconds; LastUsed is
+// 0 for a grant never presented after the login that minted it.
+type DeviceGrant struct {
+	ID       string `json:"id"`
+	Label    string `json:"label,omitempty"`
+	Device   string `json:"device,omitempty"`
+	Created  int64  `json:"created"`
+	LastUsed int64  `json:"last_used,omitempty"`
+}
+
+// DeviceGrantList is the Response.Data for MethodDeviceGrants, oldest first.
+type DeviceGrantList struct {
+	Grants []DeviceGrant `json:"grants"`
+}
+
+// DeviceRevokeParams names the grant MethodDeviceRevoke deletes.
+type DeviceRevokeParams struct {
+	ID string `json:"id"`
+}
+
 // TransportMethods returns every method answered by the control layer itself
 // rather than routed through app.Dispatcher, in a stable order.
 //
@@ -170,7 +210,7 @@ type PeerRevokeParams struct {
 // these. A fourth member (clipboard.read) is what made the drift a real risk:
 // a list nobody updates silently rejects the new method as unknown.
 func TransportMethods() []string {
-	return []string{MethodPing, MethodEventsSubscribe, MethodPair, MethodPeerGrants, MethodPeerRevoke, MethodClipboardRead}
+	return []string{MethodPing, MethodEventsSubscribe, MethodPair, MethodPeerGrants, MethodPeerRevoke, MethodDeviceGrants, MethodDeviceRevoke, MethodClipboardRead}
 }
 
 // IsTransportMethod reports whether m is answered by the transport rather than by

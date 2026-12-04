@@ -143,6 +143,10 @@ var subcommands = []subcommand{
 	// credential administration stays on the owner-only socket (ctlproto).
 	{"peer-grants", ctlproto.MethodPeerGrants, "peer-grants", nil, "list the peer-sync grants this catway has issued (via `catctl pair peer`)", noParams},
 	{"revoke-peer-grant", ctlproto.MethodPeerRevoke, "revoke-peer-grant <grant-id>", nil, "revoke a peer-sync grant; that peer's syncs are refused until it pairs again", buildRevokePeerGrant},
+	// The same for paired devices (N-082): what a phone redeems `catctl pair`
+	// for, listed and revoked one device at a time.
+	{"device-grants", ctlproto.MethodDeviceGrants, "device-grants", nil, "list the device grants paired phones hold (via `catctl pair`)", noParams},
+	{"revoke-device-grant", ctlproto.MethodDeviceRevoke, "revoke-device-grant <grant-id>", nil, "revoke a paired device's grant; it is refused until it pairs again", buildRevokeDeviceGrant},
 
 	// Notifications. The ergonomic verb is the plain one-liner a script wants
 	// at the end of a long build; anything with buttons goes through
@@ -816,6 +820,14 @@ func buildRevokePeerGrant(args []string) (json.RawMessage, error) {
 		return nil, usageErr{"revoke-peer-grant <grant-id>"}
 	}
 	return marshal(ctlproto.PeerRevokeParams{ID: args[0]})
+}
+
+// buildRevokeDeviceGrant: revoke-device-grant <grant-id>.
+func buildRevokeDeviceGrant(args []string) (json.RawMessage, error) {
+	if len(args) != 1 {
+		return nil, usageErr{"revoke-device-grant <grant-id>"}
+	}
+	return marshal(ctlproto.DeviceRevokeParams{ID: args[0]})
 }
 
 // buildDetachPeer: detach-peer <id>.

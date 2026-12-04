@@ -35,8 +35,9 @@ const pairScheme = "cats://pair"
 // response verbatim instead, which is the scripting path (and the only one that
 // is stable to parse).
 //
-// args are the operands after `pair`: none for a device grant, or `peer
-// [label...]` for a peer-sync grant another catway redeems.
+// args are the operands after `pair`: none for a device grant, `device
+// [label...]` for one the operator names, or `peer [label...]` for a peer-sync
+// grant another catway redeems.
 func runPair(socket, id string, timeout time.Duration, rawJSON bool, args []string) int {
 	params, err := pairParams(args)
 	if err != nil {
@@ -71,17 +72,25 @@ func runPair(socket, id string, timeout time.Duration, rawJSON bool, args []stri
 	return 0
 }
 
-// pairParams turns `pair`'s operands into its params. nil for a device grant,
-// so the request is byte-for-byte what `catctl pair` has always sent.
+// pairParams turns `pair`'s operands into its params. nil for an unlabelled
+// device grant, so the request is byte-for-byte what `catctl pair` has always
+// sent. `device` with no label is the same nil: the keyword exists to carry a
+// label, and spelling the default out should not change the request.
 func pairParams(args []string) (json.RawMessage, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
-	if args[0] != "peer" {
-		return nil, fmt.Errorf("pair: unexpected %q (usage: catctl pair [peer [label...]])", args[0])
+	label := strings.Join(args[1:], " ")
+	switch args[0] {
+	case "peer":
+		return json.Marshal(ctlproto.PairParams{Peer: true, Label: label})
+	case "device":
+		if label == "" {
+			return nil, nil
+		}
+		return json.Marshal(ctlproto.PairParams{Label: label})
 	}
-	b, err := json.Marshal(ctlproto.PairParams{Peer: true, Label: strings.Join(args[1:], " ")})
-	return b, err
+	return nil, fmt.Errorf("pair: unexpected %q (usage: catctl pair [device|peer [label...]])", args[0])
 }
 
 // renderPeerPairing prints a peer grant as the command to run on the other
@@ -127,6 +136,30 @@ func renderPeerGrants(list ctlproto.PeerGrantList) string {
 	fmt.Fprintln(tw, "ID\tLABEL\tPEER\tCREATED\tLAST USED")
 	for _, g := range list.Grants {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", g.ID, dash(g.Label), dash(g.Peer), stamp(g.Created), stamp(g.LastUsed))
+	}
+	_ = tw.Flush()
+	return b.String()
+}
+
+// printDeviceGrants renders device.grants as a table, printPeerGrants' twin.
+func printDeviceGrants(resp ctlproto.Response) {
+	var list ctlproto.DeviceGrantList
+	if err := json.Unmarshal(resp.Data, &list); err != nil {
+		fmt.Fprintf(os.Stderr, "catctl: unreadable device.grants response: %v\n", err)
+		return
+	}
+	fmt.Print(renderDeviceGrants(list))
+}
+
+func renderDeviceGrants(list ctlproto.DeviceGrantList) string {
+	if len(list.Grants) == 0 {
+		return "no device grants issued (a phone pairing with `catctl pair` gets one)\n"
+	}
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tLABEL\tDEVICE\tCREATED\tLAST USED")
+	for _, g := range list.Grants {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", g.ID, dash(g.Label), dash(g.Device), stamp(g.Created), stamp(g.LastUsed))
 	}
 	_ = tw.Flush()
 	return b.String()
@@ -187,8 +220,11 @@ func renderPairing(info ctlproto.PairInfo, now time.Time, color bool) string {
 	}
 	fmt.Fprintf(&b, "  Token         %s\n", info.Token)
 	fmt.Fprintf(&b, "  Expires       %s — single use\n", expiresIn(info.ExpiresAt, now))
-	b.WriteString("\n  This is a one-time grant, not the access password: redeeming it\n" +
-		"  yields a session credential that a server restart revokes.\n\n")
+	b.WriteString("\n  This is a one-time code, not the access password. Redeeming it gives\n" +
+		"  the device its own credential, which survives server restarts until\n" +
+		"  `catctl revoke-device-grant` (ids in `catctl device-grants`) or the\n" +
+		"  device's own Forget ends it. An app too old to ask for one gets a\n" +
+		"  session instead, which a restart ends.\n\n")
 	return b.String()
 }
 

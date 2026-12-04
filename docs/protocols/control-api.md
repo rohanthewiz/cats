@@ -44,9 +44,10 @@ rather than pointing panes at a socket nobody serves.
 structs the browser's params decode into, so the wire shape cannot drift between
 the two front ends.
 
-`method` is an `app.Cmd*` name, or one of the six **transport-level** methods
-below — `ping`, `pair`, `peer.grants`, `peer.revoke`, `clipboard.read` and
-`events.subscribe` (`ctlproto.TransportMethods()`). Those six are answered before
+`method` is an `app.Cmd*` name, or one of the eight **transport-level** methods
+below — `ping`, `pair`, `peer.grants`, `peer.revoke`, `device.grants`,
+`device.revoke`, `clipboard.read` and `events.subscribe`
+(`ctlproto.TransportMethods()`). Those eight are answered before
 `app.Dispatcher` ever sees the name, so they are deliberately absent from
 `app.CommandNames()`; a §7 command taking one of their names would be silently
 unreachable from this socket, which `TestTransportMethodsDoNotShadowCommands`
@@ -103,29 +104,37 @@ The grant instead:
 |---|---|---|
 | Lifetime | `gwauth.PairTTL`, 5 minutes | forever |
 | Uses | exactly one | unlimited |
-| What it buys | a session credential | full access |
+| What it buys | a device grant (or, for an old app, a session) | full access |
 | Revoked by | redemption, expiry, restart | changing it and restarting |
 
 Redemption is `POST /login` with the grant where the password would go — no new
-endpoint, just one `||` in `handleLoginPost`. A native client sends
-`Accept: application/json` and gets the session in the body rather than a cookie
-and a 303:
+endpoint. A native client sends `Accept: application/json` and gets the
+credential in the body (a `wire.LoginReply`) rather than a cookie and a 303.
+Adding the `device` form field, whose value is the device's name, asks for a
+**device grant** rather than a session (N-082):
 
 ```bash
+curl -sk -H 'Accept: application/json' -d "password=$TOKEN" -d "device=Pixel Fold" https://host:8421/login
+# {"credential":"catsdev_6R0b…","grant_id":"8c5813c2"}
+
 curl -sk -H 'Accept: application/json' -d "password=$TOKEN" https://host:8421/login
-# {"session":"1785761652.87439135…","expires_at":1785761652}
+# {"session":"1785761652.87439135…","expires_at":1785761652}     (no device field: the old shape)
 ```
 
-That session then rides `Authorization: Bearer <session>` on `/ws` — a native
-client has no cookie jar, so `authed()` accepts a session value in that header as
-well as in the cookie. It grants nothing new: the same value is already accepted
-from the cookie, and `ValidSession` still bounds it by signature and expiry.
+Either credential then rides `Authorization: Bearer …` on `/ws`, since a native
+client has no cookie jar. A session there grants nothing new: the same value is
+already accepted from the cookie, and `ValidSession` still bounds it by
+signature and expiry. A device grant is accepted wherever a session is, and
+only from that header. It survives catway restarts, lives (as a hash) in
+`<state_dir>/peer-grants.db`, and ends only when revoked: by `device.revoke`
+below, or by the device itself with `POST /device/v1/unpair`. See
+[Auth and TLS](../subsystems/auth-and-tls.md#device-grants).
 
-Sessions carry no identity (see `gwauth.IssueSession`), so paired devices are not
-individually revocable — the revocation granularity is the session TTL and the
-process. Set `--session-ttl` to choose how often a phone re-pairs.
+`pair` takes an optional `label` in its params (`{"label":"fold"}`, from
+`catctl pair device fold`), which names the device grant the code becomes.
 
-Under `--auth none` there is nothing to pair with and the method fails saying so.
+Under `--auth none` with no [LAN listener](../subsystems/auth-and-tls.md#the-lan-listener)
+there is nothing to pair with and the method fails saying so.
 
 **Peer grants.** `pair` takes optional params, `ctlproto.PairParams`
 (`{"peer":true,"label":"laptop"}`). With `peer` set, the token is of the peer
@@ -152,6 +161,31 @@ catctl revoke-peer-grant 258e3a60
 They are transport methods for the reason `pair` is: they administer
 credentials, and a browser session that could revoke grants could cut the
 owner's other machines off.
+
+### `device.grants` / `device.revoke`
+
+The same pair of methods for **device grants**, the durable credentials paired
+phones hold. `device.grants` answers a `ctlproto.DeviceGrantList`
+(`{grants:[{id, label, device, created, last_used}]}`, Unix seconds, oldest
+first). `label` is what the operator gave `pair device`; `device` is what the
+phone called itself at `/login`. `device.revoke` (`{"id":"8c5813c2"}`) deletes
+one and answers with it. From then on the device's requests, and its next
+socket, are refused. A socket it already has open runs until it drops, because
+auth is checked at the door.
+
+```bash
+catctl device-grants
+catctl revoke-device-grant 8c5813c2
+```
+
+Peer and device grants share one table but never cross: each verb lists and
+revokes only its own kind, so `revoke-peer-grant` given a phone's id answers
+"no such peer grant".
+
+These are transport methods with more at stake than the peer pair: a device
+grant opens terminals. A stolen browser session that could list them would learn
+which devices to expect, and one that could revoke them could lock the owner's
+phone out.
 
 ### `clipboard.read`
 
