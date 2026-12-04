@@ -208,7 +208,11 @@ func renderPairing(info ctlproto.PairInfo, now time.Time, color bool) string {
 	if code, err := qr.Encode(uri); err == nil {
 		b.WriteString(code.Terminal(qr.TerminalOptions{Color: color, Indent: "  "}))
 		b.WriteByte('\n')
-		b.WriteString("  Scan with the cats mobile app, or open this link on the device:\n\n")
+		// The phone's own camera does the scanning: it reads the cats:// link
+		// and hands it to the app, which fills its Pairing link field (the app
+		// has no scanner of its own yet). Naming the app as the scanner sent
+		// people looking for a scan button that does not exist.
+		b.WriteString("  Scan with the phone's camera (it opens the cats app), or open this link on the device:\n\n")
 	} else {
 		b.WriteString("  Open this link on the device (too long to render as a code):\n\n")
 	}

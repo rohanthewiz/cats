@@ -209,11 +209,84 @@
         const px = x * cellW, py = y * cellH;
         const fk = m & (M_BOLD | M_ITALIC);
         if (fk !== font) { ctx.font = fonts[fk]; font = fk; }
-        const st = (m & M_DIM) ? dimCss(fg, bg) : css(fg);
+        // Block elements are geometry, not text: see blockShape. A shade
+        // (░▒▓) is a flat fg-over-bg mix rather than a dither, so it is a
+        // colour like dim is, and goes through the same fill cache.
+        const shape = ch.length === 1 ? blockShape(ch.charCodeAt(0)) : null;
+        const ink = (m & M_DIM) ? dimCss(fg, bg) : css(fg);
+        const st = shape && shape.shade ? blend(bg, fg, shape.shade) : ink;
         if (st !== fill) ctx.fillStyle = fill = st;
-        ctx.fillText(ch, px, py + 1);
+        if (shape) drawBlock(ctx, shape.rects, px, py);
+        else ctx.fillText(ch, px, py + 1);
         if ((m & M_UNDERLINED) || c.h) ctx.fillRect(px, py + cellH - 2, cellW, 1);
       }
+    }
+  }
+
+  // ---- Block elements (U+2580–U+259F) ---------------------------------------
+  //
+  // ▀ ▄ █ ▌ ▐ ░ ▒ ▓, the eighths and the quadrants are painted as rectangles
+  // that cover exact fractions of the cell, not drawn with fillText. That is
+  // what native terminals (ghostty, kitty, xterm.js's canvas renderer) do, and
+  // for the same reason: a font draws these glyphs inside its own em box, and
+  // the cell is taller than that box (cellH carries the line spacing), so the
+  // font's "upper half" is not half the cell. Drawn as text, ▀ covered the top
+  // 15px of a 35px line and the cell background showed through the other 20,
+  // and the `py + 1` baseline nudge every glyph gets left a 1px seam of
+  // background between lines.
+  //
+  // For prose that is invisible. For anything that uses these glyphs as
+  // pixels it is not: `catctl pair` renders its QR code as ▀ cells (two
+  // modules per cell, fg on top, bg below), and a scanner needs every module
+  // the same height. Rows alternating 15px/20px, with a seam through every
+  // dark run, put the code's timing pattern off-grid, and phones would not
+  // read it from a cats pane.
+  //
+  //   font glyph            rects
+  //   ┌──────────┐          ┌──────────┐
+  //   │██████████│ 15px     │██████████│ cellH/2
+  //   │          │ 20px     │          │ cellH/2
+  //   └──────────┘          └──────────┘
+  //
+  // blockShape returns the rects in cell fractions as [x0, y0, x1, y1], plus
+  // `shade` (the fg share of a flat fg/bg mix) for ░▒▓, or null for any other
+  // code point. A switch rather than a table so the painter's hot loop pays a
+  // range check and nothing else for ordinary text.
+  function blockShape(cp) {
+    if (cp < 0x2580 || cp > 0x259f) return null;
+    const full = [0, 0, 1, 1];
+    if (cp === 0x2580) return { rects: [[0, 0, 1, 0.5]] };                  // ▀ upper half
+    if (cp <= 0x2587) return { rects: [[0, 1 - (cp - 0x2580) / 8, 1, 1]] }; // ▁…▇ lower n/8
+    if (cp === 0x2588) return { rects: [full] };                            // █ full
+    if (cp <= 0x258f) return { rects: [[0, 0, (0x2590 - cp) / 8, 1]] };     // ▉…▏ left n/8
+    if (cp === 0x2590) return { rects: [[0.5, 0, 1, 1]] };                  // ▐ right half
+    if (cp <= 0x2593) return { rects: [full], shade: (cp - 0x2590) / 4 };   // ░ ▒ ▓
+    if (cp === 0x2594) return { rects: [[0, 0, 1, 1 / 8]] };                // ▔ upper 1/8
+    if (cp === 0x2595) return { rects: [[7 / 8, 0, 1, 1]] };                // ▕ right 1/8
+    // Quadrants, U+2596…U+259F, as a bitmask of the four cell quarters:
+    // 1 upper-left, 2 upper-right, 4 lower-left, 8 lower-right. The order is
+    // Unicode's, which is not a counting order, hence the list.
+    const q = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14][cp - 0x2596];
+    const rects = [];
+    if (q & 1) rects.push([0, 0, 0.5, 0.5]);
+    if (q & 2) rects.push([0.5, 0, 1, 0.5]);
+    if (q & 4) rects.push([0, 0.5, 0.5, 1]);
+    if (q & 8) rects.push([0.5, 0.5, 1, 1]);
+    return { rects };
+  }
+
+  // drawBlock fills a blockShape's rects in the current fillStyle. An edge on
+  // the cell's right or bottom border overshoots by half a pixel, exactly as
+  // background rects do (paintCells), so a run of █ or a column of QR modules
+  // has no antialiasing seam between cells. Interior edges (the ▀ midline) are
+  // left exact: they divide the cell from its own background, and a blended
+  // pixel row there is a fair rendering of "half".
+  function drawBlock(ctx, rects, px, py) {
+    for (const r of rects) {
+      const x = px + r[0] * cellW, y = py + r[1] * cellH;
+      const w = (r[2] - r[0]) * cellW + (r[2] === 1 ? 0.5 : 0);
+      const h = (r[3] - r[1]) * cellH + (r[3] === 1 ? 0.5 : 0);
+      ctx.fillRect(x, y, w, h);
     }
   }
 

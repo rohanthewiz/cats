@@ -117,7 +117,7 @@ env.pane = () => current;
 const R = loadFns({
   files: ["01-bootstrap.js", "02-color.js", "03-layout.js", "18-render.js", "19-messages.js"],
   names: ["scheduleDraw", "markRow", "requestPaint", "paint", "cursorRow", "beginFrame", "draw",
-    "drawBand", "paintCells", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
+    "drawBand", "paintCells", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
     "drawCopyCursor", "drawSelection", "rgbOf", "css", "blend", "dimCss", "onMessage",
     "sameScroll", "setInset", "placePane"],
   consts: ["M_BOLD", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
@@ -132,7 +132,9 @@ let seed = 7;
 // overflows a double's 53-bit mantissa and collapses into a short cycle.
 const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed % n; };
 const COLORS = [0, 0, 0, 0x02c04040, 0x0240c040, 0x024040c0, 0x02808080];
-const GLYPHS = ["a", "b", "x", " ", " ", "─", "│", "界", "🍏", "_"];
+// ▀ ▓ ▚ are block elements, painted as rects rather than text (blockShape),
+// so the band path has to reproduce them too.
+const GLYPHS = ["a", "b", "x", " ", " ", "─", "│", "界", "🍏", "_", "▀", "▓", "▚"];
 function randCell() {
   const s = GLYPHS[rnd(GLYPHS.length)];
   const c = { s };
@@ -294,6 +296,47 @@ function firstDiff(a, b, w) {
   eq(writes, 2, "placing it again at the same size does not reallocate it");
   R.placePane(p, [0, 0, 41, 20], [0, 1, 41, 19]);
   eq(writes, 3, "a width change resizes only the width");
+}
+
+// ---- block elements are cell geometry, not font glyphs ------------------------
+//
+// catctl pair's QR is drawn in ▀ cells; a scanner needs the upper and lower
+// module to be exactly half the cell each, with nothing between lines. Drawn
+// with fillText, the font's ▀ covered less than half the line and a 1px seam
+// of background ran between rows, and phones could not read the code.
+
+{
+  eq(R.blockShape("a".charCodeAt(0)), null, "ordinary text is not a block element");
+  eq(R.blockShape(0x2500), null, "box-drawing (─) still goes to the font");
+  eq(R.blockShape(0x2580).rects, [[0, 0, 1, 0.5]], "▀ is the upper half");
+  eq(R.blockShape(0x2584).rects, [[0, 0.5, 1, 1]], "▄ is the lower half");
+  eq(R.blockShape(0x2581).rects, [[0, 7 / 8, 1, 1]], "▁ is the lower eighth");
+  eq(R.blockShape(0x2588).rects, [[0, 0, 1, 1]], "█ is the whole cell");
+  eq(R.blockShape(0x258c).rects, [[0, 0, 0.5, 1]], "▌ is the left half");
+  eq(R.blockShape(0x258f).rects, [[0, 0, 1 / 8, 1]], "▏ is the left eighth");
+  eq(R.blockShape(0x2590).rects, [[0.5, 0, 1, 1]], "▐ is the right half");
+  eq(R.blockShape(0x2592).shade, 0.5, "▒ is a half-and-half mix");
+  eq(R.blockShape(0x2599).rects, [[0, 0, 0.5, 0.5], [0, 0.5, 0.5, 1], [0.5, 0.5, 1, 1]], "▙ is UL+LL+LR");
+  eq(R.blockShape(0x259e).rects, [[0.5, 0, 1, 0.5], [0, 0.5, 0.5, 1]], "▞ is UR+LL");
+  eq(R.blockShape(0x259f).rects.length, 3, "▟ is three quadrants");
+  eq(R.blockShape(0x25a0), null, "the range ends at U+259F");
+
+  // A column of ▀ cells, black on white: every cell must read as exactly
+  // CELL_H/2 rows of fg over CELL_H/2 rows of bg, with no glyph drawn.
+  const W = 2, H = 3;
+  const { canvas, ctx, px, stats } = fakeCanvas(W * CELL_W, H * CELL_H);
+  const dark = 0x02000000, light = 0x02ffffff;
+  const p = { id: "pq", canvas, ctx, W, H, cells: [], links: [], cur: null, info: { focused: false },
+    defFg: 0x02d0d0d0, defBg: 0x02101010, scroll: null, modes: { alt: false }, sel: null, cm: null,
+    gs: 1, ox: 0, oy: 0, rows: new Set() };
+  for (let i = 0; i < W * H; i++) p.cells.push({ s: "▀", f: dark, b: light });
+  R.draw(p);
+  eq(stats.text, 0, "no ▀ went through fillText");
+  const col = [];
+  for (let y = 0; y < H * CELL_H; y++) col.push(px[y * canvas.width + 3]);
+  const want = [];
+  for (let r = 0; r < H; r++) for (let y = 0; y < CELL_H; y++) want.push(R.css(y < CELL_H / 2 ? dark : light));
+  eq(col.join("|"), want.join("|"), "each ▀ row is half fg, half bg, with no seam between lines");
 }
 
 report("render");
