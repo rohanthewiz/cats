@@ -67,20 +67,6 @@ window were dated by grepping every session doc.
   only safely fill in an unset locale. A test should fail when any input's
   Paste binding is left enabled.
 
-- **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value medium
-  A paired phone loses its session on every catway restart and after
-  `server.session_ttl` (24h). Pairing buys only a session (by design:
-  revocable, never the password), and the signing key is per process. So
-  every Cats.app launch or catway restart means re-pairing: More → Forget on
-  the phone, `catctl pair`, scan. With the LAN listener (`server.lan_addr`)
-  this is now the everyday case for Cats.app. Options: a durable, individually
-  revocable device grant on the model of peer grants (`internal/peergrant`),
-  accepted on `/ws` for device-kind grants, which would also close the "no
-  per-device revocation" limit in `docs/subsystems/auth-and-tls.md`; or a
-  persisted signing key plus a longer device TTL. Either needs a cats-mobile
-  half (store the credential, present it as the bearer). Lengthening
-  `session_ttl` in config.json is a stopgap that does not survive a restart.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -377,6 +363,27 @@ and `raised`.
   request count `/stats` prints (expect it a little low, since side calls such
   as the next-speaker check are not recorded), and that a folded GEMINI shows
   "N reqs" in its heading.
+
+- **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value medium
+  Built in `2026-1204-1155-n082-device-grants` (cats `7ef751d`, cats-mobile
+  `460375c`): a JSON login that sends the `device` field gets a durable,
+  individually revocable device grant (`catsdev_…`, kind device in
+  `peer-grants.db`) instead of a session. The grant is accepted wherever a
+  session is, listed by `catctl device-grants` and revoked by
+  `catctl revoke-device-grant <id>` or by the app's Forget
+  (`POST /device/v1/unpair`). Checked on a scratch password/TLS catway: across
+  a catway restart, a grant still upgraded `/ws` (101) while a session got 401.
+  Still to check by hand, on the real desk and phone:
+  1. Rebuild and reinstall both: `make macapp` plus a Cats.app relaunch
+     (which ends the panes), and `scripts/build-android.sh --apk` with
+     `adb install -r` for the Fold 6.
+  2. On the phone, More → Forget once. It still holds a pre-grant session.
+  3. Run `catctl pair device fold` in a pane and scan. `catctl device-grants`
+     should list it under the label "fold", with the device "cats app on
+     Android …".
+  4. Restart catway (`catctl server.stop`; catapp relaunches it) or relaunch
+     Cats.app. The phone should reconnect with no re-pair.
+  5. More → Forget on the phone. The row should leave `catctl device-grants`.
 
 ## Roadmap
 
