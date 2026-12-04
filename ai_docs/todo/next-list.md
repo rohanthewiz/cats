@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-081
+**Next ID:** N-083
 
 ## Open
 
@@ -66,6 +66,20 @@ window were dated by grepping every session doc.
   startup would be smaller, but every child would inherit it, and it could
   only safely fill in an unset locale. A test should fail when any input's
   Paste binding is left enabled.
+
+- **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value medium
+  A paired phone loses its session on every catway restart and after
+  `server.session_ttl` (24h). Pairing buys only a session (by design:
+  revocable, never the password), and the signing key is per process. So
+  every Cats.app launch or catway restart means re-pairing: More → Forget on
+  the phone, `catctl pair`, scan. With the LAN listener (`server.lan_addr`)
+  this is now the everyday case for Cats.app. Options: a durable, individually
+  revocable device grant on the model of peer grants (`internal/peergrant`),
+  accepted on `/ws` for device-kind grants, which would also close the "no
+  per-device revocation" limit in `docs/subsystems/auth-and-tls.md`; or a
+  persisted signing key plus a longer device TTL. Either needs a cats-mobile
+  half (store the credential, present it as the bearer). Lengthening
+  `session_ttl` in config.json is a stopgap that does not survive a restart.
 
 ## Validate
 
@@ -363,6 +377,26 @@ and `raised`.
   request count `/stats` prints (expect it a little low, since side calls such
   as the next-speaker check are not recorded), and that a folded GEMINI shows
   "N reqs" in its heading.
+
+- **N-081** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value high
+  Live check of the LAN listener in the real Cats.app. The code is in
+  (`server.lan_addr` / `--lan-addr`, `cmd/catway/lan.go`), Cats.app and
+  `~/bin` were reinstalled with `make macapp`, and `~/.config/cats/config.json`
+  has `"lan_addr": ":8443"`. But the running catway is still the pre-change
+  binary. Restart it with `catctl server.stop` in a pane: Cats.app relaunches
+  the new binary with the same arguments, and the panes should survive in
+  cathost. Then check:
+  (1) This session's pane, and an agent's, kept their processes (same pids).
+  (2) `daemons.log` shows "LAN listener at https://<lan-ip>:8443".
+  (3) `curl -sk -o /dev/null -w '%{http_code}' https://<lan-ip>:8443/` gives
+      302, and the Mac window still opens with no login.
+  (4) `catctl pair` prints an `https://<lan-ip>:8443` code with a
+      fingerprint.
+  (5) On the Galaxy Z Fold 6: More → Forget, then open or scan the code and
+      press Pair. It connects over Wi-Fi with the cable unplugged (or
+      `adb reverse --remove-all`), and the roster shows the live desk.
+  (6) CI's `mkdocs build --strict` passes on the new "The LAN listener"
+      section (mkdocs is not installed locally).
 
 ## Roadmap
 
