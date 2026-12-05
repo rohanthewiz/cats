@@ -373,31 +373,15 @@ and `raised`.
   `catctl revoke-device-grant <id>` or by the app's Forget
   (`POST /device/v1/unpair`). Checked on a scratch password/TLS catway: across
   a catway restart, a grant still upgraded `/ws` (101) while a session got 401.
-  Still to check by hand, on the real desk and phone:
-  1. Rebuild and reinstall both: `make macapp` plus a Cats.app relaunch
-     (which ends the panes), and `scripts/build-android.sh --apk` with
-     `adb install -r` for the Fold 6.
-  2. On the phone, More → Forget once. It still holds a pre-grant session.
-  3. Run `catctl pair device fold` in a pane and scan. `catctl device-grants`
-     should list it under the label "fold", with the device "cats app on
-     Android …". The scan needs N-083's renderer fix in the rebuilt Cats.app:
-     before it, a pairing QR drawn in a cats pane did not scan.
-  4. Restart catway (`catctl server.stop`; catapp relaunches it) or relaunch
-     Cats.app. The phone should reconnect with no re-pair.
-  5. More → Forget on the phone. The row should leave `catctl device-grants`.
-
-- **N-083** · raised `2026-1204-1223-qr-half-block-render` · value medium
-  Built in `2026-1204-1223-qr-half-block-render`: the pane renderer
-  (`18-render.js`, `blockShape`/`drawBlock`) now paints U+2580–U+259F as
-  exact cell-fraction rects instead of font glyphs. Before, `▀` covered 15px
-  of a 35px line and left a 1px seam between lines, so `catctl pair`'s QR
-  would not scan from a cats pane. On a scratch catway, gozxing decoded a
-  headless-Chrome screenshot of a 160-byte pairing QR with the fix and failed
-  without it (two runs each). Still to check by hand: after `make macapp` and
-  a Cats.app relaunch (which ends the panes), run `catctl pair` in a pane and
-  point the Fold 6's camera at it. The camera should offer the cats app, and
-  the app's Pairing link field should fill. Also look at the code in WKWebView
-  for seams at the ▀ midline.
+  Updated 2026-12-05 (`2026-1205-0838-fold6-qr-pairing-validated`): steps
+  1–4 passed on the real desk and the Fold 6. Cats.app was at `c7409ec`, and
+  the phone had the 2026-12-04 12:00 APK (`460375c`). The QR scanned from a
+  cats pane, and the grant `23bdc9a5` was listed as "fold", "cats app on
+  Android". After `catctl server.stop`, the relaunched catway had the phone
+  back within 0.5s on a fresh connection, and the grant's last-use time
+  moved on, with no re-pair. Only step 5 is left: More → Forget on the
+  phone, after which the "fold" row should leave `catctl device-grants`.
+  The phone has to pair again after that (`catctl pair device fold`).
 
 ## Roadmap
 
@@ -450,6 +434,15 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-083** · raised `2026-1204-1223-qr-half-block-render` ·
+  closed 2026-12-05, `2026-1205-0838-fold6-qr-pairing-validated`. In
+  Cats.app rebuilt at `c7409ec`, `catctl pair device fold` ran in a real pane
+  (tab 21). The Fold 6's camera read the QR off the screen and handed the
+  link to the cats app, which paired "with no struggle" (the user's words) and
+  got device grant `23bdc9a5`. No one inspected the code up close for seams at
+  the ▀ midline. The camera read it at the first try, and that was the point
+  of the check.
 
 - **N-081** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` ·
   closed 2026-12-04, `2026-1204-1104-fold6-wifi-tls-lan-listener`. The user restarted the live catway with
