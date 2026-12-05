@@ -71,14 +71,24 @@ The user was told a rebuild would produce the same app. `scripts/build-android.s
 --install` (`adb install -r`, which keeps app data and the grant) was offered
 if they wanted it anyway.
 
+## Forget (after the first save)
+
+Requests 6–7 came after this doc was first saved: "I did the Forget on the
+phone, check the grant", then "yes, close it and push". `catctl
+device-grants` no longer listed `23bdc9a5`, so the app's Forget had revoked
+its own grant (`POST /device/v1/unpair`). One row remained, `076b6637`
+"fold", created 08:46, with the phone connected again on `:8443`. That was the
+user pairing again after the Forget. This passes N-082's last check, so it was
+closed.
+
 ## Left behind
 
 - Tab 21 "pair fold" (pane 709) is still open in the workspace. Its token was
   spent, and ↑ Enter makes a fresh code.
-- The "fold" grant `23bdc9a5` is live and in use.
+- The "fold" grant `076b6637` (from the re-pair) is live and in use.
 
 ## Next
 
-Closed: N-083. Declined: None. Raised: None. Deferred: None. Promoted: None.
-Moved: None. Updated: N-082 (steps 1–4 done; only the Forget-revokes check
-is left). Full list: `ai_docs/todo/next-list.md`.
+Closed: N-083, N-082. Declined: None. Raised: None. Deferred: None.
+Promoted: None. Moved: None. Updated: None. Full list:
+`ai_docs/todo/next-list.md`.

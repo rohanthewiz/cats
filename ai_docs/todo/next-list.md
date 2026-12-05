@@ -364,25 +364,6 @@ and `raised`.
   as the next-speaker check are not recorded), and that a folded GEMINI shows
   "N reqs" in its heading.
 
-- **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` · value medium
-  Built in `2026-1204-1155-n082-device-grants` (cats `7ef751d`, cats-mobile
-  `460375c`): a JSON login that sends the `device` field gets a durable,
-  individually revocable device grant (`catsdev_…`, kind device in
-  `peer-grants.db`) instead of a session. The grant is accepted wherever a
-  session is, listed by `catctl device-grants` and revoked by
-  `catctl revoke-device-grant <id>` or by the app's Forget
-  (`POST /device/v1/unpair`). Checked on a scratch password/TLS catway: across
-  a catway restart, a grant still upgraded `/ws` (101) while a session got 401.
-  Updated 2026-12-05 (`2026-1205-0838-fold6-qr-pairing-validated`): steps
-  1–4 passed on the real desk and the Fold 6. Cats.app was at `c7409ec`, and
-  the phone had the 2026-12-04 12:00 APK (`460375c`). The QR scanned from a
-  cats pane, and the grant `23bdc9a5` was listed as "fold", "cats app on
-  Android". After `catctl server.stop`, the relaunched catway had the phone
-  back within 0.5s on a fresh connection, and the grant's last-use time
-  moved on, with no re-pair. Only step 5 is left: More → Forget on the
-  phone, after which the "fold" row should leave `catctl device-grants`.
-  The phone has to pair again after that (`catctl pair device fold`).
-
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -434,6 +415,17 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` ·
+  closed 2026-12-05, `2026-1205-0838-fold6-qr-pairing-validated`. Device
+  grants (cats `7ef751d`, cats-mobile `460375c`) passed every hand check on
+  the real desk (Cats.app at `c7409ec`) and the Fold 6. The QR from
+  `catctl pair device fold` scanned from a cats pane and became grant
+  `23bdc9a5`, "fold", "cats app on Android". After `catctl server.stop`, the
+  relaunched catway had the phone back within 0.5s with no re-pair, and the
+  grant's last-use time moved on. More → Forget on the phone removed
+  `23bdc9a5` from `catctl device-grants`. The user then paired again, which
+  made `076b6637`.
 
 - **N-083** · raised `2026-1204-1223-qr-half-block-render` ·
   closed 2026-12-05, `2026-1205-0838-fold6-qr-pairing-validated`. In
