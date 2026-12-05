@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-084
+**Next ID:** N-085
 
 ## Open
 
@@ -66,6 +66,19 @@ window were dated by grepping every session doc.
   startup would be smaller, but every child would inherit it, and it could
   only safely fill in an unset locale. A test should fail when any input's
   Paste binding is left enabled.
+
+- **N-084** · raised `2026-1205-1611-cats` · value low
+  `catctl pair`'s hint and its comment are out of date. The cats app has a
+  scanner of its own now (cats-mobile `c7d161d`, **Scan QR code** on the pair
+  screen, built on grmob v0.9.0's `core.OnBarcode`). `renderPairing`
+  (`cmd/catctl/pair.go`) still prints "Scan with the phone's camera (it
+  opens the cats app)", and its comment says "the app has no scanner of its
+  own yet". That comment is why the button was not named before: people
+  went looking for a scan button that did not exist. The hint should offer
+  both: the cats app's **Scan QR code** on its pair screen, or the phone's
+  camera, which opens the app. Update `docs/subsystems/auth-and-tls.md`
+  around line 389 to match, and the `renderPairing` test if it pins the
+  sentence. The phone's camera path still works, so nobody is stuck.
 
 ## Validate
 
