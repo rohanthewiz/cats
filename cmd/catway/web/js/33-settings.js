@@ -767,7 +767,12 @@
     sub("saved catways");
     const list = document.createElement("div"); list.className = "presets";
     row("").replaceWith(list);
-    const presets = (app.presets || []).map((p) => ({ url: p.url, label: p.label || "" }));
+    // fingerprint rides along untouched: the screen does not edit certificate
+    // pins (the connect page and the trust page do), but a save must not drop
+    // them. The app keeps them on its side too, for pages served by a catway
+    // older than pins.
+    const pinOf = (p) => p.fingerprint || "";
+    const presets = (app.presets || []).map((p) => ({ url: p.url, label: p.label || "", fingerprint: pinOf(p) }));
     const draw = () => {
       list.textContent = "";
       if (!presets.length) {
@@ -779,7 +784,9 @@
         const lab = document.createElement("input"); lab.type = "text"; lab.spellcheck = false;
         lab.value = p.label; lab.placeholder = "label";
         lab.addEventListener("input", () => { p.label = lab.value; });
-        const u = document.createElement("span"); u.className = "ro"; u.textContent = p.url; u.title = p.url;
+        const u = document.createElement("span"); u.className = "ro";
+        u.textContent = p.fingerprint ? p.url + " · pinned" : p.url;
+        u.title = p.fingerprint ? p.url + "\ncertificate pinned: " + p.fingerprint : p.url;
         const del = document.createElement("button"); del.type = "button"; del.textContent = "forget";
         del.addEventListener("click", () => { presets.splice(i, 1); draw(); });
         r.appendChild(lab); r.appendChild(u); r.appendChild(del);
@@ -797,7 +804,8 @@
       if (!/^https?:\/\/[^\s/]+/.test(u)) { addErr = "a catway address is an http(s) URL"; addURL.focus(); return; }
       addErr = "";
       const at = presets.findIndex((p) => p.url === u);
-      const item = { url: u, label: addLabel.value.trim() };
+      // Re-adding a saved address renames it; it does not unpin it.
+      const item = { url: u, label: addLabel.value.trim(), fingerprint: at >= 0 ? presets[at].fingerprint : "" };
       if (at >= 0) presets[at] = item; else presets.push(item);
       addURL.value = ""; addLabel.value = "";
       draw();
@@ -811,11 +819,11 @@
       const pending = addURL.value.trim();
       if (pending) {
         if (!/^https?:\/\/[^\s/]+/.test(pending)) return { err: "saved catways: a catway address is an http(s) URL" };
-        if (!presets.some((p) => p.url === pending)) presets.push({ url: pending, label: addLabel.value.trim() });
+        if (!presets.some((p) => p.url === pending)) presets.push({ url: pending, label: addLabel.value.trim(), fingerprint: "" });
       }
-      const out = { mode: mode.value, presets: presets.map((p) => ({ url: p.url, label: p.label.trim() })) };
+      const out = { mode: mode.value, presets: presets.map((p) => ({ url: p.url, label: p.label.trim(), fingerprint: p.fingerprint })) };
       const same = out.mode === (app.mode || "local") &&
-        JSON.stringify(out.presets) === JSON.stringify((app.presets || []).map((p) => ({ url: p.url, label: p.label || "" })));
+        JSON.stringify(out.presets) === JSON.stringify((app.presets || []).map((p) => ({ url: p.url, label: p.label || "", fingerprint: pinOf(p) })));
       return same ? {} : { obj: out };
     };
   }

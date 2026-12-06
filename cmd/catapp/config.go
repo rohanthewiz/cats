@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/rohanthewiz/cats/internal/config"
+	"github.com/rohanthewiz/cats/internal/gwtls"
 )
 
 // appConfig is the launcher's own persisted settings. It records which mode the
@@ -62,6 +63,15 @@ type appConfig struct {
 type remoteTarget struct {
 	URL   string `json:"url"`
 	Label string `json:"label"`
+	// Fingerprint pins the catway's TLS certificate: the lowercase hex SHA-256
+	// of the leaf's DER, the value `catctl pair` prints as "Cert SHA-256" and
+	// gwtls.Fingerprint computes. With one set, WebKit accepts that certificate
+	// and no other from this host:port — chain and hostname checks are
+	// replaced, not waived, which is the same rule every other cats dial site
+	// applies (gwtls.ClientConfig). Empty means ordinary CA validation, and a
+	// certificate that fails it gets the trust page (certpin.go) rather than a
+	// dead window. See certpin.go for the whole decision.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // name is what to show for this target: the label the user gave it, else the
@@ -77,26 +87,42 @@ func (t remoteTarget) name() string {
 	return t.URL
 }
 
-// upsertPreset records a target, replacing an existing entry with the same URL
+// upsertPreset records a target, updating an existing entry with the same URL
 // rather than adding a second one — reconnecting to a catway you already know
-// is the common case, and it is how a label gets corrected.
+// is the common case, and it is how a label gets corrected. It returns the
+// entry as stored, which is what a caller making it current should use.
+//
+// An update MERGES: a field given non-empty replaces the stored one, and an
+// empty field keeps it. Clicking a saved row on the connect page sends the URL
+// alone, and a replace would have wiped that row's name — and, now, its
+// certificate pin, which would quietly turn a pinned catway back into a
+// trust-on-first-use one. Removing a pin is therefore not an upsert; it is
+// forgetting the catway (removePreset), the same shape as ssh-keygen -R.
 //
 // Order is insertion order and is preserved on update: the list becomes the
 // menu, and a menu whose items move when you use them is a menu you cannot
 // build muscle memory for.
-func (c *appConfig) upsertPreset(t remoteTarget) {
+func (c *appConfig) upsertPreset(t remoteTarget) remoteTarget {
 	t.URL = strings.TrimSpace(t.URL)
 	t.Label = strings.TrimSpace(t.Label)
+	t.Fingerprint = gwtls.NormalizeFingerprint(t.Fingerprint)
 	if t.URL == "" {
-		return
+		return t
 	}
 	for i, p := range c.Presets {
 		if p.URL == t.URL {
-			c.Presets[i] = t
-			return
+			if t.Label != "" {
+				p.Label = t.Label
+			}
+			if t.Fingerprint != "" {
+				p.Fingerprint = t.Fingerprint
+			}
+			c.Presets[i] = p
+			return p
 		}
 	}
 	c.Presets = append(c.Presets, t)
+	return t
 }
 
 // removePreset forgets a target. The current connection is deliberately NOT

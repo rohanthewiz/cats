@@ -90,6 +90,12 @@ func applyAppSettings(in appSettingsView) string {
 		}
 		clean.upsertPreset(p)
 	}
+	// Certificate pins survive a settings save. The screen offers no way to
+	// edit one, and in remote mode its page is served by the remote catway —
+	// which may be a build that predates pins and sends {url, label} only. A
+	// pin is dropped by forgetting the catway, never by a save that did not
+	// mention it.
+	keepPins(&clean, currentAppConfig().Presets)
 
 	// Re-read, then lay the two edited fields over it: the file's Remote and
 	// Windows are newer than anything the screen saw.
@@ -106,4 +112,21 @@ func applyAppSettings(in appSettingsView) string {
 		r.refreshMenu()
 	}
 	return ""
+}
+
+// keepPins copies each old entry's certificate pin onto the edited entry with
+// the same URL, wherever the edit carries none. An edit that does carry one
+// keeps its own, since upsertPreset already normalised it.
+func keepPins(edited *appConfig, old []remoteTarget) {
+	pins := make(map[string]string, len(old))
+	for _, p := range old {
+		if p.Fingerprint != "" {
+			pins[strings.TrimSpace(p.URL)] = p.Fingerprint
+		}
+	}
+	for i, p := range edited.Presets {
+		if p.Fingerprint == "" {
+			edited.Presets[i].Fingerprint = pins[p.URL]
+		}
+	}
 }

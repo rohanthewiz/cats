@@ -34,6 +34,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/rohanthewiz/cats/internal/gwtls"
 )
 
 // defaultMode is the build-time default mode: "local" for the self-contained
@@ -242,18 +244,60 @@ func runRemote(cfg appConfig) {
 // added). One place that changes all three is the only way they cannot drift.
 type remoteRuntime struct {
 	cfg appConfig
+	// pending is the certificate the trust page on screen is showing, nil when
+	// there is none. Only it can be pinned from that page (see pendingTrust).
+	pending *pendingTrust
 }
 
-// connect saves a target, makes it current, and navigates to it.
-func (r *remoteRuntime) connect(rawURL, label string) {
+// connect saves a target, makes it current, and navigates to it. fp is a
+// certificate pin typed into the connect form, "" for none; an empty label or
+// pin keeps what the saved entry already has (see upsertPreset), which is how a
+// click on a saved row — a URL and nothing else — reconnects without losing
+// that row's name or its pin.
+//
+// A pin that is not a hex SHA-256 refuses the connect rather than dropping the
+// pin: whoever typed it meant this catway to be checked, and connecting
+// unchecked would be the opposite. The form validates the same way before it
+// sends, so this is the backstop, not the message.
+func (r *remoteRuntime) connect(rawURL, label, fp string) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" {
 		return
 	}
-	r.cfg.Remote = remoteTarget{URL: u, Label: strings.TrimSpace(label)}
-	r.cfg.upsertPreset(r.cfg.Remote)
+	pin := gwtls.NormalizeFingerprint(fp)
+	if pin != "" && !validFingerprint(pin) {
+		log.Printf("not connecting to %s: certificate fingerprint %q is not a hex SHA-256", u, fp)
+		r.showConnect()
+		return
+	}
+	r.cfg.Remote = r.cfg.upsertPreset(remoteTarget{URL: u, Label: label, Fingerprint: pin})
 	r.save()
 	r.show(u)
+}
+
+// trust pins the certificate the trust page is showing, then sends the windows
+// back to the current catway — which this time presents a pinned certificate.
+// fp must equal the certificate the server presented (see pendingTrust); the
+// "changed" page has the user paste it from the server, and the first-use page
+// sends the value it displayed.
+func (r *remoteRuntime) trust(fp string) {
+	p := r.pending
+	got := gwtls.NormalizeFingerprint(fp)
+	if p == nil || got == "" || got != p.presented {
+		log.Printf("not pinning %q: it is not the certificate the catway presented", fp)
+		return
+	}
+	r.pending = nil
+	if r.cfg.setPin(p.host, p.port, p.presented) == 0 {
+		// The page outlived the entry (forgotten in Settings meanwhile). There
+		// is nothing to pin onto, and re-adding it here would undo the forget.
+		log.Printf("not pinning %s:%d: no saved catway connects there any more", p.host, p.port)
+		r.showConnect()
+		return
+	}
+	log.Printf("pinned %s:%d to certificate %s", p.host, p.port, p.presented)
+	r.save()
+	r.show(r.cfg.Remote.URL)
 }
 
 // forget drops a target from the list. The windows are left where they are —
@@ -343,7 +387,7 @@ func selectPreset(index int) {
 		return
 	}
 	p := r.cfg.Presets[index]
-	r.connect(p.URL, p.Label)
+	r.connect(p.URL, p.Label, p.Fingerprint)
 }
 
 // zoomFont steps the terminal font size (+1/-1, 0 = reset) in the FRONT

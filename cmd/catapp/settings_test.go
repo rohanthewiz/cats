@@ -79,6 +79,41 @@ func TestApplyAppSettingsKeepsState(t *testing.T) {
 	}
 }
 
+// A settings save keeps certificate pins it did not mention. In remote mode the
+// screen is served by the remote catway, which may predate pins and send
+// {url, label} only; a pin is dropped by forgetting the catway, not by that.
+func TestApplyAppSettingsKeepsPins(t *testing.T) {
+	isolateHome(t)
+	const pin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const repin = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if err := saveAppConfig(appConfig{Mode: "remote", Presets: []remoteTarget{
+		{URL: "https://a", Label: "a", Fingerprint: pin},
+		{URL: "https://b", Label: "b", Fingerprint: pin},
+		{URL: "https://c", Label: "c", Fingerprint: pin},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	// a: renamed by a page that knows nothing of pins. b: a page that sends a
+	// pin of its own. c: forgotten.
+	msg := applyAppSettings(appSettingsView{Mode: "remote", Presets: []remoteTarget{
+		{URL: "https://a", Label: "home"},
+		{URL: "https://b", Label: "b", Fingerprint: repin},
+	}})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	got := loadAppConfig().Presets
+	if len(got) != 2 {
+		t.Fatalf("presets = %+v, want a and b", got)
+	}
+	if got[0].Label != "home" || got[0].Fingerprint != pin {
+		t.Fatalf("a = %+v, want renamed and still pinned", got[0])
+	}
+	if got[1].Fingerprint != repin {
+		t.Fatalf("b = %+v, want the pin the save carried", got[1])
+	}
+}
+
 // catway's own save must not erase the app section it does not model.
 func TestCatwaySaveKeepsAppSection(t *testing.T) {
 	isolateHome(t)

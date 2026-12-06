@@ -27,8 +27,8 @@
 //   * catsClip — the native pasteboard (WKWebView cripples
 //     navigator.clipboard). A reply-capable handler, so the page's
 //     window.catsClipRead() is still a promise.
-//   * catsApp — the connect form's three fire-and-forget callbacks, in remote
-//     mode.
+//   * catsApp — the connect form's fire-and-forget callbacks, in remote mode,
+//     and the certificate trust page's (certpin.go).
 //   * catsBoot — the page's own startup phases, which the startup window shows
 //     as the last steps of the launch (splash_darwin.go). The page calls it
 //     only if it is there, so a browser is unaffected.
@@ -38,6 +38,7 @@
 // feature with no app-specific JS at all.
 
 #import <Cocoa/Cocoa.h>
+#import <Security/Security.h>
 #import <WebKit/WebKit.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,9 +124,13 @@ static void catsSetTitleGlobal(const char *cTitle) {
 static NSString *const kBridgeJS =
     @"window.catsClipWrite = (t) => window.webkit.messageHandlers.catsClip.postMessage({op:'write',text:String(t)});\n"
     @"window.catsClipRead  = ()  => window.webkit.messageHandlers.catsClip.postMessage({op:'read'});\n"
-    @"window.catsConnect = (u,l) => window.webkit.messageHandlers.catsApp.postMessage({op:'connect',url:String(u),label:String(l||'')});\n"
+    @"window.catsConnect = (u,l,f) => window.webkit.messageHandlers.catsApp.postMessage({op:'connect',url:String(u),label:String(l||''),fp:String(f||'')});\n"
     @"window.catsForget  = (u)   => window.webkit.messageHandlers.catsApp.postMessage({op:'forget',url:String(u)});\n"
     @"window.catsCancel  = ()    => window.webkit.messageHandlers.catsApp.postMessage({op:'cancel'});\n"
+    // The certificate trust page (certpin.go): pin the certificate it shows, or
+    // go back to the list of catways.
+    @"window.catsTrust   = (f)   => window.webkit.messageHandlers.catsApp.postMessage({op:'trust',fp:String(f||'')});\n"
+    @"window.catsPick    = ()    => window.webkit.messageHandlers.catsApp.postMessage({op:'pick'});\n"
     @"window.catsRestartBackend = () => window.webkit.messageHandlers.catsApp.postMessage({op:'restart'});\n"
     @"window.catsBoot = (p,d) => window.webkit.messageHandlers.catsBoot.postMessage({phase:String(p),detail:String(d||'')});\n"
     // The settings screen's app tab (33-settings.js): the launcher's own
@@ -309,8 +314,135 @@ static BOOL catsSameOrigin(NSURL *a, NSURL *b) {
     NSString *op = m[@"op"] ?: @"";
     NSString *url = m[@"url"] ?: @"";
     NSString *label = m[@"label"] ?: @"";
+    NSString *fp = m[@"fp"] ?: @"";
     catappConnectForm((char *)[op UTF8String], (char *)[url UTF8String],
-                      (char *)[label UTF8String]);
+                      (char *)[label UTF8String], (char *)[fp UTF8String]);
+}
+
+// --- certificate pinning --------------------------------------------------------
+//
+// The decision is Go's (certpin.go, which also draws the diagram); this is the
+// WebKit plumbing around it. WebKit raises a server-trust challenge for each
+// TLS connection a window makes — the page load, and the WebSocket the page
+// then opens — and without this method it applies its default evaluation, which
+// refuses catway's self-signed certificate and leaves a blank window.
+
+// Verdicts from catappServerTrust — keep in step with trustVerdict in certpin.go.
+enum {
+    kCatsTrustDefault = 0,
+    kCatsTrustPinned = 1,
+    kCatsTrustMismatch = 2,
+    kCatsTrustUnpinned = 3,
+};
+
+// catsLeafDER returns the server's own certificate (the chain's first entry)
+// as DER — what a pin is the SHA-256 of. Autoreleased; nil if the trust holds
+// no certificate.
+static NSData *catsLeafDER(SecTrustRef trust) {
+    SecCertificateRef leaf = NULL;
+    if (@available(macOS 12.0, *)) {
+        CFArrayRef chain = SecTrustCopyCertificateChain(trust);
+        if (chain && CFArrayGetCount(chain) > 0) {
+            leaf = (SecCertificateRef)CFRetain(CFArrayGetValueAtIndex(chain, 0));
+        }
+        if (chain) {
+            CFRelease(chain);
+        }
+    } else {
+        // The pre-12 spelling of the same read. Deprecated, not removed, and
+        // only reached on a system that has nothing newer.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        if (SecTrustGetCertificateCount(trust) > 0) {
+            SecCertificateRef c = SecTrustGetCertificateAtIndex(trust, 0);
+            leaf = c ? (SecCertificateRef)CFRetain(c) : NULL;
+        }
+#pragma clang diagnostic pop
+    }
+    if (!leaf) {
+        return nil;
+    }
+    CFDataRef der = SecCertificateCopyData(leaf);
+    CFRelease(leaf);
+    // Toll-free bridged; autorelease balances the Copy (this file is MRC).
+    return der ? [(NSData *)der autorelease] : nil;
+}
+
+typedef void (^CatsTrustReply)(NSURLSessionAuthChallengeDisposition, NSURLCredential *);
+
+// catsRefuseCertificate cancels the connection and puts the page explaining
+// why in its place. The page comes from Go BEFORE the cancel: building it ends
+// startup (certpin.go), so the failed navigation the cancel produces is not
+// then reported as a failed launch.
+//
+// The page is loaded on the next turn of the main queue rather than inline:
+// the navigation being refused is still in flight inside this callback, and a
+// new load started from here would race its teardown.
+static void catsRefuseCertificate(WKWebView *webView, NSURLProtectionSpace *space, NSData *der,
+                                  CatsTrustReply reply) {
+    @autoreleasepool {
+        char *html = catappTrustPage((char *)[space.host UTF8String], (int)space.port,
+                                     (void *)der.bytes, (int)der.length);
+        NSString *page = html ? [[[NSString alloc] initWithUTF8String:html] autorelease] : nil;
+        free(html); // catappTrustPage hands over a C.CString
+        reply(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
+        if (page) {
+            // The block's copy retains webView and page (MRC block semantics),
+            // so neither can go away before it runs.
+            dispatch_async(dispatch_get_main_queue(), ^{
+              [webView loadHTMLString:page baseURL:nil];
+            });
+        }
+    }
+}
+
+- (void)webView:(WKWebView *)webView
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+                    completionHandler:(CatsTrustReply)completionHandler {
+    NSURLProtectionSpace *space = challenge.protectionSpace;
+    SecTrustRef trust = space.serverTrust;
+    // Only the server's certificate is ours to judge. HTTP auth and client
+    // certificates keep WebKit's handling (catway asks for neither).
+    if (![space.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] || !trust) {
+        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+        return;
+    }
+    NSData *der = catsLeafDER(trust);
+    if (!der) {
+        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+        return;
+    }
+    int verdict = catappServerTrust((char *)[space.host UTF8String], (int)space.port,
+                                    (void *)der.bytes, (int)der.length);
+    switch (verdict) {
+    case kCatsTrustPinned:
+        // The pin replaces the chain and hostname checks: this exact
+        // certificate is the one the user chose to trust for this endpoint.
+        completionHandler(NSURLSessionAuthChallengeUseCredential,
+                          [NSURLCredential credentialForTrust:trust]);
+        return;
+    case kCatsTrustMismatch:
+        catsRefuseCertificate(webView, space, der, completionHandler);
+        return;
+    case kCatsTrustUnpinned:
+        // No pin: the system's evaluation decides, and only its failure turns
+        // into the trust page. Async, because evaluation can go to the network
+        // (revocation, fetching an intermediate) and this is the main thread.
+        // The result comes back on the main queue — the queue this is called
+        // on, as the API requires — where Go's state is safe to touch.
+        SecTrustEvaluateAsyncWithError(trust, dispatch_get_main_queue(),
+                                       ^(SecTrustRef t, bool ok, CFErrorRef err) {
+                                         if (ok) {
+                                             completionHandler(
+                                                 NSURLSessionAuthChallengePerformDefaultHandling, nil);
+                                         } else {
+                                             catsRefuseCertificate(webView, space, der, completionHandler);
+                                         }
+                                       });
+        return;
+    default:
+        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+    }
 }
 
 // --- navigation, as a startup signal --------------------------------------------

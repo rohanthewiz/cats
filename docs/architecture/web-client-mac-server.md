@@ -147,7 +147,8 @@ Consequences worth knowing:
 
 `--addr :8421` binds all interfaces by default. To make that safe:
 
-* `--tls` mints a self-signed certificate cached in `~/.config/cats`, with SANs
+* `--tls` mints a self-signed certificate cached in
+  `~/Library/Application Support/cats` (`~/.config/cats` on Linux), with SANs
   covering the hostname and every non-loopback interface IP — deliberately, so a
   LAN IP validates. It auto-renews within 30 days of expiry (825-day validity).
 * Keep `--auth password` and set the secret via `CATS_PASSWORD` or `--password`.

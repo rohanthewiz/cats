@@ -105,6 +105,62 @@ shared by every window, so re-launch is one click — and one login serves all o
 them — until the cookie's TTL expires, or until `catway` restarts, which
 invalidates outstanding sessions because the cookie signing key is per-process.
 
+## The server certificate
+
+`catway --tls` serves a self-signed certificate, and WebKit refuses one by
+default: no CA vouches for it. `Cats Client.app` **pins** it instead, as the
+phone app does (see [certificate pinning](../subsystems/auth-and-tls.md#certificate-pinning)),
+and checks every TLS connection a window makes against the pin: the page load
+and the WebSocket after it.
+
+```mermaid
+flowchart TD
+  C["a window connects to a saved catway"]
+  P{"pinned?"}
+  M{"certificate matches the pin?"}
+  S{"trusted by macOS<br/>(CA + hostname)?"}
+  OK["connect"]
+  FIRST["certificate page<br/>shows its SHA-256<br/>Trust this certificate"]
+  CHANGED["changed page<br/>pinned vs presented<br/>paste the new SHA-256"]
+  C --> P
+  P -->|"yes"| M
+  M -->|"yes"| OK
+  M -->|"no"| CHANGED
+  P -->|"no"| S
+  S -->|"yes"| OK
+  S -->|"no"| FIRST
+  FIRST -->|"trust"| OK
+  CHANGED -->|"matching paste"| OK
+```
+
+There are three ways to end up connected:
+
+* **Pin before connecting.** Run `catctl pair` on the server and paste its
+  `Cert SHA-256` line into the connect form's **Certificate SHA-256** field
+  (the colon form `openssl` prints works too). That catway never shows a
+  certificate page. `catctl pair` also prints a one-time code, which the
+  catway's login page accepts in place of the password.
+* **Pin on first connect.** Leave the field empty. The window shows the
+  certificate's SHA-256 where the catway would be. Compare it with
+  `catctl pair` on the server, then choose **Trust this certificate**. This is
+  trust on first use, like ssh's first-connect prompt, and it is only as good as
+  that comparison.
+* **Use a real certificate.** A catway serving one (your own `--tls-cert`, or
+  `tailscale cert` for its tailnet name) passes macOS's own checks and needs no
+  pin.
+
+When a pinned catway presents a different certificate, the window refuses it
+and shows both values. catway re-mints its own certificate within 30 days of
+expiry and when a new `--tls-san` is added, and an interceptor presents a
+different certificate too; the client cannot tell the two apart. So a click
+does not re-pin. Paste the new `Cert SHA-256` from `catctl pair` into the page,
+and the client pins it only if it is the certificate being presented.
+
+A pin belongs to the address and port, so every saved URL for that listener
+shares it. Clicking a saved catway keeps its pin, and a Settings save keeps it
+too. To drop a pin, forget the catway (✕ on the connect page, or **forget** in
+Settings) and connect again.
+
 ## Windows
 
 The thin client opens **native windows**, the same shell as
@@ -171,16 +227,20 @@ pasteboard is the only clipboard the user actually has.
 ```json
 {
   "mode": "remote",
-  "remote": { "url": "https://host.example:8421", "label": "home" },
+  "remote": { "url": "https://host.example:8421", "label": "home",
+              "fingerprint": "9147b480872ec0aa…" },
   "presets": [
-    { "url": "https://host.example:8421", "label": "home" },
+    { "url": "https://host.example:8421", "label": "home",
+      "fingerprint": "9147b480872ec0aa…" },
     { "url": "https://box.lan:8421", "label": "work" }
   ]
 }
 ```
 
 `remote` is where the window is pointing now; `presets` is everything the
-Connect menu offers, in the order they were added. Whatever the app opens on is
+Connect menu offers, in the order they were added. `fingerprint`, when present,
+is the catway's [pinned certificate](#the-server-certificate): 64 hex digits,
+the SHA-256 of the certificate's DER. Whatever the app opens on is
 folded into `presets` on launch, so a client that connected once before presets
 existed finds that catway in the menu rather than having to type it again.
 
@@ -274,6 +334,10 @@ self-signed certificate deliberately includes the hostname *and every
 non-loopback interface IP* in its SANs, precisely so a LAN or VPN address
 validates against it. Browsers still show a first-connect trust warning because
 there is no CA; supply your own PEMs with `--tls-cert` / `--tls-key` to avoid it.
+`Cats Client.app` pins the certificate instead (see
+[the server certificate](#the-server-certificate)). A pin skips the hostname
+check, so it also works through a VPN address the certificate was never minted
+for.
 
 A VPN or Tailscale is the recommended answer: it solves NAT traversal, it
 authenticates the transport, and `catway`'s own password remains a second layer.
@@ -323,7 +387,7 @@ tighten:
 |---------|---------|
 | Auth | `--auth password` (the default). Never `none` on a routable address. |
 | Secret source | `CATS_PASSWORD` or `--password` — deliberately *not* readable from `config.json`, so it never lands in a committed file |
-| Transport | `--tls`, ideally with your own certificate |
+| Transport | `--tls`, ideally with your own certificate; `Cats Client.app` pins a self-signed one |
 | Cookie | `hsess`, HMAC-signed with a per-process key, `HttpOnly`, `Secure` under TLS, `SameSite=Strict`, TTL from `session_ttl` (default 24h) |
 | WebSocket | strict same-origin, plus any `allowed_origins` entries |
 | Control socket | unix, `0600`, owner-only — **not** exposed over the network |

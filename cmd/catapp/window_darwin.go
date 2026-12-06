@@ -3,7 +3,7 @@
 package main
 
 /*
-#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit
+#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework Security
 #include <stdlib.h>
 
 // Defined in window_darwin.m — the native multi-window shell.
@@ -390,12 +390,14 @@ func catappClipRead() *C.char {
 	return C.CString(s)
 }
 
-// catappConnectForm receives the connect page's three callbacks (remote mode).
-// They are fire-and-forget: the form moves because of what this does, not
-// because of a return value.
+// catappConnectForm receives the thin client's page callbacks (remote mode):
+// the connect page's connect/forget/cancel, and the trust page's trust/pick
+// (certpin.go). They are fire-and-forget: the page moves because of what this
+// does, not because of a return value. cFP is the certificate fingerprint a
+// connect or a trust carries, "" otherwise.
 //
 //export catappConnectForm
-func catappConnectForm(cOp, cURL, cLabel *C.char) {
+func catappConnectForm(cOp, cURL, cLabel, cFP *C.char) {
 	op := C.GoString(cOp)
 	// The backend overlay's button shares this bridge. It is the one op that
 	// belongs to local mode, where there is no remote runtime, so it is routed
@@ -410,10 +412,16 @@ func catappConnectForm(cOp, cURL, cLabel *C.char) {
 	}
 	switch op {
 	case "connect":
-		r.connect(C.GoString(cURL), C.GoString(cLabel))
+		r.connect(C.GoString(cURL), C.GoString(cLabel), C.GoString(cFP))
 	case "forget":
 		r.forget(C.GoString(cURL))
 	case "cancel":
 		r.cancel()
+	case "trust":
+		r.trust(C.GoString(cFP))
+	case "pick":
+		// The trust page's way out. Not "cancel": going back to the current
+		// catway is exactly what just failed, and would show the page again.
+		r.showConnect()
 	}
 }

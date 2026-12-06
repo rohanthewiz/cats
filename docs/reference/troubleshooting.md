@@ -219,6 +219,25 @@ not open `<state_dir>/peer-grants.db`, which it logs as a warning at startup. A
 phone whose grant was revoked (`catctl device-grants` no longer lists it) is
 refused by design: pair it again.
 
+## Cats Client says the certificate has changed
+
+The catway you pinned is presenting a different certificate, so `Cats Client.app`
+refused it (see [the server certificate](../architecture/mac-client-linux-server.md#the-server-certificate)).
+The usual reason is benign: catway re-mints its self-signed certificate within
+30 days of expiry, and when a new `--tls-san` is added. Swapping
+`--tls-cert`/`--tls-key` changes it too.
+
+Check on the server before accepting it. Run `catctl pair` there and read the
+`Cert SHA-256` line:
+
+* If it matches **Presented now** on the page, paste it into the page and choose
+  **Pin the new certificate**.
+* If it does not match, something between you and the catway is presenting its
+  own certificate. Do not continue over that network.
+
+A page that asks you to **check** a certificate rather than saying it changed is
+the first-use prompt for a catway with no pin yet. The same comparison applies.
+
 ## `catctl` says the socket is missing
 
 ```bash

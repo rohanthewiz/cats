@@ -274,7 +274,7 @@ flowchart TD
   START["--tls, --tls-cert/--tls-key, --tls-san, or tls.enabled"]
   BYO{"operator PEMs given?"}
   USE["use them — cert and key must both be set"]
-  CACHE{"cached cert in ~/.config/cats?"}
+  CACHE{"cached cert in the config dir?"}
   EXP{"within 30 days of expiry?"}
   SAN{"covers every --tls-san?"}
   MINT["mint a self-signed ECDSA cert<br/>825-day validity<br/>SANs: hostname + every non-loopback<br/>interface IP + every --tls-san"]
@@ -294,8 +294,10 @@ flowchart TD
   REUSE --> SERVE
 ```
 
-Files: `catway-cert.pem` and `catway-key.pem` in `~/.config/cats`, the key written
-`0600` in a `0700` directory.
+Files: `catway-cert.pem` and `catway-key.pem` in the platform's user config
+directory (Go's `os.UserConfigDir`): `~/.config/cats` on Linux, and
+`~/Library/Application Support/cats` on macOS, the directory Cats.app's own state
+lives in. The key is written `0600` in a `0700` directory.
 
 The certificate must be written to disk because rweb loads certificates from
 files (`tls.LoadX509KeyPair`) — that is the entire reason `internal/gwtls`
@@ -305,6 +307,32 @@ The SANs deliberately include **every non-loopback interface IP**, so a LAN or V
 address validates against the auto-generated cert. Browsers still warn on first
 connect: there is no CA for a self-hosted tool. Supply your own PEMs to avoid the
 warning entirely.
+
+### Certificate pinning
+
+The cats clients do not need a CA, because they **pin** the certificate instead.
+A pin is the hex SHA-256 of the leaf certificate's DER: the value `catctl pair`
+prints as `Cert SHA-256`, and that `openssl x509 -noout -fingerprint -sha256`
+prints in colon form. Every client accepts either form.
+
+| Client | Where its pin comes from |
+|---|---|
+| the cats phone app | the `f` parameter of the `catctl pair` link it scans |
+| Cats Client.app | the connect form's **Certificate SHA-256** field, or the certificate page it shows on first connect ([Mode 2](../architecture/mac-client-linux-server.md#the-servers-certificate)) |
+| a peer catway | `fingerprint` on the peer, or the `cats://peer` link |
+| catway dialling a `tls://` cathost | `fingerprint` on the host |
+
+A pin **replaces** the chain and hostname checks rather than waiving them: the
+pinned certificate is accepted, and no other, whatever a CA would say. That is
+also why a certificate minted for the LAN still works through a VPN address that
+is not one of its SANs. With no pin, each client applies ordinary CA and
+hostname validation, which is right for a catway with a real certificate.
+
+A pin outlives the certificate it names. The auto-minted certificate is minted
+again within 30 days of expiry and whenever a new `--tls-san` is added, and
+every pinned client then refuses the new one until it is pinned again. Cats
+Client.app says so and asks for the new `Cert SHA-256` (see
+[Troubleshooting](../reference/troubleshooting.md#cats-client-says-the-certificate-has-changed)).
 
 `--tls-san` adds names the host cannot work out for itself — a LAN DNS name, or
 the hostname a relay will front:
