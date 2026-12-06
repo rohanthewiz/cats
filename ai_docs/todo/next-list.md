@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-085
+**Next ID:** N-090
 
 ## Open
 
@@ -79,6 +79,49 @@ window were dated by grepping every session doc.
   camera, which opens the app. Update `docs/subsystems/auth-and-tls.md`
   around line 389 to match, and the `renderPairing` test if it pins the
   sentence. The phone's camera path still works, so nobody is stuck.
+
+- **N-086** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
+  The docs still call the Mac app's settings `app.json` in about ten places:
+  `docs/getting-started.md`, `docs/reference/configuration.md`,
+  `docs/reference/cli.md`, `docs/architecture/choosing-a-topology.md`,
+  `docs/architecture/standalone-mac.md` and
+  `docs/architecture/mac-client-linux-server.md` (its `### app.json` section
+  and connect-flow diagram). Since `2ef1733` they are the `app` section of
+  `config.json` (`CATS_CONFIG` when that names a JSON file), and a legacy
+  `~/Library/Application Support/cats/app.json` is imported once
+  (`loadAppConfig`). `2026-1206-0038-cats-client-cert-pinning` added the `fingerprint` field to the stale
+  section rather than move it.
+
+- **N-087** · raised `2026-1206-0038-cats-client-cert-pinning` · value medium
+  `scratch-cats.sh` does not isolate catway's TLS certificate. catway keeps
+  its self-signed pair under `os.UserConfigDir()`, which on macOS is
+  `~/Library/Application Support/cats` whatever `XDG_CONFIG_HOME` says, so
+  a scratch catway started with `--tls` reads the live desk's certificate.
+  It would mint a new one there (and break the phone's pin) if the cached
+  one did not cover a `--tls-san` it was given. In `2026-1206-0038-cats-client-cert-pinning` it only read it:
+  the files were still dated Sep 2. Either give `up` a TLS mode that mints
+  into `<dir>`, or have `isolate` point `HOME` inside `<dir>`. Meanwhile the
+  safe recipe is `--tls-cert`/`--tls-key` with a scratch pair (an `openssl
+  req -x509 … -addext subjectAltName=IP:127.0.0.1` one works). Note it in
+  the skill's `references/live-checks.md` either way.
+
+- **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
+  `docs/architecture/choosing-a-topology.md` ("Mixing modes") still says
+  the orchestration seam cannot cross a network, because "catway dials a unix
+  socket". That stopped being true with remote-dream phase 4: catway attaches
+  `tls://` cathosts with a token and a pinned certificate, and phase 5
+  attaches and detaches them hot. The paragraph should point at `hosts:`
+  (`docs/reference/configuration.md#hosts`) instead.
+
+- **N-089** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
+  `remoteRuntime.save` (`cmd/catapp/main.go`) writes the whole in-memory
+  config, including the `Windows` list loaded at launch. `saveNow` keeps the
+  file's `Windows` current as windows move, but never updates `r.cfg`. So a
+  connect, forget or certificate trust writes the launch-time window layout
+  back over the newer one, and it stays that way until the next window move or
+  resize. `applyAppSettings` already re-reads the file and lays only its own
+  fields over it, and `save` should do the same for `Mode`, `Remote` and
+  `Presets`. Found by reading the code; not seen happen.
 
 ## Validate
 
@@ -376,6 +419,28 @@ and `raised`.
   request count `/stats` prints (expect it a little low, since side calls such
   as the next-speaker check are not recorded), and that a folded GEMINI shows
   "N reqs" in its heading.
+
+- **N-085** · raised `2026-1206-0038-cats-client-cert-pinning` · value medium
+  Hand check of Cats Client.app certificate pinning (`4da93c3`). The scratch
+  run covered the decisions: pinned, the page and its WebSocket connected;
+  unpinned and wrong-pin, refused with the right fingerprint. But the shell
+  had no Screen Recording permission, so no window was seen and no button was
+  clicked. With `make macapp-client` (`dist/Cats Client.app`, installs
+  nothing) against a catway on `--tls`, ideally over Tailscale from another
+  network:
+  - empty fingerprint field: the window shows "Check this catway's
+    certificate" with the same `Cert SHA-256` as `catctl pair` there;
+    **Trust this certificate** connects, and a relaunch connects with no
+    page;
+  - the connect form's **Certificate SHA-256** field with the colon form
+    `openssl` prints: connects with no page, and the row says "· pinned";
+  - a changed certificate (edit the pin in `config.json`'s `app` section to
+    another 64-hex value): the "changed" page; a wrong paste says so, and the
+    real one re-pins and connects;
+  - clicking a saved row keeps its name and pin, and a Settings › app save
+    (rename a catway) keeps the pin;
+  - **Choose another catway** reaches the connect page from both trust
+    pages.
 
 ## Roadmap
 
