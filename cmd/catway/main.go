@@ -13,7 +13,8 @@
 // /login and receive an HMAC-signed session cookie; headless clients present
 // the password as an Authorization: Bearer token. --tls serves HTTPS with an
 // auto-generated self-signed certificate (override with --tls-cert/--tls-key,
-// or extend its subject alternative names with --tls-san).
+// extend its subject alternative names with --tls-san, or keep it somewhere
+// other than the user config dir with --tls-dir).
 //
 // Build (same prerequisite as cmd/cathost — the vendored libghostty-vt,
 // built once via `make vt`):
@@ -36,7 +37,7 @@
 //	         [--hook-socket /tmp/cats-hooks.sock] \
 //	         [--auth password|none] [--password SECRET] [--session-ttl 24h] \
 //	         [--tls] [--tls-cert cert.pem] [--tls-key key.pem] [--tls-san NAME,…] \
-//	         [--lan-addr :8443] \
+//	         [--tls-dir DIR] [--lan-addr :8443] \
 //	         [--persist=false] [--state-dir DIR] [--push-url URL]
 //
 // --lan-addr opens a second listener for other devices beside --addr, always
@@ -108,6 +109,16 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "TLS private key PEM (implies --tls)")
 	tlsSANs := flag.String("tls-san", "",
 		"comma-separated extra names/IPs for the auto-generated certificate, e.g. cats.lan (implies --tls)")
+	// Flag only, like cathost's -tls-dir: it says where this process keeps an
+	// identity, not how the server behaves, so it has no config key. It exists
+	// because the default (os.UserConfigDir) ignores XDG_CONFIG_HOME on macOS,
+	// which left a second catway on the same machine (the cats skill's
+	// scratch-cats.sh) no way to stay off the live desk's certificate: a
+	// --tls-san the cached one lacked would re-mint it there and break every
+	// client that pinned it.
+	tlsDir := flag.String("tls-dir", "",
+		"directory for the auto-generated self-signed certificate (default: the user config dir's cats/; "+
+			"unused with --tls-cert/--tls-key; does not itself imply --tls)")
 	lanAddr := flag.String("lan-addr", "",
 		`second listener for other devices, always HTTPS and password-guarded whatever --auth/--tls say, e.g. ":8443" ("" = off)`)
 	persistOn := flag.Bool("persist", true, "persist and restore session state (WS3)")
@@ -365,7 +376,7 @@ func main() {
 	// a phone can pin the self-signed certificate on first use.
 	var certPath string
 	if tlsOn {
-		cert, keyPath, err := resolveTLS(eff.TLS.Cert, eff.TLS.Key, eff.TLS.SANs)
+		cert, keyPath, err := resolveTLS(eff.TLS.Cert, eff.TLS.Key, eff.TLS.SANs, *tlsDir)
 		if err != nil {
 			dlog.Fatalf("catway: tls: %v", err)
 		}
@@ -396,7 +407,7 @@ func main() {
 		lanGuard, err := buildLANGuard(guard, *password, effTTL, eff.AllowedOrigins, o.stateDir)
 		if err != nil {
 			dlog.Warnf("catway: LAN listener disabled: auth: %v", err)
-		} else if lan, err = startLAN(o, eff.LANAddr, eff.TLS, lanGuard); err != nil {
+		} else if lan, err = startLAN(o, eff.LANAddr, eff.TLS, *tlsDir, lanGuard); err != nil {
 			dlog.Warnf("catway: LAN listener at %s disabled: %v", eff.LANAddr, err)
 			lan = nil
 		}
@@ -747,10 +758,22 @@ func splitCSV(s string) []string {
 }
 
 // resolveTLS returns the cert/key PEM paths to serve: the operator's files if
-// both are given, otherwise an auto-generated self-signed pair cached under the
-// user config dir (~/.config/cats or the platform equivalent). sans are extra
-// names the generated certificate must cover; adding one re-mints it.
-func resolveTLS(certFlag, keyFlag string, sans []string) (certPath, keyPath string, err error) {
+// both are given, otherwise an auto-generated self-signed pair cached in dir,
+// or when dir is "" under the user config dir (~/.config/cats on Linux,
+// ~/Library/Application Support/cats on macOS). sans are extra names the
+// generated certificate must cover; adding one re-mints it.
+//
+// The default goes through os.UserConfigDir, not internal/config's
+// XDG-honouring configDir, and that is now load-bearing: every deployed desk
+// already has its pair there, and a client (the phone, Cats Client.app, a peer)
+// pins that pair's fingerprint. Following XDG_CONFIG_HOME instead would mint a
+// fresh pair, and break each of those pins, for anyone whose catway happens to
+// inherit the variable. dir is the explicit way to put it somewhere else.
+//
+// dir is ignored when operator PEMs are given, and silently: nothing is
+// minted anywhere in that case, so the caller's intent (keep the default
+// location untouched) is already met. scratch-cats.sh passes it every time.
+func resolveTLS(certFlag, keyFlag string, sans []string, dir string) (certPath, keyPath string, err error) {
 	if certFlag != "" && keyFlag != "" {
 		// Say so rather than ignoring them. The operator asked for a name to be
 		// covered; silence here reads as "done" and the trust warning that
@@ -764,11 +787,13 @@ func resolveTLS(certFlag, keyFlag string, sans []string) (certPath, keyPath stri
 	if certFlag != "" || keyFlag != "" {
 		return "", "", fmt.Errorf("--tls-cert and --tls-key must be given together")
 	}
-	cfgDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", "", fmt.Errorf("locate config dir: %w", err)
+	if dir == "" {
+		cfgDir, err := os.UserConfigDir()
+		if err != nil {
+			return "", "", fmt.Errorf("locate config dir: %w", err)
+		}
+		dir = filepath.Join(cfgDir, "cats")
 	}
-	dir := filepath.Join(cfgDir, "cats")
 	certPath, keyPath, err = gwtls.EnsureSelfSigned(dir, sans)
 	if err != nil {
 		return "", "", err

@@ -2,9 +2,11 @@
 # scratch-cats.sh — a throwaway cathost + catway for checking a change live,
 # fully isolated from the cats instance the current session may be running in.
 #
-#   scratch-cats.sh up   <dir> [port]   build into <dir>/bin, start both daemons
-#   scratch-cats.sh env  <dir>          print `export` lines for catctl (eval them)
-#   scratch-cats.sh down <dir>          stop the two daemons this script started
+#   scratch-cats.sh up   <dir> [port [catway-flag…]]  build into <dir>/bin, start both daemons
+#   scratch-cats.sh env  <dir>                        print `export` lines for catctl (eval them)
+#   scratch-cats.sh down <dir>                        stop the two daemons this script started
+#
+#   e.g. scratch-cats.sh up "$S" 8532 --tls --tls-san scratch.test
 #
 # Design notes:
 #
@@ -14,6 +16,23 @@
 #   --auth none and --hook-socket none. Nothing reaches ~/.config/cats,
 #   ~/.local/state/cats or the real control socket, so the user's live session
 #   cannot see this instance and vice versa.
+#
+# * The TLS pair is the exception the environment cannot reach, so it is
+#   handled by flag. catway caches its self-signed certificate under
+#   os.UserConfigDir, which on macOS is ~/Library/Application Support/cats
+#   whatever XDG_CONFIG_HOME says, and that pair is the one the user's phone
+#   and Cats Client.app have pinned. A scratch catway given --tls (or
+#   --lan-addr, which is always HTTPS) would read it, and one given a
+#   --tls-san it lacks would re-mint it there and break every pin. `up`
+#   therefore always passes --tls-dir <dir>/tls, which costs nothing when TLS
+#   is off and makes any TLS mode mint and read inside <dir>. Pointing HOME
+#   into <dir> would also have worked, but HOME reaches much further: pane
+#   shells would lose the user's rc files, and the usage sidebar, the start
+#   directory and theme loading would all change under the check.
+#
+# * Extra arguments after the port go to catway after the script's own flags.
+#   Go's flag package keeps the last value given, so they can also override
+#   one of them (e.g. --auth password to test the login page).
 #
 # * Socket paths are absolute when they fit, relative when they do not.
 #   macOS caps a unix socket path (sun_path) at 104 bytes including the NUL,
@@ -41,14 +60,23 @@
 #     config.json                   minimal CATS_CONFIG (catway refuses a missing one)
 #     xdg/{config,state,data,cache} XDG roots
 #     plugins/  catsbin/  wt/       CATS_PLUGINS_DIR, CATS_BIN_DIR, worktrees
+#     tls/                          catway --tls-dir (created on first TLS use)
 set -euo pipefail
 
-usage() { sed -n '5,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ $# -ge 2 ] || usage
 cmd=$1
 dir=$2
-port=${3:-8532}
+shift 2
+# What is left in "$@" after the port is passed to catway verbatim. "$@" is
+# used directly rather than copied into an array: macOS's bash is 3.2, where
+# expanding an empty array under `set -u` is an "unbound variable" error.
+port=8532
+if [ $# -gt 0 ]; then
+  port=$1
+  shift
+fi
 
 # The repo root is four levels above this script (.claude/skills/cats/scripts).
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
@@ -128,14 +156,27 @@ EOF
   for _ in $(seq 50); do [ -S h.sock ] && break; sleep 0.1; done
   [ -S h.sock ] || { echo "cathost did not come up; see $dir/cathost.log" >&2; exit 1; }
 
+  # --tls-dir: see the TLS note at the top. Passed whether or not TLS is
+  # asked for, since the config file can turn it on too (server.tls,
+  # server.lan_addr) and the flag must already be there when it does.
   bin/catway --addr "127.0.0.1:$port" --auth none --persist=false \
     --hook-socket none --socket "$hsock" --control-socket "$csock" \
-    --state-dir "$dir/xdg/state/cats" >catway.log 2>&1 &
+    --state-dir "$dir/xdg/state/cats" --tls-dir "$dir/tls" "$@" >catway.log 2>&1 &
   echo $! >catway.pid
   for _ in $(seq 100); do [ -S c.sock ] && break; sleep 0.1; done
   [ -S c.sock ] || { echo "catway did not come up; see $dir/catway.log" >&2; exit 1; }
 
-  echo "scratch cats up: http://127.0.0.1:$port  (logs: $dir/{cathost,catway}.log)"
+  # The control socket opens before the TLS pair is resolved, so wait for
+  # catway's own "serving at" line: it carries the real scheme, which the
+  # extra flags or the config may have made https.
+  url=
+  for _ in $(seq 50); do
+    url=$(sed -n 's/.*catway: serving at \([^ ]*\).*/\1/p' catway.log | head -n 1)
+    [ -n "$url" ] && break
+    sleep 0.1
+  done
+  echo "scratch cats up: ${url:-http://127.0.0.1:$port}  (logs: $dir/{cathost,catway}.log)"
+  [ ! -d "$dir/tls" ] || echo "TLS pair: $dir/tls (scratch, not the live desk's)"
   echo "drive it with:  eval \"\$($0 env $dir)\" && catctl panes"
   ;;
 

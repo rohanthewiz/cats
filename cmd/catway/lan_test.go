@@ -140,7 +140,7 @@ func TestStartLANServesTLSBehindTheGuard(t *testing.T) {
 	// address (it is what pairing advertises), so with ":0" the test would have
 	// no port to dial.
 	addr := freeLoopbackAddr(t)
-	lan, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, g)
+	lan, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, "", g)
 	if err != nil {
 		t.Fatalf("startLAN on %s: %v", addr, err)
 	}
@@ -224,10 +224,10 @@ func TestStartLANReportsABusyPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := freeLoopbackAddr(t)
-	if _, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, g); err != nil {
+	if _, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, "", g); err != nil {
 		t.Fatalf("first startLAN: %v", err)
 	}
-	if _, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, g); err == nil {
+	if _, err := startLAN(o, addr, config.TLS{Cert: certPath, Key: keyPath}, "", g); err == nil {
 		t.Fatal("second startLAN on a held port reported success")
 	}
 }

@@ -53,8 +53,13 @@ function chromePath() {
  *
  * --remote-debugging-port=0 lets Chrome choose a free port and write it to
  * <dir>/DevToolsActivePort, so two checks never collide on a fixed port.
+ *
+ * args are extra Chrome flags, appended before the start URL. The case they
+ * exist for is a scratch catway under --tls: its certificate is self-signed,
+ * and a private profile has nowhere to remember a click-through, so the page
+ * needs ["--ignore-certificate-errors"] to load at all.
  */
-export async function openPage(url, { dir, width = 1400, height = 900, scale = 2 } = {}) {
+export async function openPage(url, { dir, width = 1400, height = 900, scale = 2, args = [] } = {}) {
   if (!dir) throw new Error("cdp: openPage needs { dir } for Chrome's user-data-dir");
   mkdirSync(dir, { recursive: true });
   const portFile = join(dir, "DevToolsActivePort");
@@ -64,6 +69,7 @@ export async function openPage(url, { dir, width = 1400, height = 900, scale = 2
     "--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
     `--user-data-dir=${dir}`, "--remote-debugging-port=0",
     `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`,
+    ...args,
     "about:blank",
   ], { stdio: "ignore" });
 

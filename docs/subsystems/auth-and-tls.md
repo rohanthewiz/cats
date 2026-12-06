@@ -297,7 +297,19 @@ flowchart TD
 Files: `catway-cert.pem` and `catway-key.pem` in the platform's user config
 directory (Go's `os.UserConfigDir`): `~/.config/cats` on Linux, and
 `~/Library/Application Support/cats` on macOS, the directory Cats.app's own state
-lives in. The key is written `0600` in a `0700` directory.
+lives in. The key is written `0600` in a `0700` directory. `--tls-dir DIR` keeps
+the pair in `DIR` instead.
+
+On macOS that directory does not follow `XDG_CONFIG_HOME`, unlike the config
+file and the rest of `~/.config/cats`. It is left that way on purpose: every
+client has pinned the pair where it already is, and a catway that moved it would
+mint a new one. So a second catway on the same machine, a test or scratch
+instance for example, shares the desk's pair unless it is given its own
+`--tls-dir`. With a `--tls-san` the pair lacks, it would mint over the desk's
+pair and break every pin. The repo's scratch-instance script
+(`.claude/skills/cats/scripts/scratch-cats.sh`) always passes `--tls-dir` for
+this reason. `cathost -tls-dir` does the same job for a `tls://` cathost, whose
+pair is kept in `cathost-tls/` under the same directory.
 
 The certificate must be written to disk because rweb loads certificates from
 files (`tls.LoadX509KeyPair`) — that is the entire reason `internal/gwtls`

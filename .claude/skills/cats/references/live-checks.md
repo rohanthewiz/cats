@@ -31,6 +31,9 @@ What `up` gives you:
   cats-todo clone.
 - `$S/config.json` is a minimal config (catway refuses a missing one). Add keys
   to it to test config behaviour, such as `"panes": {"autoclose_exited": "30s"}`.
+- Arguments after the port go to catway, after the script's own flags, so they
+  can also override one: `up "$S" 8532 --auth password` tests the login page.
+- `--tls-dir $S/tls`, always. See [TLS on a scratch catway](#tls-on-a-scratch-catway).
 - Logs in `$S/cathost.log` and `$S/catway.log`. Read them when something does
   not appear.
 - The bash `eval` runs in **one** shell. Each Bash tool call is a new shell,
@@ -39,6 +42,47 @@ What `up` gives you:
 
 Stop it with `$SKILL/scratch-cats.sh down "$S"`. That stops only the two PIDs
 `up` recorded. Do this before ending the session.
+
+### TLS on a scratch catway
+
+```bash
+$SKILL/scratch-cats.sh up "$S" 8532 --tls --tls-san scratch.test
+```
+
+This prints an `https://` URL and mints a self-signed pair into `$S/tls`.
+`down`/`up` reuses that pair, so a pin taken from it holds across restarts.
+`curl` needs `-k`, and `openPage` needs
+`{ args: ["--ignore-certificate-errors"] }`, since the certificate is
+self-signed.
+`echo | openssl s_client -connect 127.0.0.1:8532 | openssl x509 -noout
+-fingerprint -sha256` shows which certificate is being served.
+
+The reason for `--tls-dir`: catway caches its pair under `os.UserConfigDir()`.
+On macOS that is `~/Library/Application Support/cats`, whatever
+`XDG_CONFIG_HOME` says, so isolation by environment does not reach it, and it
+holds the live desk's `catway-cert.pem`, the one the phone and Cats Client.app
+have pinned. Without the flag, a scratch catway with TLS on (`--tls`,
+`--tls-san`, `--lan-addr`, or `server.tls` in the config) would serve that pair.
+With a `--tls-san` the pair lacks, it would mint a new one over it and break
+every pin.
+
+Two more cases:
+
+- **Any catway or cathost started by hand** for a check, outside the script,
+  needs the same: `catway --tls-dir "$S/tls"` and `cathost -tls-dir
+  "$S/cathost-tls"` (a `tls://` cathost keeps its own pair in
+  `…/cats/cathost-tls` by default). Or give catway a scratch pair of its own,
+  which `--tls-dir` then ignores:
+
+  ```bash
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 \
+    -subj /CN=scratch -addext subjectAltName=IP:127.0.0.1 \
+    -keyout "$S/key.pem" -out "$S/cert.pem"
+  … --tls-cert "$S/cert.pem" --tls-key "$S/key.pem"
+  ```
+- **Checking that nothing touched the live pair:** `stat -f '%Sm'
+  ~/Library/Application\ Support/cats/catway-cert.pem` should give the same
+  date before and after.
 
 ## 2. Drive it from catctl
 
@@ -115,6 +159,10 @@ spelled out for the user.
   dirs, and in that mode in-pane catctl only works from a pane whose cwd is
   `$S`. Use a shorter `$S` to avoid it.
 - `FATAL … config file … not found` means `CATS_CONFIG` names a missing file.
+- A path not covered by `XDG_*` is not isolated. On macOS that means
+  `os.UserConfigDir()` (`~/Library/Application Support`). catway's TLS pair is
+  the one cats writes there, and `--tls-dir` handles it (above). The path
+  picker's recents read cdx's state there, read-only.
 - Inside scratch panes the shell is the user's own (their real `HOME` and
   rc files), so prompts and aliases look like theirs. That is expected.
 - The USAGE sidebar reads the user's real agent usage files, read-only.

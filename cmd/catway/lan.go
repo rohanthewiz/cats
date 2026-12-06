@@ -111,8 +111,11 @@ func buildLANGuard(main *authGuard, password string, ttl time.Duration, allowedO
 // the listener exists, and returns an error instead when it cannot bind. errc
 // is buffered so that the goroutine can finish without a reader, which happens
 // at shutdown, when Run returns nil long after startLAN has returned.
-func startLAN(o *orch, addr string, tlsCfg config.TLS, g *authGuard) (*lanListener, error) {
-	certPath, keyPath, err := resolveTLS(tlsCfg.Cert, tlsCfg.Key, tlsCfg.SANs)
+//
+// tlsDir is --tls-dir, passed through to resolveTLS so that both listeners
+// read (and, if they must, mint) the same pair: the same pin on each.
+func startLAN(o *orch, addr string, tlsCfg config.TLS, tlsDir string, g *authGuard) (*lanListener, error) {
+	certPath, keyPath, err := resolveTLS(tlsCfg.Cert, tlsCfg.Key, tlsCfg.SANs, tlsDir)
 	if err != nil {
 		return nil, fmt.Errorf("tls: %w", err)
 	}

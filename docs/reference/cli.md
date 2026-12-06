@@ -27,7 +27,7 @@ catway [--config PATH] [--addr :8421] [--socket /tmp/cats-cathost.sock]
        [--control-socket PATH] [--hook-socket PATH]
        [--auth password|none] [--password SECRET] [--session-ttl 24h]
        [--allowed-origins a,b] [--tls] [--tls-cert PEM] [--tls-key PEM]
-       [--tls-san NAME,IP] [--lan-addr :8443]
+       [--tls-san NAME,IP] [--tls-dir DIR] [--lan-addr :8443]
        [--persist=false] [--state-dir DIR] [--push-url URL]
 ```
 
@@ -45,6 +45,7 @@ catway [--config PATH] [--addr :8421] [--socket /tmp/cats-cathost.sock]
 | `--tls` | off | auto self-signed unless cert/key given |
 | `--tls-cert` / `--tls-key` | — | both required together; either implies `--tls` |
 | `--tls-san` | — | comma-separated extra names/IPs for the **auto-generated** cert; implies `--tls`. Adding one re-mints |
+| `--tls-dir` | user config dir `/cats` | where the **auto-generated** cert is cached (minted on first use). Does not imply `--tls`; unused with `--tls-cert`/`--tls-key`. Flag only, like `cathost -tls-dir`. Moving it gives clients a new certificate to pin |
 | `--lan-addr` | — | a second listener for other devices: always HTTPS and password-guarded, whatever `--auth` says. `catctl pair` advertises it. See [the LAN listener](../subsystems/auth-and-tls.md#the-lan-listener) |
 | `--persist` | `true` | |
 | `--state-dir` | `$XDG_STATE_HOME/cats` | |
