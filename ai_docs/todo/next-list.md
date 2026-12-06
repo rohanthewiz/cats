@@ -92,19 +92,6 @@ window were dated by grepping every session doc.
   (`loadAppConfig`). `2026-1206-0038-cats-client-cert-pinning` added the `fingerprint` field to the stale
   section rather than move it.
 
-- **N-087** · raised `2026-1206-0038-cats-client-cert-pinning` · value medium
-  `scratch-cats.sh` does not isolate catway's TLS certificate. catway keeps
-  its self-signed pair under `os.UserConfigDir()`, which on macOS is
-  `~/Library/Application Support/cats` whatever `XDG_CONFIG_HOME` says, so
-  a scratch catway started with `--tls` reads the live desk's certificate.
-  It would mint a new one there (and break the phone's pin) if the cached
-  one did not cover a `--tls-san` it was given. In `2026-1206-0038-cats-client-cert-pinning` it only read it:
-  the files were still dated Sep 2. Either give `up` a TLS mode that mints
-  into `<dir>`, or have `isolate` point `HOME` inside `<dir>`. Meanwhile the
-  safe recipe is `--tls-cert`/`--tls-key` with a scratch pair (an `openssl
-  req -x509 … -addext subjectAltName=IP:127.0.0.1` one works). Note it in
-  the skill's `references/live-checks.md` either way.
-
 - **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
   `docs/architecture/choosing-a-topology.md` ("Mixing modes") still says
   the orchestration seam cannot cross a network, because "catway dials a unix
@@ -493,6 +480,17 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-087** · raised `2026-1206-0038-cats-client-cert-pinning` ·
+  closed 2026-12-06, `2026-1206-0056-scratch-catway-tls-dir`. catway gained
+  `--tls-dir` (flag only, like cathost's `-tls-dir`), and `scratch-cats.sh up`
+  always passes `--tls-dir <dir>/tls`, so any TLS mode mints and reads inside
+  the scratch dir (`020fd5b`). `up` also takes extra catway flags after the
+  port, and `cdp.mjs`'s `openPage` takes Chrome args for a self-signed page.
+  Checked live: `up --tls --tls-san scratch.test` served a pair minted in
+  `<dir>/tls`, and the live `catway-cert.pem` kept its Sep 2 date and hash.
+  The skill's `references/live-checks.md` has a TLS section with the
+  hand-started and `openssl` cases.
 
 - **N-082** · raised `2026-1204-1104-fold6-wifi-tls-lan-listener` ·
   closed 2026-12-05, `2026-1205-0838-fold6-qr-pairing-validated`. Device
