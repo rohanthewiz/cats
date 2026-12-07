@@ -27,7 +27,7 @@ Other useful targets:
 make local       # install the three binaries into ~/bin
 make check       # everything CI runs: fmt, vet, untagged tests, tagged race tests
 make dist        # release tarball for this host's OS/arch into dist/
-make macapp      # dist/Cats.app        (self-contained, mode 1)
+make macapp      # dist/Cats.app        (self-contained, mode 1), installed to /Applications or ~/Applications
 make macapp-client  # dist/Cats Client.app (thin client, mode 2)
 ```
 

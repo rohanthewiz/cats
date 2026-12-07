@@ -224,6 +224,16 @@ flowchart TD
 `make macapp` depends on `binaries` for the daemons; the script **copies** them
 rather than building them, so `make vt` must have run first.
 
+`make macapp` then installs the bundle to `APP_DEST`. That is `/Applications`
+when your account can write it (an admin account can), and `~/Applications`
+otherwise, so a non-admin account on a managed Mac needs no sudo. To choose the
+folder yourself, use `make macapp APP_DEST=/some/dir` or set `APP_DEST` in the
+environment. The `macapp-dest` step checks the folder *before* the build. It
+also warns if a second `Cats.app` is in the other folder, because
+LaunchServices may then open either copy. Don't run `sudo make macapp`: it
+builds as root and leaves root-owned files in `bin/`, `~/bin` and the Go
+cache.
+
 `catapp` itself is always built here with plain `go build` — cgo on for WebKit,
 **no** `-tags ghostty`, and `-ldflags "-X main.defaultMode=…"`.
 

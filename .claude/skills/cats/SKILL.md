@@ -27,7 +27,8 @@ this shell is a pane of the user's live instance (process chain: claude → zsh 
   is the user's to run. Build and install it if the task calls for that, then
   list exactly what to click under "Left for the user" in the session doc.
 - `make local` and `make macapp` replace the user's installed `~/bin` daemons
-  and `/Applications/Cats.app`. Both swap files safely under a running process,
+  and the installed `Cats.app` (`/Applications`, or `~/Applications` when this
+  account cannot write `/Applications`). Both swap files safely under a running process,
   but they are installs. Run them only when the task is to ship or validate a
   build, and say that you did.
 

@@ -50,7 +50,7 @@ STAMP     := -ldflags "-X $(STAMP_PKG).hash=$(GIT_HASH) -X $(STAMP_PKG).subjectB
 PKGS := ./... ./buildbadge/...
 
 .PHONY: all vt vt-fresh build build-pinned test jstest build-ghostty test-ghostty race-ghostty binaries \
-        local dist macapp macapp-client fmt-check vet vet-ghostty check clean
+        local dist macapp macapp-dest macapp-client fmt-check vet vet-ghostty check clean
 
 all: binaries
 
@@ -185,11 +185,53 @@ APP_ID        := dev.cats.app
 APP_CLIENT_ID := dev.cats.client
 
 # Where `macapp` installs the finished bundle. /Applications is root:admin with
-# group write, so an admin account needs no sudo; a non-admin one does
-# (`sudo make macapp` — or point this at ~/Applications, which needs no
-# privilege at all). One destination only: a second registered copy of
-# $(APP_ID) makes "which build launches" a LaunchServices coin toss.
-APP_DEST := /Applications
+# group write, so an admin account needs no sudo. A non-admin account cannot
+# write it at all. Managed Macs commonly take users out of `admin` and grant
+# privilege per request instead. That failure used to surface only as a bare
+# `cp: Permission denied` after a full build. So the default is /Applications
+# when this account can write it, and ~/Applications otherwise.
+# LaunchServices, Spotlight and Finder treat ~/Applications as a real app
+# folder, and it needs no privilege.
+#
+# `sudo make macapp` is not the way around a non-admin account. It runs the
+# whole build as root, which leaves root-owned files in bin/, $(LOCAL_BIN) and
+# the Go build cache, and the next unprivileged build cannot overwrite them.
+#
+# Overridable like LOCAL_BIN: from the command line
+# (`make macapp APP_DEST=/some/dir`) or the environment. The origin test is what
+# `?=` does, but it keeps `:=` so the probe runs once per make rather than on
+# every expansion inside the recipe.
+#
+# One destination only: a second registered copy of $(APP_ID) makes "which
+# build launches" a LaunchServices coin toss. macapp-dest warns when another
+# copy is left in the other folder.
+ifeq ($(origin APP_DEST),undefined)
+APP_DEST := $(if $(shell test -w /Applications && echo w),/Applications,$(HOME)/Applications)
+endif
+
+# Preflight for macapp, listed first among its prerequisites so it runs before
+# the minute-plus build, not after. Only the final copy needs the destination,
+# but that copy is the step that fails. `mkdir -p` covers an account that has
+# never had a ~/Applications. The writability test matters only for an explicit
+# APP_DEST, because the default is already one this account can write.
+#
+# The duplicate check compares with -ef (same inode), not with string equality,
+# so a trailing slash or a symlinked path in APP_DEST is not reported as a
+# second copy. A copy that does not exist yet never matches, which is right: in
+# that case any existing Cats.app is the other one.
+macapp-dest:
+	@mkdir -p "$(APP_DEST)" 2>/dev/null; \
+	if [ ! -w "$(APP_DEST)" ]; then \
+	  echo "error: $(APP_DEST) is not writable by $$(id -un) (not in the admin group?)"; \
+	  echo "  install per-user instead:  make macapp APP_DEST=\$$HOME/Applications"; \
+	  exit 1; \
+	fi
+	@for other in "/Applications/Cats.app" "$(HOME)/Applications/Cats.app"; do \
+	  if [ -e "$$other" ] && ! [ "$$other" -ef "$(APP_DEST)/Cats.app" ]; then \
+	    echo "warning: another Cats.app is installed at $$other."; \
+	    echo "  LaunchServices may open either copy; remove the one you do not use."; \
+	  fi; \
+	done
 
 # macapp (Variant 1, self-contained): launcher + the three static ghostty daemons
 # → dist/Cats.app. Runs fully local. Depends on `binaries` for the daemons; the
@@ -207,7 +249,7 @@ APP_DEST := /Applications
 # filesystem) so the swap is a rename. Removing the bundle of a *running* app is
 # safe — the live process holds its inodes and keeps going; it simply is not the
 # version on disk until relaunched, which is what the printed version is for.
-macapp: binaries local
+macapp: macapp-dest binaries local
 	scripts/build-macapp.sh self "Cats" $(APP_ID) $(VERSION)
 	@echo "==> installing to $(APP_DEST)/Cats.app"
 	@rm -rf "$(APP_DEST)/Cats.app.new"
