@@ -434,7 +434,7 @@ Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
 - **N-084** · raised `2026-1205-1611-cats` ·
-  closed 2026-12-08, `@SESSDOC@`. `renderPairing`'s hint now
+  closed 2026-12-08, `2026-1208-0048-n080-n089-n084-ctrlv-pinned-paste-client-save-pair-hint`. `renderPairing`'s hint now
   names both ways in: "Scan it in the cats app (pair screen › Scan QR code) or
   with the phone's camera, which opens the app." The comment says why the
   button is named exactly. `TestRenderPairing` now checks the hint carries
@@ -444,7 +444,7 @@ so they are not carried.
   was not run.
 
 - **N-089** · raised `2026-1206-0038-cats-client-cert-pinning` ·
-  closed 2026-12-08, `@SESSDOC@`. `remoteRuntime.save` now
+  closed 2026-12-08, `2026-1208-0048-n080-n089-n084-ctrlv-pinned-paste-client-save-pair-hint`. `remoteRuntime.save` now
   re-reads the file and lays only `Mode`, `Remote` and `Presets` over it, as
   `applyAppSettings` does, so a connect, forget or certificate trust no longer
   writes the launch-time window layout over the one `saveNow` kept current.
@@ -453,7 +453,7 @@ so they are not carried.
   it fails on the old `save` with the launch layout back in the file.
 
 - **N-080** · raised `2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap` ·
-  closed 2026-12-08, `@SESSDOC@`. cats-todo `a5be74c`: every
+  closed 2026-12-08, `2026-1208-0048-n080-n089-n084-ctrlv-pinned-paste-client-save-pair-hint`. cats-todo `a5be74c`: every
   field is built by `newTextInput`/`newTextArea`, which switch the library's
   `KeyMap.Paste` off, and `pasteKey` turns a ctrl+v that reaches a field into
   a `tea.PasteMsg` read through `readClipboardText`. It sits where each screen
