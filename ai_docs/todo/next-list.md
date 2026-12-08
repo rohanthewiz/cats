@@ -416,7 +416,7 @@ Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
 - **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` ·
-  closed 2026-12-08, `@SESSDOC@`. `choosing-a-topology.md`'s
+  closed 2026-12-08, `2026-1208-0051-n086-n088-app-section-docs-seam-crosses-network`. `choosing-a-topology.md`'s
   "Mixing modes" no longer says the orchestration seam cannot cross a network.
   Its old closing paragraph is now a third combination, **Panes on another
   machine**: extra cathosts under
@@ -425,7 +425,7 @@ so they are not carried.
   detached live with `catctl attach-host`/`detach-host`.
 
 - **N-086** · raised `2026-1206-0038-cats-client-cert-pinning` ·
-  closed 2026-12-08, `@SESSDOC@`. Every doc that called the
+  closed 2026-12-08, `2026-1208-0051-n086-n088-app-section-docs-seam-crosses-network`. Every doc that called the
   Mac app's settings `app.json` now calls them the `app` section of
   `config.json` (`CATS_CONFIG` when that names a JSON file): getting-started's
   and configuration.md's path tables, cli.md's `catapp` entry (which also
