@@ -111,7 +111,9 @@ is, and only from this header, never from a cookie.
 ### Device pairing
 
 `catctl pair` puts a **single-use, five-minute grant** on screen as a QR code so a
-phone can join without anyone typing the password into it.
+phone can join without anyone typing the password into it. The cats app scans it
+itself (**Scan QR code** on its pair screen); the phone's camera works too, by
+handing the `cats://` link to the app.
 
 ```
 catctl pair ──socket──▶ IssuePairToken ──▶ token (5 min, single use)
@@ -426,7 +428,8 @@ To reach Cats.app from a phone, set the key in `~/.config/cats/config.json`:
 
 Then restart catway. Cats.app relaunches it with the same arguments, the new
 one reads the key, and the panes survive, because they live in cathost. Run
-`catctl pair` in a pane and scan the code with the cats app.
+`catctl pair` in a pane and scan the code with the cats app (**Scan QR code**
+on its pair screen), or with the phone's camera, which opens the app.
 
 Pick a port outside Cats.app's own `8422`–`8431` band.
 

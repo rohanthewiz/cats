@@ -107,6 +107,10 @@ func TestRenderPairing(t *testing.T) {
 		info.Fingerprint,
 		"in 5m0s",
 		"single use",
+		// Both ways to scan, the in-app one by its exact label: a hint that
+		// misnames the button sends people looking for one that is not there.
+		"Scan QR code",
+		"camera",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("render is missing %q", want)

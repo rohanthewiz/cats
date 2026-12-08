@@ -642,7 +642,8 @@ shell you open. See [Plugins](../subsystems/plugins.md#shell-completion).
 
 Mints a **single-use, five-minute** device-pairing grant and prints it as a QR
 code plus a `cats://pair?…` link. Scan it to join a phone without typing the
-access password into it.
+access password into it: with **Scan QR code** on the cats app's pair screen, or
+with the phone's camera, which opens the app.
 
 ```bash
 catctl pair                 # the scannable code

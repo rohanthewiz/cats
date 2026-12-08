@@ -208,11 +208,16 @@ func renderPairing(info ctlproto.PairInfo, now time.Time, color bool) string {
 	if code, err := qr.Encode(uri); err == nil {
 		b.WriteString(code.Terminal(qr.TerminalOptions{Color: color, Indent: "  "}))
 		b.WriteByte('\n')
-		// The phone's own camera does the scanning: it reads the cats:// link
-		// and hands it to the app, which fills its Pairing link field (the app
-		// has no scanner of its own yet). Naming the app as the scanner sent
-		// people looking for a scan button that does not exist.
-		b.WriteString("  Scan with the phone's camera (it opens the cats app), or open this link on the device:\n\n")
+		// Two ways to scan, and the hint names both. The cats app has its own
+		// scanner now: **Scan QR code** on its pair screen (cats-mobile
+		// c7d161d, on grmob's core.OnBarcode). The phone's camera still works
+		// too: it reads the cats:// link and hands it to the app, which fills
+		// its Pairing link field. The button is named exactly as the app labels
+		// it, because before the scanner existed a hint that said "scan with
+		// the app" sent people looking for a button that was not there, and a
+		// vaguer name now would send them looking for the wrong one.
+		b.WriteString("  Scan it in the cats app (pair screen › Scan QR code) or with the phone's\n" +
+			"  camera, which opens the app. Or open this link on the device:\n\n")
 	} else {
 		b.WriteString("  Open this link on the device (too long to render as a code):\n\n")
 	}
