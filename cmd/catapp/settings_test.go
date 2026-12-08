@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rohanthewiz/cats/internal/config"
@@ -125,5 +126,49 @@ func TestCatwaySaveKeepsAppSection(t *testing.T) {
 	}
 	if got := loadAppConfig(); got.Mode != "remote" {
 		t.Fatalf("app section clobbered by catway's save: %+v", got)
+	}
+}
+
+// The thin client's own saves (connect, forget, certificate trust) write the
+// fields it owns over a fresh read and leave the window layout alone. Its
+// in-memory config holds the layout from launch, and saveNow keeps the file's
+// copy current as windows move, so writing the in-memory copy whole put the
+// launch-time layout back (N-089).
+func TestRemoteSaveKeepsTheNewerWindowLayout(t *testing.T) {
+	isolateHome(t)
+	launch := appConfig{
+		Mode:    "remote",
+		Remote:  remoteTarget{URL: "https://a"},
+		Presets: []remoteTarget{{URL: "https://a"}},
+		Windows: []savedWindow{{Workspace: "launch", X: 10, Y: 10, W: 800, H: 600}},
+	}
+	if err := saveAppConfig(launch); err != nil {
+		t.Fatal(err)
+	}
+	r := &remoteRuntime{cfg: loadAppConfig()}
+
+	// A window moved since launch: saveNow's write, which r.cfg never sees.
+	moved := loadAppConfig()
+	moved.Windows = []savedWindow{{Workspace: "moved", X: 300, Y: 200, W: 1200, H: 900}}
+	if err := saveAppConfig(moved); err != nil {
+		t.Fatal(err)
+	}
+
+	// A connect to a new catway, then a forget of the old one.
+	r.cfg.Remote = r.cfg.upsertPreset(remoteTarget{URL: "https://b", Label: "b",
+		Fingerprint: "ab" + strings.Repeat("0", 62)})
+	r.save()
+	r.cfg.removePreset("https://a")
+	r.save()
+
+	got := loadAppConfig()
+	if len(got.Windows) != 1 || got.Windows[0].Workspace != "moved" || got.Windows[0].X != 300 {
+		t.Errorf("windows = %+v, want the layout saved after launch kept", got.Windows)
+	}
+	if got.Remote.URL != "https://b" || got.Mode != "remote" {
+		t.Errorf("connection not saved: mode=%q remote=%+v", got.Mode, got.Remote)
+	}
+	if len(got.Presets) != 1 || got.Presets[0].URL != "https://b" || got.Presets[0].Fingerprint == "" {
+		t.Errorf("presets = %+v, want only https://b, with its pin", got.Presets)
 	}
 }

@@ -349,8 +349,29 @@ func (r *remoteRuntime) showConnect() {
 
 // save persists the config, logging rather than failing: losing a preset is
 // annoying, and refusing to connect over it would be worse.
+//
+// It writes only the three fields the thin client owns (Mode, Remote and
+// Presets), laid over a fresh read of the file, the same way applyAppSettings
+// lays its two fields over one. r.cfg was loaded at launch, and the window
+// layout in it goes stale as soon as a window moves: winManager.saveNow keeps
+// the file's Windows current but never touches r.cfg. Writing r.cfg whole
+// would put the launch-time layout back over the newer one on every connect,
+// forget or certificate trust, and the next launch would open the windows where
+// they were before they moved.
+//
+//	launch ─► r.cfg.Windows = A          file.Windows = A
+//	window moves ─► saveNow              file.Windows = B   (r.cfg still A)
+//	connect ─► save                      file.Windows = B   (was: A again)
+//
+// r.cfg.Windows is not refreshed from the read: nothing in the thin client
+// reads it after launch, and refreshing it here would only make it look
+// current between saves when it is not.
 func (r *remoteRuntime) save() {
-	if err := saveAppConfig(r.cfg); err != nil {
+	cfg := loadAppConfig()
+	cfg.Mode = r.cfg.Mode
+	cfg.Remote = r.cfg.Remote
+	cfg.Presets = r.cfg.Presets
+	if err := saveAppConfig(cfg); err != nil {
 		log.Printf("could not save connection settings: %v", err)
 	}
 }

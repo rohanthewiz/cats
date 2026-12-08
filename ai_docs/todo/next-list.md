@@ -75,16 +75,6 @@ window were dated by grepping every session doc.
   attaches and detaches them hot. The paragraph should point at `hosts:`
   (`docs/reference/configuration.md#hosts`) instead.
 
-- **N-089** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
-  `remoteRuntime.save` (`cmd/catapp/main.go`) writes the whole in-memory
-  config, including the `Windows` list loaded at launch. `saveNow` keeps the
-  file's `Windows` current as windows move, but never updates `r.cfg`. So a
-  connect, forget or certificate trust writes the launch-time window layout
-  back over the newer one, and it stays that way until the next window move or
-  resize. `applyAppSettings` already re-reads the file and lays only its own
-  fields over it, and `save` should do the same for `Mode`, `Remote` and
-  `Presets`. Found by reading the code; not seen happen.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -455,6 +445,15 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-089** · raised `2026-1206-0038-cats-client-cert-pinning` ·
+  closed 2026-12-08, `@SESSDOC@`. `remoteRuntime.save` now
+  re-reads the file and lays only `Mode`, `Remote` and `Presets` over it, as
+  `applyAppSettings` does, so a connect, forget or certificate trust no longer
+  writes the launch-time window layout over the one `saveNow` kept current.
+  `TestRemoteSaveKeepsTheNewerWindowLayout` saves a layout, moves it on disk
+  behind the runtime's back, then connects and forgets through the runtime;
+  it fails on the old `save` with the launch layout back in the file.
 
 - **N-080** · raised `2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap` ·
   closed 2026-12-08, `@SESSDOC@`. cats-todo `a5be74c`: every
