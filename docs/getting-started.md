@@ -147,7 +147,7 @@ the manifest format and for writing your own.
 | Plugins | `~/.config/cats/plugins` |
 | Plugin binaries on PATH | `~/.cats/bin` (`$CATS_BIN_DIR`) — symlink farm; on PATH via `catctl shellinit` |
 | Worktrees | `~/.cats/worktrees` (configurable) |
-| `catapp` own settings | `~/Library/Application Support/cats/app.json` |
+| `catapp` own settings | the `app` section of the config file above |
 | Default sockets | `/tmp/cats-cathost.sock`, `/tmp/cats-control.sock`, `/tmp/cats-hooks.sock` |
 
 `catapp` in local mode moves all three sockets under `$TMPDIR` keyed by its pid

@@ -27,7 +27,7 @@ flowchart LR
   subgraph macside["Mac (work / laptop)"]
     APP["catapp<br/>mode = remote"]
     WK["WKWebView"]
-    CFG["~/Library/Application Support/cats/app.json"]
+    CFG["~/.config/cats/config.json<br/>app section"]
     PB["pbcopy / pbpaste"]
   end
 
@@ -79,7 +79,7 @@ sequenceDiagram
   APP->>WK: open a window on the connect page (catsApp message handler)
   U->>WK: enter https://host:8421
   WK->>APP: catsConnect(url, label)
-  APP->>APP: saveAppConfig -> app.json (0600 in a 0700 dir)
+  APP->>APP: saveAppConfig -> config.json "app" section (0600 if new)
   APP->>WK: retitle "cats — host", navigate every window
   WK->>GW: GET /
   GW-->>WK: 302 /login
@@ -89,7 +89,7 @@ sequenceDiagram
   GW-->>WK: welcome, layout, pane frames
 ```
 
-On every later launch `app.json` already holds the URL, so the saved windows
+On every later launch the `app` section already holds the URL, so the saved windows
 open straight on it — behind the same startup window Mode 1 uses
 (`cmd/catapp/bootlog.go`, and the [Mode 1 startup
 sequence](standalone-mac.md#startup-sequence)). There are no daemons to wait for
@@ -172,7 +172,7 @@ independent tab, focus, zoom and size per workspace, mirroring for two windows
 on the same one.
 
 The window layout (each window's workspace and frame) is restored from
-`app.json` at launch, beside the presets. Closing a window closes nothing on the
+the `app` section at launch, beside the presets. Closing a window closes nothing on the
 Linux host; closing the *last* one quits the client, which the remote `catway`
 sees as clients disconnecting and nothing more — the session and every pane in
 it keep running.
@@ -181,9 +181,9 @@ it keep running.
 
 The client remembers every catway it has connected to, not just the last one — a
 laptop that follows its owner between a home server, a work VPN and a relay used
-to mean editing `app.json` to move between them.
+to mean editing the app's settings file to move between them.
 
-Each one becomes a **preset** (`app.json`'s `presets`), and they appear in two
+Each one becomes a **preset** (the `app` section's `presets`), and they appear in two
 places:
 
 * a native **Connect** menu, one item per catway with ⌘1–⌘9 for the first nine,
@@ -222,10 +222,10 @@ signal handler (so a clean quit behaves uniformly), the native menu, and the
 clipboard bridge — the clipboard bridge matters *more* here, since the Mac
 pasteboard is the only clipboard the user actually has.
 
-### `app.json`
+### The `app` section
 
 ```json
-{
+"app": {
   "mode": "remote",
   "remote": { "url": "https://host.example:8421", "label": "home",
               "fingerprint": "9147b480872ec0aa…" },
@@ -237,6 +237,9 @@ pasteboard is the only clipboard the user actually has.
 }
 ```
 
+The window layout sits beside these as `windows`, written by the windows
+themselves (see [Restore](standalone-mac.md#windows)).
+
 `remote` is where the window is pointing now; `presets` is everything the
 Connect menu offers, in the order they were added. `fingerprint`, when present,
 is the catway's [pinned certificate](#the-server-certificate): 64 hex digits,
@@ -244,11 +247,19 @@ the SHA-256 of the certificate's DER. Whatever the app opens on is
 folded into `presets` on launch, so a client that connected once before presets
 existed finds that catway in the menu rather than having to type it again.
 
-Written `0600` inside a `0700` directory. It lives in
-`~/Library/Application Support/cats/`, deliberately separate from the daemons'
-XDG paths, so packaging never disturbs existing sessions. A malformed file is
-logged and ignored, falling back to the build-time `defaultMode` — the launcher
+It is the `app` section of the Mac's own `~/.config/cats/config.json`, or of
+the file `CATS_CONFIG` names when that is a JSON file. That is one file for
+every cats option, and in this mode it is the client's file, never the Linux
+host's. A catway on the same Mac reads it too but never rewrites this section;
+each process replaces only its own sections, under a lock. A new file is
+created `0600`, since it names the hosts you connect to. A malformed section is
+logged and ignored, falling back to the build-time `defaultMode`: the launcher
 must always resolve to a usable mode and never fail to open.
+
+Older builds kept these settings in
+`~/Library/Application Support/cats/app.json`. The first launch that finds no
+`app` section imports that file (`loadAppConfig`) and leaves it in place, and
+it is not read after that.
 
 ## Building the Linux backend
 

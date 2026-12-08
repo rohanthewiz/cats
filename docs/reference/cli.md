@@ -860,11 +860,18 @@ No flags. Behaviour comes from two places:
 
 1. The build-time `defaultMode`, injected via
    `-ldflags "-X main.defaultMode=local|remote"`.
-2. `~/Library/Application Support/cats/app.json`, which overrides it at runtime:
+2. The `app` section of `~/.config/cats/config.json` (of the file `CATS_CONFIG`
+   names, when that is a JSON file), which overrides it at runtime:
 
 ```json
-{ "mode": "remote", "remote": { "url": "https://host:8421", "label": "home" } }
+"app": { "mode": "remote", "remote": { "url": "https://host:8421", "label": "home" } }
 ```
+
+catway reads the same file and never rewrites this section; see
+[Configuration](configuration.md). Cats › Settings… (⌘,) edits the mode and the
+saved catways on its **app** tab. An `app.json` from an older build, in
+`~/Library/Application Support/cats/`, is imported into the section the first
+time it is missing, and is not read after that.
 
 | Mode | Behaviour |
 |------|-----------|

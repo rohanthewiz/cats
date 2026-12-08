@@ -42,25 +42,7 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-086** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
-  The docs still call the Mac app's settings `app.json` in about ten places:
-  `docs/getting-started.md`, `docs/reference/configuration.md`,
-  `docs/reference/cli.md`, `docs/architecture/choosing-a-topology.md`,
-  `docs/architecture/standalone-mac.md` and
-  `docs/architecture/mac-client-linux-server.md` (its `### app.json` section
-  and connect-flow diagram). Since `2ef1733` they are the `app` section of
-  `config.json` (`CATS_CONFIG` when that names a JSON file), and a legacy
-  `~/Library/Application Support/cats/app.json` is imported once
-  (`loadAppConfig`). `2026-1206-0038-cats-client-cert-pinning` added the `fingerprint` field to the stale
-  section rather than move it.
-
-- **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` · value low
-  `docs/architecture/choosing-a-topology.md` ("Mixing modes") still says
-  the orchestration seam cannot cross a network, because "catway dials a unix
-  socket". That stopped being true with remote-dream phase 4: catway attaches
-  `tls://` cathosts with a token and a pinned certificate, and phase 5
-  attaches and detaches them hot. The paragraph should point at `hosts:`
-  (`docs/reference/configuration.md#hosts`) instead.
+Nothing open right now.
 
 ## Validate
 
@@ -432,6 +414,28 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` ·
+  closed 2026-12-08, `@SESSDOC@`. `choosing-a-topology.md`'s
+  "Mixing modes" no longer says the orchestration seam cannot cross a network.
+  Its old closing paragraph is now a third combination, **Panes on another
+  machine**: extra cathosts under
+  `hosts` (configuration.md#hosts), over an ssh-forwarded
+  socket or `tls://` with a token and a pinned certificate, attached and
+  detached live with `catctl attach-host`/`detach-host`.
+
+- **N-086** · raised `2026-1206-0038-cats-client-cert-pinning` ·
+  closed 2026-12-08, `@SESSDOC@`. Every doc that called the
+  Mac app's settings `app.json` now calls them the `app` section of
+  `config.json` (`CATS_CONFIG` when that names a JSON file): getting-started's
+  and configuration.md's path tables, cli.md's `catapp` entry (which also
+  names Settings › app and the one-time import), choosing-a-topology's diagram
+  (plus a note that `config.json` sits on both sides as two different files)
+  and its Mode 1 bullet, standalone-mac's Restore and superset lines, and
+  mac-client-linux-server's diagram, connect-flow step, presets text and the
+  section now headed "The `app` section". That section now explains the shared
+  file, the lock, `0600` for a new file and the legacy import. The only
+  `app.json` mentions left are about that import. mkdocs is not installed here.
 
 - **N-084** · raised `2026-1205-1611-cats` ·
   closed 2026-12-08, `2026-1208-0048-n080-n089-n084-ctrlv-pinned-paste-client-save-pair-hint`. `renderPairing`'s hint now

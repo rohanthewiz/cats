@@ -824,7 +824,7 @@ Injected **into** every pane by `catway`:
 | session + history state | `~/.local/state/cats/` |
 | manifest overlay | `~/.local/state/cats/agent-detection/` |
 | worktrees | `~/.cats/worktrees/` |
-| `catapp` settings | `~/Library/Application Support/cats/app.json` |
+| `catapp` settings | the `app` section of `config.json` (an older build's `~/Library/Application Support/cats/app.json` is imported once) |
 
 ## Reference files
 

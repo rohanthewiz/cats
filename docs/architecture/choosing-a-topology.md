@@ -79,11 +79,16 @@ flowchart LR
   end
 
   subgraph stays["Follows the client"]
-    H["app.json (catapp only)"]
+    H["config.json's app section<br/>(catapp only, the Mac's own file)"]
     I["the hsess cookie"]
     J["clipboard"]
   end
 ```
+
+`config.json` shows up on both sides because it is two files. The one that
+follows the server is the server's own. The Mac app's settings (launch mode,
+saved catways, window layout) are the `app` section of the Mac's own
+`config.json`, which the catway a thin client connects to never sees.
 
 The practical trap: **agent integrations must be installed on the host that runs
 `cathost`**, because that is where the pane's child process lives and where
@@ -96,22 +101,23 @@ pane's cwd *on Linux*, not on your Mac.
 
 ## Mixing modes
 
-Nothing stops you. Two combinations are genuinely useful:
+Nothing stops you. Three combinations are genuinely useful:
 
-* **Mode 1 flipped to remote.** `Cats.app` is a superset: edit
-  `~/Library/Application Support/cats/app.json` to `"mode": "remote"` with a URL
-  and it behaves as a thin client, backend binaries idle in the bundle. The
-  reason `make macapp-client` exists at all is to avoid *shipping* those
-  binaries, not because the launcher differs.
+* **Mode 1 flipped to remote.** `Cats.app` is a superset: set `"mode": "remote"`
+  in the `app` section of `~/.config/cats/config.json` (or pick remote on the
+  **app** tab of Cats › Settings…) and it behaves as a thin client, backend
+  binaries idle in the bundle. The reason `make macapp-client` exists at all is
+  to avoid *shipping* those binaries, not because the launcher differs.
 * **Mode 3 alongside Mode 2.** A Linux-hosted `catway` also serves plain
   browsers. So the same server backs `Cats Client.app` on your desk and Safari
   on a tablet — same session, same panes.
-
-What you cannot do today is split the **orchestration seam** across a network:
-`catway` dials a unix socket, so `cathost` must be on the same host. The seam is
-already transport-agnostic (`Host.Serve(ctx, io.ReadWriteCloser)`) and the dial
-site is a single line, so generalising it would mean adding a transport choice
-plus auth — noted as a possibility, not implemented.
+* **Panes on another machine.** The **orchestration seam** crosses a network
+  too. One catway can attach extra cathosts listed under
+  [`hosts`](../reference/configuration.md#hosts), either through an
+  ssh-forwarded socket or natively over `tls://` with a token and a pinned
+  certificate. `catctl attach-host` and `detach-host` change that roster on a
+  running catway. Panes on those hosts sit beside local ones in the same
+  workspace. The `local` host is still a unix socket on catway's own machine.
 
 ## Recommendations
 

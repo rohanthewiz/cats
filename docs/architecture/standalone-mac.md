@@ -246,7 +246,7 @@ All windows share one `WKWebsiteDataStore`, so cookies and page storage (the
 font size, sidebar widths) are one set across them.
 
 **Restore.** The window layout — each window's workspace and frame — is saved in
-`app.json` beside the mode and the presets, debounced on every open, close, move
+the `app` section of `config.json` beside the mode and the presets, debounced on every open, close, move
 and resize. It is client state: `catway` persists nothing about windows at all.
 The page keeps its own `?ws=` in step with the workspace it is showing
 (`history.replaceState`), which is how a switch inside a window is remembered
@@ -326,6 +326,6 @@ is going nowhere. It is all logged for a dev terminal too, and written to
 | Offline — nothing leaves the machine | Requires the full ghostty/Zig toolchain to build |
 | Native windows, menu, clipboard and zoom integration | Unsigned: other Macs need right-click → Open |
 
-Mode 1 is a superset — `app.json` can flip it to `remote` and point it at
+Mode 1 is a superset — the `app` section of `config.json` can flip it to `remote` and point it at
 another `catway`. Keeping [Mode 2](mac-client-linux-server.md) as its own target
 just means the common "front end at work" build carries no backend binaries.
