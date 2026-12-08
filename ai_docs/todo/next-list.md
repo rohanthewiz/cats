@@ -42,31 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-080** · raised `2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap` · value medium
-  cats-todo's Ctrl+V in a text field still mangles non-ASCII text when its
-  process has no UTF-8 locale. N-070's cats-todo fix (`cfce052`,
-  `pasteboardEnv`) pins the locale only for cats-todo's own pbcopy and for
-  `readClipboardText`, which the ⌘V chord (`super+v`/`meta+v`) uses. Ctrl+V
-  in the title, prompt, image-path and every other field is not intercepted.
-  It reaches the bubbles textinput's or textarea's own `KeyMap.Paste`, which
-  calls `atotto/clipboard.ReadAll()`, a bare `exec.Command("pbpaste")` with
-  the inherited environment. Measured on 2026-12-02 with the v0.49.0 build in
-  a scratch catway pane: with no locale, Ctrl+V lands
-  `smart “quotes” — café 🐱` as `smart quotes  caf ??`. The bad bytes are
-  dropped rather than shown as `�`, and the emoji becomes `??`. With
-  `LANG=en_US.UTF-8` the same press is exact, and so is the ⌘V chord with no
-  locale. Inside a rebuilt Cats.app this is hidden, because N-071 gives every
-  pane a UTF-8 `LANG`. It still shows under an older Cats.app, in any terminal
-  with no UTF-8 locale or with `LC_ALL=C`, and in a pane of a catway that
-  launchd starts directly (`hydrateLocale` runs only in catapp). Proposed fix
-  in cats-todo: disable `KeyMap.Paste` on its textinputs and textareas, and
-  handle ctrl+v as the chord already is: `readClipboardText` → `tea.PasteMsg`
-  to the focused field (see `pasteFormClipboard`). That keeps the pin
-  per-process and also covers `LC_ALL=C`. Setting a locale process-wide at
-  startup would be smaller, but every child would inherit it, and it could
-  only safely fill in an unset locale. A test should fail when any input's
-  Paste binding is left enabled.
-
 - **N-084** · raised `2026-1205-1611-cats` · value low
   `catctl pair`'s hint and its comment are out of date. The cats app has a
   scanner of its own now (cats-mobile `c7d161d`, **Scan QR code** on the pair
@@ -480,6 +455,22 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-080** · raised `2026-1202-1415-n070-clipboard-check-todo-ctrlv-gap` ·
+  closed 2026-12-08, `@SESSDOC@`. cats-todo `a5be74c`: every
+  field is built by `newTextInput`/`newTextArea`, which switch the library's
+  `KeyMap.Paste` off, and `pasteKey` turns a ctrl+v that reaches a field into
+  a `tea.PasteMsg` read through `readClipboardText`. It sits where each screen
+  hands a key to its field, so the list's ctrl+v view and the attachment
+  editor's image capture keep the key. The form treats ctrl+v as a spelling of
+  the ⌘V chord. Off macOS `readClipboardText` now reads through atotto (xclip,
+  xsel, wl-paste), so Linux keeps its ctrl+v. A source-parsing test fails on
+  any bare `textinput.New`/`textarea.New`, and a per-field test drives ctrl+v
+  into five kinds of field (both checked by reverting part of the fix). Checked
+  live: old and new binaries on a PTY with no `LANG`/`LC_*`, ctrl+v into a new
+  prompt's title, then save. The old one saved `smart quotes  caf ??`, the new
+  one the exact UTF-8. The installed plugin (v0.49.0) gets it at the next
+  cats-todo release.
 
 - **N-087** · raised `2026-1206-0038-cats-client-cert-pinning` ·
   closed 2026-12-06, `2026-1206-0056-scratch-catway-tls-dir`. catway gained
