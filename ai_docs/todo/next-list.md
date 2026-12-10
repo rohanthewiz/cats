@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-090
+**Next ID:** N-091
 
 ## Open
 
@@ -362,6 +362,26 @@ and `raised`.
     (rename a catway) keeps the pin;
   - **Choose another catway** reaches the connect page from both trust
     pages.
+
+- **N-090** · raised `2026-1210-1715-file-path-cmd-click-ced` · value medium
+  Hand check of ⌘-click on printed file paths in the rebuilt Cats.app (cats
+  `882a48a`, ced `f2c374f`). Order matters: `catctl plugin update` the ced
+  plugin FIRST (the installed ced reads `x.go:441:1` as a new file of that
+  name), then rebuild and install cats, then relaunch Cats.app and restart any
+  running ced (an old one ignores `pane_open_file`). Headless Chrome on a
+  scratch catway already covered the hover verdicts, the cold start, the warm
+  open and the non-file fall-through. In the app:
+  - in a Claude Code pane, ⌘-hover an agent's `path:line` list: the hand and
+    underline appear on real files only, and ⌘-click opens ced at the line and
+    focuses it, following a ced in another tab or workspace;
+  - whether Claude Code captures the mouse: if it does, a ⌘-click made before
+    the hover's stat answers reaches Claude Code instead (a second click
+    works). Note which it is;
+  - in a ced pane, ⌘-click on code identifiers (`filepath.Join`) still runs
+    ced's go to definition, and ⌘-click on a real filename opens it;
+  - a pane on a remote host: a relative path resolves against that pane's cwd
+    on that host, and a ⌘-click on a non-file there toasts the host's answer
+    (the slow-stat path, which a local scratch run cannot reach).
 
 ## Roadmap
 
