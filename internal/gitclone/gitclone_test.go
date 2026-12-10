@@ -189,3 +189,37 @@ func TestCheckoutOf(t *testing.T) {
 		t.Error("a plain or missing folder counted as a checkout")
 	}
 }
+
+// TestCloneErrorAuth pins the rewording of "git could not get in": the real
+// stderr git prints for each case, and the gist the dialog must carry.
+func TestCloneErrorAuth(t *testing.T) {
+	cases := []struct {
+		name, url, stderr string
+		want              []string
+	}{
+		{"https no credential", "https://github.com/o/r.git",
+			"Cloning into '/x/r'...\nfatal: could not read Username for 'https://github.com': terminal prompts disabled",
+			[]string{"not signed in to github.com", "gh auth login", "(git: fatal: could not read Username"}},
+		{"https bad token, other forge", "https://gitlab.example.com/o/r.git",
+			"Cloning into 'r'...\nremote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://gitlab.example.com/o/r.git/'",
+			[]string{"not signed in to gitlab.example.com", "credential helper for gitlab.example.com", "Authentication failed"}},
+		{"ssh key refused", "git@github.com:o/r.git",
+			"Cloning into 'r'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.",
+			[]string{"ssh access to git@github.com:o/r.git was refused", "ssh-add", "Permission denied (publickey)"}},
+		{"not found", "https://github.com/o/r.git",
+			"Cloning into 'r'...\nremote: Repository not found.\nfatal: repository 'https://github.com/o/r.git/' not found",
+			[]string{"was not found", "sign in to github.com", "Repository not found"}},
+	}
+	for _, c := range cases {
+		got := cloneError(c.url, c.stderr).Error()
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q lacks %q", c.name, got, w)
+			}
+		}
+	}
+	// Anything else is still git's last line, untouched.
+	if got := cloneError("/x", "Cloning...\nfatal: '/x' does not appear to be a git repository").Error(); got != "fatal: '/x' does not appear to be a git repository" {
+		t.Errorf("other failure reworded: %q", got)
+	}
+}

@@ -149,14 +149,103 @@ func Clone(ctx context.Context, url, dest string) error {
 			return errors.New("clone timed out")
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			// git's last stderr line says what went wrong; earlier ones are
-			// progress and hints.
-			lines := strings.Split(msg, "\n")
-			return errors.New(strings.TrimSpace(lines[len(lines)-1]))
+			return cloneError(url, msg)
 		}
 		return err
 	}
 	return nil
+}
+
+// cloneError turns a failed clone's stderr into the message the dialog shows.
+//
+// Usually that is git's last stderr line (earlier ones are progress and
+// hints). The exception is a repository git could not get into, which is
+// nearly always "private, and this machine is not signed in to it" — and
+// because Clone shuts every prompt off, git words that in terms of the
+// prompt it was not allowed to show:
+//
+//	https, no credential   fatal: could not read Username for 'https://github.com': terminal prompts disabled
+//	https, bad credential  remote: Invalid username or token … / fatal: Authentication failed for …
+//	ssh, key refused       git@github.com: Permission denied (publickey).
+//	                       fatal: Could not read from remote repository.
+//	                       Please make sure you have the correct access rights
+//	                       and the repository exists.      ← the "last line"
+//
+// Neither "could not read Username" nor "and the repository exists." tells
+// the user the one thing they need: sign in, then try again. So those are
+// recognised and replaced, with git's own key line kept in parentheses for
+// whoever has to dig further. GitHub's "Repository not found" (what it tells
+// a signed-in account that cannot see a private repository) gets the same
+// treatment, since from here the two are indistinguishable.
+func cloneError(url, stderr string) error {
+	lines := strings.Split(stderr, "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	lower := strings.ToLower(stderr)
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(lower, s) {
+				return true
+			}
+		}
+		return false
+	}
+	// gitLine is the line that names the failure, for the parenthesis.
+	gitLine := func(subs ...string) string {
+		for _, l := range lines {
+			ll := strings.ToLower(l)
+			for _, s := range subs {
+				if strings.Contains(ll, s) {
+					return strings.TrimSpace(l)
+				}
+			}
+		}
+		return last
+	}
+
+	host := remoteHost(url)
+	where := "this repository"
+	if host != "" {
+		where = host
+	}
+	switch {
+	case has("could not read username", "could not read password",
+		"authentication failed", "invalid username or", "terminal prompts disabled"):
+		hint := "set up a git credential helper for " + where
+		if host == "github.com" {
+			hint = "run `gh auth login` (then `gh auth setup-git`)"
+		}
+		return fmt.Errorf("not signed in to %s: %s is private or needs credentials git does not have here — %s, then try again (git: %s)",
+			where, url, hint,
+			gitLine("could not read username", "could not read password", "authentication failed", "invalid username or"))
+	case has("permission denied (publickey", "host key verification failed",
+		"could not read from remote repository"):
+		return fmt.Errorf("ssh access to %s was refused: add a key that %s accepts (ssh-add it if it has a passphrase — nothing can prompt for one here), then try again (git: %s)",
+			url, where, gitLine("permission denied", "host key verification failed", "could not read from remote repository"))
+	case has("repository not found"):
+		return fmt.Errorf("%s was not found: check the name, or if it is private, sign in to %s with an account that can see it, then try again (git: %s)",
+			url, where, gitLine("repository not found"))
+	}
+	return errors.New(last)
+}
+
+// remoteHost is the lowercased host a remote URL points at, or "" for a local
+// path or anything unparseable. Same split as repoKey.
+func remoteHost(u string) string {
+	switch {
+	case strings.Contains(u, "://"):
+		p, err := neturl.Parse(u)
+		if err != nil || p.Scheme == "file" {
+			return ""
+		}
+		return strings.ToLower(p.Hostname())
+	case isSCPLike(u):
+		h := u[:strings.IndexByte(u, ':')]
+		if at := strings.LastIndexByte(h, '@'); at >= 0 {
+			h = h[at+1:]
+		}
+		return strings.ToLower(h)
+	}
+	return ""
 }
 
 // CheckoutOf reports whether dir is already a checkout of url: a repository

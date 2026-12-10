@@ -552,8 +552,11 @@ names it, over https or ssh alike — is opened as it is, with nothing cloned or
 fetched, and the result carries `"reused": true`. Any other destination that
 already exists fails the command (`already exists: …`) rather than being
 overwritten. The clone never prompts: a private repository needs
-credentials git already has (a credential helper, or an ssh key in the agent),
-and to clone GitHub over ssh by default, say so once in git's own config
+credentials git already has (a credential helper, or an ssh key in the agent).
+Without them the command fails with `not signed in to <host>: …` (https) or
+`ssh access to … was refused: …` (ssh), naming the fix — for GitHub,
+`gh auth login` then `gh auth setup-git` — with git's own line in parentheses.
+To clone GitHub over ssh by default, say so once in git's own config
 (`git config --global url."git@github.com:".insteadOf https://github.com/`).
 Cloning is local-only — `repo` with a non-local `host` is refused.
 
