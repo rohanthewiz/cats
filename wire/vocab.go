@@ -2842,7 +2842,12 @@ type FilePutResult struct {
 type EditorInfo struct {
 	Agents  []string
 	Command []string
-	Spawn   bool
+	// CommandAtLine is the argv template that starts an editor at a line
+	// ({path}, {line}, {col}), used in place of Command + path when the
+	// request carries one. Empty means a cold start drops the line. See
+	// config.Editor.CommandAtLine for the grammar and why it is separate.
+	CommandAtLine []string
+	Spawn         bool
 }
 
 // IsEditorAgent reports whether an agent label marks its pane as an editor.

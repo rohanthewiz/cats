@@ -31,12 +31,15 @@ import (
 //
 // The one thing cats does run is a spawn, when there is no editor to ask — and
 // that goes through the ordinary split path with the file in its argv, because
-// an editor that has not started cannot be subscribed to an event.
+// an editor that has not started cannot be subscribed to an event. The line
+// rides that argv too when editor.command_at_line spells how (the dispatcher's
+// spawnEditorArgv), which is the only place cats knows anything about an
+// editor's command line, and it knows it only as a template the user owns.
 
 // EditorConfig implements app.Backend: the editor policy, from the live config.
 func (o *orch) EditorConfig() app.EditorInfo {
 	e := o.cfg.Editor
-	return app.EditorInfo{Agents: e.Agents, Command: e.Command, Spawn: e.Spawn}
+	return app.EditorInfo{Agents: e.Agents, Command: e.Command, CommandAtLine: e.CommandAtLine, Spawn: e.Spawn}
 }
 
 // resolvePluginType settles what kind of tool a pane runs, for the two places

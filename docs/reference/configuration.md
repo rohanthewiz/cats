@@ -589,6 +589,7 @@ What cats knows about editors, which is deliberately almost nothing:
 "editor": {
   "agents": ["ced"],
   "command": ["ced"],
+  "command_at_line": ["ced", "{path}:{line}:{col}"],
   "spawn": true
 }
 ```
@@ -597,7 +598,24 @@ What cats knows about editors, which is deliberately almost nothing:
 |-----|---------|-------|
 | `agents` | `["ced"]` | matched case-insensitively against the pane's reported agent label |
 | `command` | `["ced"]` | argv; the path is appended when an editor is spawned |
+| `command_at_line` | `["ced", "{path}:{line}:{col}"]` | argv used instead of `command` when the request carries a line (a ⌘-clicked `x.go:42`); `{path}`, `{line}` and `{col}` are filled in, `{col}` is `1` when no column was given. Must contain `{path}`. Used only while it starts the same program as `command` (by base name), so changing `command` alone degrades to "that editor, top of file" rather than starting the old one |
 | `spawn` | `true` | `false` makes [`pane.open_file`](../protocols/control-api.md#opening-a-file-in-the-editor) a "reveal it if the editor is open" command |
+
+`command_at_line` exists because every editor CLI spells "at this line"
+differently, and a template is the one way to cover them without cats knowing
+any of them:
+
+| Editor | `command` | `command_at_line` |
+|--------|-----------|-------------------|
+| ced, Helix, Zed, Sublime | `["ced"]` | `["ced", "{path}:{line}:{col}"]` |
+| Neovim, Vim | `["nvim"]` | `["nvim", "+{line}", "{path}"]` |
+| Emacs, micro | `["emacs"]` | `["emacs", "+{line}:{col}", "{path}"]` |
+
+It only matters for an editor cats has to **start**. An editor already running
+in a pane is told the line in the `pane_open_file` event, which it acts on if it
+subscribes (ced does). An editor that is not cats-aware should not be listed in
+`agents`: cats would find it and send it an event it never reads. Left out of
+`agents`, it is started fresh at the line on each click instead.
 
 An agent label is the editor's own name for itself — what it reports over the
 [hook API](../protocols/hook-api.md) — not a cats-side registry, which is why

@@ -254,6 +254,14 @@ editor:
                                        # not a cats-side registry.
   command: ["ced"]                     # how to start one when none is running;
                                        # the path is appended to this argv.
+  command_at_line: ["ced", "{path}:{line}:{col}"]
+                                       # the argv instead, when the request
+                                       # names a line (a ⌘-clicked x.go:42).
+                                       # {path} {line} {col} are filled in;
+                                       # {col} is 1 when none was given. Used
+                                       # only while it starts the same program
+                                       # as command. nvim: ["nvim", "+{line}",
+                                       # "{path}"].
   spawn: true                          # false makes pane.open_file a
                                        # "reveal it if the editor is open"
                                        # command instead.

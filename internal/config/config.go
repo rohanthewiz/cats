@@ -708,11 +708,53 @@ type Runbooks struct {
 type Editor struct {
 	Agents  []string `yaml:"agents,omitempty" json:"agents,omitempty"`
 	Command []string `yaml:"command,omitempty" json:"command,omitempty"`
+	// CommandAtLine is the argv that starts an editor AT a line, used in place
+	// of Command + path when pane.open_file carries one (a ⌘-clicked
+	// "x.go:42", a compiler's file:// link with #L42). {path}, {line} and
+	// {col} are replaced in every element; {col} is 1 when the caller sent no
+	// column. Every editor CLI spells "at this line" differently —
+	//
+	//	ced, hx, zed, subl:  ["ced", "{path}:{line}:{col}"]
+	//	nvim, vim:           ["nvim", "+{line}", "{path}"]
+	//	emacs, micro:        ["emacs", "+{line}:{col}", "{path}"]
+	//	VS Code:             ["code", "-g", "{path}:{line}:{col}"]
+	//
+	// — so it is a template rather than a flag cats would have to know per
+	// editor. It is a second field rather than placeholders in Command for
+	// the lazygit reason (os.edit / os.editAtLine): a click with no line must
+	// still start the editor plainly, and a template with an empty {line} is
+	// not an argv any of the editors above accepts.
+	//
+	// It applies only while it starts the SAME program as Command (compared
+	// by base name). Switching Command to nvim and forgetting this field
+	// would otherwise make every line-carrying click start ced; with the
+	// check it starts nvim at the top of the file, which is the honest
+	// degradation. Empty: the line is dropped on a cold start, as before.
+	//
+	// A running editor never sees this: it is told the line in the
+	// pane_open_file event. This is only for the editor cats has to start.
+	CommandAtLine []string `yaml:"command_at_line,omitempty" json:"command_at_line,omitempty"`
 	// Spawn allows pane.open_file to start an editor when none is running. On
 	// by default: "click a path and it opens" is the whole point, and a
 	// request that silently does nothing because no editor happened to be open
 	// is the worst of the three outcomes.
 	Spawn bool `yaml:"spawn" json:"spawn"`
+}
+
+// validate checks the one editor field with a grammar. A command_at_line with
+// no {path} would start the editor on no file at all, which reads as "the
+// click did nothing" and is far from the typo that caused it — so it fails
+// at load, naming the field, like every other malformed key.
+func (e Editor) validate() error {
+	if len(e.CommandAtLine) == 0 {
+		return nil
+	}
+	for _, arg := range e.CommandAtLine {
+		if strings.Contains(arg, "{path}") {
+			return nil
+		}
+	}
+	return fmt.Errorf("editor.command_at_line %q: needs a {path} placeholder", e.CommandAtLine)
 }
 
 // Tools types the non-editor tools that report over the hook API, by the agent
@@ -1012,7 +1054,13 @@ func Default() Config {
 		// list empty means the feature works out of the box for the setup it
 		// was built for, and the list is the extension point for anything else
 		// that reports itself over the hook API.
-		Editor:   Editor{Agents: []string{"ced"}, Command: []string{"ced"}, Spawn: true},
+		//
+		// ced takes the compiler spelling, `ced file:line:col`, so a cold start
+		// from a ⌘-clicked "x.go:42" lands on the line too.
+		Editor: Editor{
+			Agents: []string{"ced"}, Command: []string{"ced"},
+			CommandAtLine: []string{"ced", "{path}:{line}:{col}"}, Spawn: true,
+		},
 		Tools:    Tools{Types: cloneStrMap(defaultToolTypes)},
 		Ledger:   Ledger{Enabled: true},
 		Runbooks: Runbooks{Triggers: true},
@@ -1190,6 +1238,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("push.%w", err)
 	}
 	if err := c.Tools.validate(); err != nil {
+		return err
+	}
+	if err := c.Editor.validate(); err != nil {
 		return err
 	}
 	if err := c.UI.validate(); err != nil {

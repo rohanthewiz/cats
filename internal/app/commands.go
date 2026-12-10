@@ -2081,10 +2081,11 @@ func (d *Dispatcher) openFile(r Responder, p OpenFileParams) {
 	}
 	// The path rides the ARGV rather than a follow-up event: a just-spawned
 	// editor is not subscribed yet, and an event emitted into that gap is
-	// simply lost. The cost is the line number, which no editor CLI here
-	// accepts — a cold open lands at the top of the file, which is why the
-	// result reports that it spawned.
-	d.backend.StageSpawn(uint32(np), SpawnOverride{Command: append(append([]string{}, ed.Command...), p.Path)})
+	// simply lost. The line rides it too when editor.command_at_line says how
+	// this editor spells one (spawnEditorArgv); without that template a cold
+	// open lands at the top of the file, which is why the result reports that
+	// it spawned.
+	d.backend.StageSpawn(uint32(np), SpawnOverride{Command: spawnEditorArgv(ed, p.Path, p.Line, p.Column)})
 	d.backend.ApplyModel()
 	r.OK(OpenFileResult{Pane: uint32(np), Host: host, Spawned: true})
 }
@@ -2127,6 +2128,45 @@ func (d *Dispatcher) findEditorPane(anchor layout.PaneID, host string, ed Editor
 		}
 	}
 	return 0, false
+}
+
+// spawnEditorArgv is the argv that starts an editor on path, at line:col when
+// a line is known and the configured editor can be told one.
+//
+//	line == 0, or no usable template  →  Command + path        (ced x.go)
+//	line > 0 and CommandAtLine usable →  CommandAtLine expanded (ced x.go:42:1)
+//
+// "Usable" is two checks. The template must name {path} (config validation
+// refuses one that does not; this is the same rule for a Backend that skipped
+// it). And it must start the same program as Command, by base name, so that
+// pointing Command at another editor without updating the template degrades
+// to "that editor, top of file" rather than silently starting the old one.
+//
+// Placeholders are replaced in one pass (strings.Replacer), so a path that
+// happens to contain "{line}" is passed through literally rather than
+// expanded a second time. {col} is 1 when the caller sent no column: every
+// template above reads 1 as "start of the line", and leaving the token
+// unexpanded would hand the editor a file name ending in "{col}".
+func spawnEditorArgv(ed EditorInfo, path string, line, col int) []string {
+	plain := append(append([]string{}, ed.Command...), path)
+	if line <= 0 || len(ed.CommandAtLine) == 0 || len(ed.Command) == 0 {
+		return plain
+	}
+	if filepath.Base(ed.CommandAtLine[0]) != filepath.Base(ed.Command[0]) {
+		return plain
+	}
+	if !slices.ContainsFunc(ed.CommandAtLine, func(a string) bool { return strings.Contains(a, "{path}") }) {
+		return plain
+	}
+	if col <= 0 {
+		col = 1
+	}
+	rep := strings.NewReplacer("{path}", path, "{line}", strconv.Itoa(line), "{col}", strconv.Itoa(col))
+	argv := make([]string, len(ed.CommandAtLine))
+	for i, a := range ed.CommandAtLine {
+		argv[i] = rep.Replace(a)
+	}
+	return argv
 }
 
 // noEditorErr phrases the refusal so the caller learns both facts it needs: no

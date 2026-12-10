@@ -211,7 +211,7 @@
   function followLink(pane, href) {
     const target = fileLinkTarget(href);
     if (!target) { window.open(href, "_blank", "noopener"); return; }
-    sendCmd("pane.open_file", { path: target.path, line: target.line, pane: pane.id });
+    openInEditor(pane, target.path, target.line, 0);
   }
 
   // fileLinkTarget picks a path and line out of a file:// URI, or returns null
@@ -281,6 +281,36 @@
   // right edge and the next line begins with URL-legal characters, which is
   // the price of not asking the server.
   function plainUrlAt(p, x, y) {
+    const rows = joinedRowsAt(p, x, y);
+    if (!rows) return null;
+    const { text, at, hit } = rows;
+
+    // Schemes are listed rather than matched generically (`\w+://`) so a
+    // "Cargo.toml://" or a log line's "key://" is not a link; file:// is in
+    // because followLink hands it to the pane's editor. The body stops at
+    // whitespace, quotes, angle brackets, backticks and box drawing
+    // (U+2500–U+257F) — a TUI framing a URL in │ … │ must not drag the border
+    // into it.
+    const re = new RegExp("\\b(?:https?|ftp|file)://[^\\s<>\"'`\\u2500-\\u257f]+", "gi");
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const start = m.index;
+      if (start > hit) break; // matches run left to right; the rest are past the click
+      const url = trimUrlTail(m[0]);
+      const end = start + url.length; // exclusive
+      if (hit < end && url.length > url.indexOf("://") + 3) {
+        return { url, a: at[start], b: at[end - 1] };
+      }
+    }
+    return null;
+  }
+
+  // joinedRowsAt is the logical line around cell (x, y) as one string, for
+  // the scanners that find a link under the pointer (plainUrlAt, filePathAt).
+  // Returns { text, at, hit } — at[k] is the cell index code unit k came from,
+  // hit is the code unit the pointer is on — or null when (x, y) is off the
+  // grid. The wrapping heuristic and its limits are plainUrlAt's comment.
+  function joinedRowsAt(p, x, y) {
     const W = p.W, H = p.H, cells = p.cells;
     if (!W || !H || !cells || x < 0 || y < 0 || x >= W || y >= H) return null;
     const filled = (row) => {
@@ -310,25 +340,7 @@
       }
     }
     if (hit < 0) return null;
-
-    // Schemes are listed rather than matched generically (`\w+://`) so a
-    // "Cargo.toml://" or a log line's "key://" is not a link; file:// is in
-    // because followLink hands it to the pane's editor. The body stops at
-    // whitespace, quotes, angle brackets, backticks and box drawing
-    // (U+2500–U+257F) — a TUI framing a URL in │ … │ must not drag the border
-    // into it.
-    const re = new RegExp("\\b(?:https?|ftp|file)://[^\\s<>\"'`\\u2500-\\u257f]+", "gi");
-    let m;
-    while ((m = re.exec(text)) !== null) {
-      const start = m.index;
-      if (start > hit) break; // matches run left to right; the rest are past the click
-      const url = trimUrlTail(m[0]);
-      const end = start + url.length; // exclusive
-      if (hit < end && url.length > url.indexOf("://") + 3) {
-        return { url, a: at[start], b: at[end - 1] };
-      }
-    }
-    return null;
+    return { text, at, hit };
   }
 
   // trimUrlTail drops what prose puts after a URL but the URL does not own:
@@ -349,14 +361,113 @@
 
   // linkAt is what a ⌘-click at cell (x, y) would follow: an OSC 8 link on
   // that cell first (the program said exactly what it means), else a
-  // plain-text URL found around it. Returns { url, a, b } or null; an OSC 8
-  // link's span is just its own cell, which is enough for a pointer cursor.
+  // plain-text URL found around it, else a plain-text file path. Returns
+  // { url, a, b } for a link to follow, { file: {path, line, col}, a, b }
+  // for a path to open in the editor, or null; an OSC 8 link's span is just
+  // its own cell, which is enough for a pointer cursor.
+  //
+  // URL before path, because a URL CONTAINS path-shaped text
+  // ("https://x.io/docs/a.md") and the click means the whole URL. A file
+  // candidate is only a candidate: whether it names a real file is the pane's
+  // machine's to say (file.stat), which the hover and click do in 24-upload.js.
   function linkAt(p, x, y) {
     if (!p.cells || !p.W) return null;
     const i = y * p.W + x;
     const c = p.cells[i];
     if (c && c.h && p.links && p.links[c.h - 1]) return { url: p.links[c.h - 1], a: i, b: i };
-    return plainUrlAt(p, x, y);
+    return plainUrlAt(p, x, y) || filePathAt(p, x, y);
+  }
+
+  // ---- Plain-text file paths (⌘-click → the editor) ----
+  //
+  // "tuple/tuple.go:441-445", "./cmd/x.go:12:5: undefined: foo",
+  // "/Users/me/notes.md", "src/app.ts(12,5)": what compilers, test runners,
+  // linters, grep -n and coding agents print when they mean a place in a
+  // file. None of them emit OSC 8 for it, so — like plain URLs — the cells
+  // are scanned, and a ⌘-click opens the file in the session's editor at the
+  // line (pane.open_file, the same command a file:// link reaches).
+  //
+  // Detection here is deliberately generous and syntactic. Text cannot tell
+  // "config.go" the file from "config.go" the prose word, or "sync.Mutex"
+  // from a file called that, and a stricter pattern would only move the
+  // misses somewhere else. The verdict comes from the disk instead: the hover
+  // stats the candidate against the pane's own cwd on the pane's own machine
+  // and underlines it only when it is a file there (24-upload.js). So this
+  // function answers "could this be a path?", and file.stat answers "is it?".
+
+  // filePathAt finds the file reference covering cell (x, y), or null. The
+  // result is { file: { path, line, col }, a, b }: path as printed (relative
+  // paths stay relative — the pane's cwd resolves them, server-side), line
+  // and col 1-based with 0 for "not given", and a..b the cells to underline,
+  // which include the line suffix so "x.go:441-445" reads as one link.
+  function filePathAt(p, x, y) {
+    const rows = joinedRowsAt(p, x, y);
+    if (!rows) return null;
+    const { text, at, hit } = rows;
+    // The grammar, as a string because the jstest slicer cannot lift regex
+    // literals:
+    //
+    //   path  = [~] [/] (seg /)* seg          seg = [A-Za-z0-9_.+@-]+
+    //   then one optional location suffix:
+    //     :L  :L-M  :L–M  :L:C               compilers, grep -n, agents
+    //     #LL  #LL-LM                        GitHub / file-URL style
+    //     (L)  (L,C)                         TypeScript, MSBuild
+    //
+    // ":" is not a path character on purpose: it is what separates the line,
+    // and "a.go:12" must split there. Whitespace, quotes, brackets, backticks
+    // and box drawing end a path the way they end a URL. Non-ASCII names are
+    // not matched; a path with spaces cannot be told from prose and is not
+    // attempted.
+    const re = new RegExp(
+      "(~?/?(?:[A-Za-z0-9_.+@-]+/)*[A-Za-z0-9_.+@-]+)" +
+      "(?::(\\d+)(?:[-\u2013]\\d+)?(?::(\\d+))?|#L(\\d+)(?:-L?\\d+)?|\\((\\d+)(?:,(\\d+))?\\))?",
+      "g");
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const start = m.index;
+      if (start > hit) break; // matches run left to right; the rest are past the click
+      if (m[0] === "") { re.lastIndex++; continue; }
+      let path = m[1];
+      let end = start + m[0].length; // exclusive
+      // A sentence that ends on a path ("see cmd/x.go.") hands the period to
+      // the path, since "." is a path character. It is only dropped when no
+      // location suffix followed: "x.go:12." already stopped at the digits.
+      if (m[0] === path) {
+        const trimmed = path.replace(new RegExp("\\.+$"), "");
+        end -= path.length - trimmed.length;
+        path = trimmed;
+      }
+      if (hit >= end) continue;
+      let line = parseInt(m[2] || m[4] || m[5] || "0", 10) || 0;
+      const col = parseInt(m[3] || m[6] || "0", 10) || 0;
+      // Python names the line after the path, in prose: File "x.py", line 12.
+      // The span stays the path (the quote ends it); only the line is read.
+      if (!line) {
+        const py = new RegExp("^\",? line (\\d+)").exec(text.slice(end, end + 24));
+        if (py) line = parseInt(py[1], 10) || 0;
+      }
+      if (!fileCandidate(path, line > 0)) continue;
+      return { file: { path, line, col }, a: at[start], b: at[end - 1] };
+    }
+    return null;
+  }
+
+  // fileCandidate is the syntactic floor under filePathAt: is this token
+  // worth asking the disk about? Every candidate costs a file.stat on hover,
+  // so plain words and numbers are kept out here rather than stat'ed.
+  //
+  //   accept  name.ext       "segalloc.go", "README.md", ".bashrc"
+  //   accept  any/slash      "cmd/catway", "/usr/bin/env" (a dir stats as one)
+  //   accept  name + line    "Makefile:12"
+  //   reject  everything else: "foo", "3.14", "v1.2.3", "..", "-", "~"
+  function fileCandidate(path, hasLine) {
+    if (!path || path === "~" || new RegExp("^[.~/-]+$").test(path)) return false;
+    const base = path.slice(path.lastIndexOf("/") + 1);
+    if (!base || new RegExp("^[0-9.]+$").test(base)) return false;
+    // An extension is a dot, then a letter: "x.go", "a.tar.gz", ".bashrc".
+    // A digit after the last dot is a version or a number ("v1.2", "3.14").
+    const hasExt = new RegExp("(^|[^.])\\.[A-Za-z][A-Za-z0-9_+-]*$").test(base);
+    return hasExt || path.indexOf("/") >= 0 || hasLine;
   }
 
   // sendCmdAwait issues a command under a fresh id and resolves cb with its

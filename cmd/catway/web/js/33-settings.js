@@ -426,6 +426,7 @@
     { tab: "editor", section: "editor", fields: [
       ["agents", "editor agents", "list", "agent labels that count as an editor (pane.open_file targets)"],
       ["command", "start command", "list", "argv to start one when none is running; the path is appended"],
+      ["command_at_line", "start at a line", "list", "argv when the click names a line: {path} {line} {col} are filled in — ced, {path}:{line}:{col} · nvim, +{line}, {path}. Used only while it starts the same program as start command"],
       ["spawn", "start if none", "bool", "off: opening a file only reveals an editor that is already open"],
     ] },
     { tab: "worktrees", section: "worktrees", fields: [

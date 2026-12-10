@@ -141,13 +141,32 @@
       // window mouseup below finds nothing to finish and the app never sees
       // a stray button-up. With no link under the pointer the click falls
       // through and behaves as it would without the modifier.
+      //
+      // A file-path candidate the disk has already said is NOT a file (the
+      // hover's stat came back) is no link at all, so that click falls through
+      // too. One whose verdict is still out depends on who owns the mouse:
+      //
+      //   pane's program captures the mouse (ced, vim, htop)
+      //     → only a CONFIRMED file is taken. ⌘-click is that program's
+      //       gesture too (ced: go to definition), and code is full of
+      //       path-shaped tokens ("filepath.Join") that are not files. The
+      //       hover has stat'ed by the time a person aims and clicks, so a
+      //       real file still opens; an unconfirmed token goes to the app.
+      //   nobody captures it (a shell, an agent's output)
+      //     → taken. The click means "open this", and openFileLink reports
+      //       it if the disk says it is not a file.
       if (ev.button === 0 && linkModHeld(ev)) {
         const [x, y] = cellOf(p, ev);
-        const link = linkAt(p, x, y);
+        let link = linkAt(p, x, y);
+        if (link && link.file) {
+          const verdict = fileStatVerdict(p, link.file.path);
+          if (verdict === "other" || (verdict !== "file" && p.modes.mouse)) link = null;
+        }
         if (link) {
           ev.preventDefault();
           setLinkHover(p, null);
-          followLink(p, link.url);
+          if (link.file) openFileLink(p, link.file);
+          else followLink(p, link.url);
           return;
         }
       }
@@ -249,17 +268,27 @@
   // The modifier can change without the mouse moving (press ⌘ over a URL
   // and nothing should have to wiggle), so the last pointer position over a
   // pane is remembered here and replayed when ⌘/Ctrl goes down or up.
-  const linkHover = { p: null, x: 0, y: 0 };
+  //
+  // The modifier state is remembered with it for the one replay that has no
+  // key event of its own: a file path's stat answering (fileStatSettled),
+  // which re-runs the hover with whatever was held when the pointer last moved.
+  const linkHover = { p: null, x: 0, y: 0, metaKey: false, ctrlKey: false };
 
   // trackLinkHover recomputes the hovered link from a pointer (or replayed)
   // event. Suppressed while the left button is down: that is a drag selection
   // in progress, and a hand cursor over it would be noise.
+  //
+  // A file path is underlined only once its pane's machine has said it is a
+  // file (verifiedFileLink): the underline is a promise about what the click
+  // will do, and "sync.Mutex" or "e.g." looking path-shaped is not one.
   function trackLinkHover(p, ev) {
     linkHover.p = p; linkHover.x = ev.clientX; linkHover.y = ev.clientY;
+    linkHover.metaKey = !!ev.metaKey; linkHover.ctrlKey = !!ev.ctrlKey;
     let link = null;
     if (linkModHeld(ev) && !(ev.buttons & 1)) {
       const [x, y] = cellOf(p, ev);
       link = linkAt(p, x, y);
+      if (link && link.file) link = verifiedFileLink(p, link);
     }
     setLinkHover(p, link);
   }
@@ -289,6 +318,126 @@
   }
   window.addEventListener("keydown", onLinkModKey, true);
   window.addEventListener("keyup", onLinkModKey, true);
+
+  // ---- File paths: is it a file, and open it ----
+  //
+  // A path printed in a pane names a file on the PANE's machine, relative to
+  // the PANE's cwd — "tuple/tuple.go" from an agent working in ~/projs/bytdb
+  // means ~/projs/bytdb/tuple/tuple.go, on whichever box that agent runs.
+  // file.stat answers exactly that question: it resolves a relative path
+  // against the anchor pane's live cwd on the anchor's own host, and returns
+  // the absolute path. So one command both verifies the candidate (hover)
+  // and turns it into something the editor can open from any directory
+  // (click), and nothing here has to know where the pane is.
+  //
+  //   ⌘-hover "x.go:12" ─▶ file.stat {path:"x.go", pane} ─▶ file? underline
+  //   ⌘-click           ─▶ (same verdict) ─▶ pane.open_file {abs, line, col}
+  //                                         └─▶ pane.focus the editor
+  //
+  // Verdicts are cached per pane and path for a few seconds, because a hover
+  // re-asks on every cell the pointer crosses and the answer does not change
+  // that fast. Short, because it CAN change: a cd moves the base, a build
+  // creates the file. The cache is cleared wholesale when it grows past its
+  // cap — it only ever holds what one person pointed at with ⌘ held.
+  const FILE_STAT_TTL_MS = 5000;
+  const FILE_STAT_MAX = 256;
+  const fileStats = new Map(); // pane id + "\u0000" + path → entry (fileStatEntry)
+
+  // fileStatEntry returns the cache entry for path in pane p, starting a
+  // file.stat when there is none or it has gone stale. An entry is
+  //   { t, state: "pending" | "file" | "other", path, err, waiters }
+  // where path is the RESOLVED absolute path once state is "file", err says
+  // why for "other", and waiters are called once when a pending stat settles.
+  function fileStatEntry(p, path) {
+    const key = p.id + "\u0000" + path;
+    const now = Date.now();
+    const have = fileStats.get(key);
+    if (have && now - have.t < FILE_STAT_TTL_MS) return have;
+    if (fileStats.size >= FILE_STAT_MAX) fileStats.clear();
+    const ent = { t: now, state: "pending", path: "", err: "", waiters: [] };
+    fileStats.set(key, ent);
+    sendCmdAwait("file.stat", { path, pane: p.id }, (msg) => {
+      ent.t = Date.now();
+      if (msg.ok && msg.data && !msg.data.dir) {
+        ent.state = "file";
+        ent.path = msg.data.path || path;
+      } else {
+        ent.state = "other";
+        ent.err = msg.ok ? "is a directory" : (msg.error || "not found");
+      }
+      fileStatSettled(p, ent);
+    });
+    return ent;
+  }
+
+  // fileStatSettled runs a settled entry's waiters (a click that came in
+  // before the verdict) and re-runs the hover, so a path the pointer is
+  // still resting on gets its underline without the mouse having to move.
+  function fileStatSettled(p, ent) {
+    const ws = ent.waiters;
+    ent.waiters = [];
+    for (const w of ws) w(ent);
+    if (linkHover.p === p && panes.get(p.id) === p) {
+      trackLinkHover(p, { clientX: linkHover.x, clientY: linkHover.y, buttons: 0,
+        metaKey: linkHover.metaKey, ctrlKey: linkHover.ctrlKey });
+    }
+  }
+
+  // fileStatVerdict is the cached state for a path without starting a stat:
+  // "file", "other", or "" when nothing fresh is known. The click uses it to
+  // decide synchronously whether a ⌘-click is a link at all.
+  function fileStatVerdict(p, path) {
+    const e = fileStats.get(p.id + "\u0000" + path);
+    return e && Date.now() - e.t < FILE_STAT_TTL_MS && e.state !== "pending" ? e.state : "";
+  }
+
+  // verifiedFileLink is the hover's filter: the link when its path is known
+  // to be a file, null otherwise (the stat it may have just started will
+  // replay the hover when it answers).
+  function verifiedFileLink(p, link) {
+    return fileStatEntry(p, link.file.path).state === "file" ? link : null;
+  }
+
+  // openFileLink opens a clicked path once its verdict is in — at once when
+  // the hover already stat'ed it, after the stat otherwise. Not a file is a
+  // toast that names the path and the pane's own answer ("no such file or
+  // directory"), since the usual cause is a path relative to some other
+  // directory than the pane's, and the message is how the user finds that out.
+  function openFileLink(p, file) {
+    const go = (ent) => {
+      if (ent.state !== "file") {
+        toast(file.path + ": " + (ent.err || "not a file"), { ms: FAIL_TOAST_MS });
+        return;
+      }
+      openInEditor(p, ent.path, file.line, file.col);
+    };
+    const ent = fileStatEntry(p, file.path);
+    if (ent.state === "pending") ent.waiters.push(go);
+    else go(ent);
+  }
+
+  // openInEditor asks the session's editor to open path at line:col (1-based,
+  // 0 for "not given"), anchored at pane p, and then focuses the editor that
+  // answered. Shared by ⌘-clicked paths and file:// links (followLink).
+  //
+  // The focus is the browser's to do, not pane.open_file's: the same command
+  // is how an agent or a linter asks for a file, and focus jumping to the
+  // editor whenever a script opened something would take the keyboard away
+  // mid-sentence. A click is the person saying "take me there". pane.focus
+  // reveals a pane in another tab or workspace, so a far editor is followed.
+  function openInEditor(p, path, line, col) {
+    const params = { path, pane: p.id };
+    if (line > 0) params.line = line;
+    if (col > 0) params.column = col;
+    sendCmdAwait("pane.open_file", params, (msg) => {
+      if (!msg.ok) {
+        toast("open " + path + ": " + (msg.error || "refused"), { ms: FAIL_TOAST_MS });
+        return;
+      }
+      const res = msg.data || {};
+      if (res.pane && res.pane !== p.id) sendCmd("pane.focus", { pane: res.pane });
+    });
+  }
   // ⌘-Tab away delivers ⌘'s keydown here and its keyup to another app, which
   // would leave the hand cursor stuck on. Losing focus drops the hover.
   window.addEventListener("blur", () => {

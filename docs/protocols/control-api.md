@@ -1226,15 +1226,34 @@ not offered, and an explicit one is refused by name.
 
 **A spawned editor gets the path in its argv**, not as an event — an editor that
 has not started cannot be subscribed to one, and an event sent into that gap is
-simply lost. The cost is the line number, which no editor CLI here accepts, so a
-cold open lands at the top of the file. `spawned` in the result says which of the
-two happened. Starting an editor is starting a process, so it answers to the
-[workspace lock](../reference/cli.md#verbs) like `tab.create`.
+simply lost. When the request carries a line, the argv comes from
+[`editor.command_at_line`](../reference/configuration.md#editor) instead
+(`["ced", "{path}:{line}:{col}"]` by default), so a cold open lands on the line
+too; with no template, or one for a different program than `editor.command`, the
+line is dropped and the file opens at the top. `spawned` in the result says
+which of the two happened. Starting an editor is starting a process, so it
+answers to the [workspace lock](../reference/cli.md#verbs) like `tab.create`.
 
 In the browser this is what a **`file://` OSC 8 hyperlink** does when clicked: a
 compiler or linter emitting one names a file on the *pane's* machine, and
 rendering it as text in a browser tab is not what anybody clicking a stack trace
 wanted. Every other scheme still opens in a new tab.
+
+**⌘-click on a plain-text path** (Ctrl-click off a Mac) does the same for the
+paths programs print without OSC 8 — `tuple/tuple.go:441-445`,
+`./cmd/x.go:12:5:`, `/srv/app/main.py`, `src/app.ts(12,5)`, `docs/a.md#L30`, a
+Python traceback's `File "x.py", line 12`. The browser scans the pane's text the
+way it does for plain URLs, then asks the pane's own machine with
+[`file.stat`](#file-transfer), anchored at that pane, which resolves a relative path
+against the pane's **live cwd** and returns it absolute. Only a real file is
+underlined while ⌘ is held, and the click sends `pane.open_file` with the
+absolute path and the line and column, then focuses the editor that answered
+(`pane.focus`, which follows it into another tab or workspace). A path that is
+not a file there is a toast naming the pane's answer.
+
+In a pane whose program captures the mouse (ced, vim, htop), ⌘-click is also
+that program's gesture, so cats takes it only for a path already confirmed as a
+file; anything else reaches the program as before.
 
 ### Notifications
 

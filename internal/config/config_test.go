@@ -121,6 +121,10 @@ func TestValidateRejects(t *testing.T) {
 		"tools empty label":   "tools:\n  types:\n    \"\": git\n",
 		"panes bad refresh":   "panes:\n  agent_refresh: \"often\"\n",
 		"panes tiny refresh":  "panes:\n  agent_refresh: \"1ms\"\n",
+
+		// A template with nowhere to put the file starts the editor on nothing,
+		// which reads as "the click did nothing", far from the typo behind it.
+		"editor at-line without path": "editor:\n  command_at_line: [\"ced\", \"+{line}\"]\n",
 	}
 	for name, yaml := range cases {
 		if _, err := parse([]byte(yaml), true); err == nil {
@@ -677,5 +681,27 @@ func TestValidateLANAddr(t *testing.T) {
 	cfg.Server.LANAddr = "localhost:8443"
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "server.lan_addr") {
 		t.Errorf("Validate with a loopback lan_addr: %v", err)
+	}
+}
+
+// editor.command_at_line keeps its default when a config names the editor
+// section without it — which is every config.json written before the key
+// existed, since the file spells the whole section out. That default is what
+// makes a cold-started ced land on a ⌘-clicked line with no config edit.
+func TestParseEditorKeepsTheAtLineDefault(t *testing.T) {
+	cfg, err := parse([]byte(`{"editor":{"agents":["ced"],"command":["ced"],"spawn":true}}`), false)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	want := []string{"ced", "{path}:{line}:{col}"}
+	if !slices.Equal(cfg.Editor.CommandAtLine, want) {
+		t.Fatalf("command_at_line = %q, want the default %q", cfg.Editor.CommandAtLine, want)
+	}
+	cfg, err = parse([]byte(`{"editor":{"command":["nvim"],"command_at_line":["nvim","+{line}","{path}"]}}`), false)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !slices.Equal(cfg.Editor.CommandAtLine, []string{"nvim", "+{line}", "{path}"}) {
+		t.Fatalf("an explicit template was not kept: %q", cfg.Editor.CommandAtLine)
 	}
 }

@@ -2687,6 +2687,71 @@ func TestOpenFileSpawnsAnEditor(t *testing.T) {
 	}
 }
 
+// A cold start carries the line when editor.command_at_line spells how: the
+// spawned editor never sees the pane_open_file event (it is not subscribed
+// yet), so its argv is the only way the line can reach it.
+func TestOpenFileSpawnCarriesTheLine(t *testing.T) {
+	h := editorHarness(t)
+	h.b.editor.CommandAtLine = []string{"ced", "{path}:{line}:{col}"}
+	anchor, _ := h.s.FocusedPane()
+
+	r := h.resp()
+	h.d.Dispatch(CmdPaneOpenFile, params(t, OpenFileParams{
+		Path: "/repo/cmd/x.go", Line: 42, Column: 7, Pane: ptrU32(uint32(anchor)),
+	}), r)
+	if !r.okCall {
+		t.Fatalf("refused: %q", r.errMsg)
+	}
+	ov := h.b.staged[r.data.(OpenFileResult).Pane]
+	if !slices.Equal(ov.Command, []string{"ced", "/repo/cmd/x.go:42:7"}) {
+		t.Errorf("argv = %v; want the at-line template expanded", ov.Command)
+	}
+}
+
+// spawnEditorArgv's whole decision table. Each row is a way the template
+// could be wrong or absent, and the answer in every one of them is the plain
+// Command + path that predates the template — never an argv that names a
+// file which does not exist ("x.go:{col}") or starts a different editor.
+func TestSpawnEditorArgv(t *testing.T) {
+	ced := EditorInfo{Command: []string{"ced"}, CommandAtLine: []string{"ced", "{path}:{line}:{col}"}}
+	cases := []struct {
+		name      string
+		ed        EditorInfo
+		line, col int
+		want      []string
+	}{
+		{"no line: plain", ced, 0, 0, []string{"ced", "x.go"}},
+		{"line, no column: col is 1", ced, 12, 0, []string{"ced", "x.go:12:1"}},
+		{"line and column", ced, 12, 5, []string{"ced", "x.go:12:5"}},
+		{"no template: line dropped", EditorInfo{Command: []string{"ced"}}, 12, 5, []string{"ced", "x.go"}},
+		{"template for another program: Command wins, line dropped",
+			EditorInfo{Command: []string{"nvim"}, CommandAtLine: ced.CommandAtLine}, 12, 5, []string{"nvim", "x.go"}},
+		{"same program by base name",
+			EditorInfo{Command: []string{"/Users/me/.cats/bin/ced"}, CommandAtLine: []string{"ced", "{path}:{line}"}}, 3, 0,
+			[]string{"ced", "x.go:3"}},
+		{"nvim's two-argument spelling",
+			EditorInfo{Command: []string{"nvim"}, CommandAtLine: []string{"nvim", "+{line}", "{path}"}}, 9, 0,
+			[]string{"nvim", "+9", "x.go"}},
+		{"no {path}: refused, plain",
+			EditorInfo{Command: []string{"ced"}, CommandAtLine: []string{"ced", "+{line}"}}, 9, 0, []string{"ced", "x.go"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := spawnEditorArgv(c.ed, "x.go", c.line, c.col); !slices.Equal(got, c.want) {
+				t.Fatalf("argv = %q, want %q", got, c.want)
+			}
+		})
+	}
+	// One pass: a path containing a placeholder is not expanded a second time.
+	if got := spawnEditorArgv(ced, "odd{line}.go", 4, 0); !slices.Equal(got, []string{"ced", "odd{line}.go:4:1"}) {
+		t.Errorf("argv = %q; the path must pass through literally", got)
+	}
+	// The template is never mutated in place (the config's slice is shared).
+	if !slices.Equal(ced.CommandAtLine, []string{"ced", "{path}:{line}:{col}"}) {
+		t.Errorf("template mutated: %q", ced.CommandAtLine)
+	}
+}
+
 // Every refusal, and the one that is not a refusal at all.
 func TestOpenFileRefusals(t *testing.T) {
 	t.Run("no path", func(t *testing.T) {

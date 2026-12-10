@@ -12,7 +12,9 @@ import { loadFns, eq, ok, report } from "./testutil.mjs";
 
 const fns = loadFns({
   files: ["19-messages.js"],
-  names: ["plainUrlAt", "trimUrlTail", "linkAt", "linkModHeld"],
+  // joinedRowsAt is plainUrlAt's row joiner; filePathAt / fileCandidate are
+  // linkAt's last resort (filelink.test.mjs pins those on their own).
+  names: ["plainUrlAt", "joinedRowsAt", "trimUrlTail", "linkAt", "linkModHeld", "filePathAt", "fileCandidate"],
   consts: ["URL_MAX_ROWS"],
 });
 const { plainUrlAt, trimUrlTail, linkAt, linkModHeld } = fns;

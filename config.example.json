@@ -94,6 +94,10 @@
     "command": [
       "ced"
     ],
+    "command_at_line": [
+      "ced",
+      "{path}:{line}:{col}"
+    ],
     "spawn": true
   },
   "tools": {
