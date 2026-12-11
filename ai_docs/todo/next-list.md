@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-091
+**Next ID:** N-092
 
 ## Open
 
@@ -383,6 +383,21 @@ and `raised`.
     on that host, and a ⌘-click on a non-file there toasts the host's answer
     (the slow-stat path, which a local scratch run cannot reach).
 
+- **N-091** · raised `2026-1210-1857-agy-prompt-history` · value medium
+  Hand check of agy's **prompts ▾** list in a rebuilt, relaunched Cats.app
+  (cats `7b4ede6`). The relaunch matters twice: catway holds the reader, and
+  the new cathost holds the probe that traces an agy pid to its
+  `presence/<id>.lock`. Verified so far by tests and by a read-only run
+  against a live agy (probe and reader), not in the UI. In the app:
+  - an agy pane's chip lists its prompts, newest first, slash commands
+    included, and each conversation's first prompt appears once;
+  - two agy panes in one repo each list their own conversation (the trace,
+    not the cwd guess), and `daemons.log`/catway's log shows
+    `pane N agy session … detected`;
+  - a fresh agy lists the previous conversation in that directory until its
+    first prompt, then switches to its own (the documented limit);
+  - an agy pane's hover card shows no model, and nothing logs an error for it.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -395,12 +410,17 @@ unchanged.
   `shellinit` eval only covers PATH. This is a user action.
 
 - **N-055** · raised `2026-1010-1836-pane-header-recent-agent-prompts` · value low
-  The header's **prompts ▾** list can only read claude and copilot histories
-  (the `prompts` field of `modelResolvers` in `cmd/catway/agentmodel.go`).
+  The header's **prompts ▾** list can read claude, copilot and (since
+  `2026-1210-1857-agy-prompt-history`) agy histories (the `prompts` field of
+  `modelResolvers` in `cmd/catway/agentmodel.go`).
   Every other agent pane shows the chip and opens a note saying cats cannot
   read its history. A reader for codex (and the other agents in the AGENT_HUE
   table) is one table entry each, once their on-disk history format is known.
-  The same entry would also give those panes a model in the header.
+  The same entry would usually also give those panes a model in the header,
+  but not always: agy's entry is prompts-only, because `history.jsonl` names
+  no model and `settings.json`'s `model` is the last one picked in any agy.
+  A per-conversation agy model would mean reading `conversations/<id>.db`
+  (SQLite).
   Gemini's format is now known (updated `2026-1201-2358-gemini-usage-group`). `geminiusage.go`'s header
   documents it: `~/.gemini/tmp/<project>/chats/session-*.jsonl`, with
   `"type":"gemini"` records carrying `model` and `tokens`. A gemini entry would
