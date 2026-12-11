@@ -74,3 +74,50 @@ func TestAgentSessionIDRejectsUnusableEntries(t *testing.T) {
 		}
 	}
 }
+
+// agy keeps no pid-keyed registry; the conversation is named by the presence
+// lock the process holds open. The match is on the last two directories, so a
+// home reached through a symlink (which the kernel reports resolved) still
+// matches, and everything else the process holds open is ignored.
+func TestAgySessionFromPresenceLock(t *testing.T) {
+	const id = "f8656e8a-e8f9-49e4-8c68-78ef8a69fbe1"
+	const other = "64e84da0-1631-4f56-806e-58fa62e731bc"
+	lock := func(home, id string) string {
+		return filepath.Join(home, ".gemini", "antigravity-cli", "presence", id+".lock")
+	}
+	cases := []struct {
+		name string
+		open []string
+		want string
+	}{
+		{"no files", nil, ""},
+		{"the lock among other files", []string{
+			"/Users/x/.gemini/antigravity-cli/history.jsonl",
+			"/Users/x/.gemini/antigravity-cli/brain/" + other,
+			lock("/Users/x", id),
+			"/Users/x/projs/app/main.go",
+		}, id},
+		{"a resolved symlinked home", []string{lock("/private/var/home/x", id)}, id},
+		{"the same lock on two descriptors", []string{lock("/Users/x", id), lock("/Users/x", id)}, id},
+		// The desktop app's tree, and a presence dir under some other parent,
+		// are not the CLI's.
+		{"desktop app tree", []string{"/Users/x/.gemini/antigravity/presence/" + id + ".lock"}, ""},
+		{"wrong parent", []string{"/tmp/presence/" + id + ".lock"}, ""},
+		{"not a lock", []string{"/Users/x/.gemini/antigravity-cli/presence/" + id + ".json"}, ""},
+		// The id ends up in a path the reader builds; anything but a bare token
+		// is refused.
+		{"unsafe id", []string{"/Users/x/.gemini/antigravity-cli/presence/a b.lock"}, ""},
+		// Two distinct conversations cannot both be the pane's: no answer rather
+		// than a guess between them.
+		{"two locks", []string{lock("/Users/x", id), lock("/Users/x", other)}, ""},
+	}
+	for _, tc := range cases {
+		got := agySessionFrom(77, tc.open)
+		if got.ID != tc.want {
+			t.Errorf("%s: id = %q, want %q", tc.name, got.ID, tc.want)
+		}
+		if tc.want != "" && (got.PID != 77 || !got.StartedAt.IsZero()) {
+			t.Errorf("%s: session = %+v, want pid 77 and no start time", tc.name, got)
+		}
+	}
+}

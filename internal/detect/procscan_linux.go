@@ -142,6 +142,36 @@ func ProcessArgs(pid int) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
 }
 
+// ProcessOpenFiles returns the paths of the files and directories pid holds
+// open, nil when they cannot be read (a pid that has exited, or one this process
+// may not inspect). It is the darwin version's counterpart (see there for why it
+// exists), read from /proc/<pid>/fd, whose entries are links to what each
+// descriptor names.
+//
+// Only absolute targets are kept: sockets, pipes and anonymous inodes read as
+// "socket:[123]" and the like, which name no file. A file deleted while open
+// reads as "<path> (deleted)" and is dropped rather than trimmed — a deleted
+// lock file is not one anyone can still be holding for a live conversation.
+func ProcessOpenFiles(pid int) []string {
+	if pid <= 0 {
+		return nil
+	}
+	dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	paths := make([]string, 0, len(ents))
+	for _, e := range ents {
+		target, err := os.Readlink(dir + "/" + e.Name())
+		if err != nil || !strings.HasPrefix(target, "/") || strings.HasSuffix(target, " (deleted)") {
+			continue
+		}
+		paths = append(paths, target)
+	}
+	return paths
+}
+
 // procPgrp reads the process group from /proc/<pid>/stat (field 5, after comm).
 func procPgrp(pid int) int {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

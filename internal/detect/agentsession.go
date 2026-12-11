@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,10 @@ import (
 // live processes, keyed by pid:
 //
 //	claude  ~/.claude/sessions/<pid>.json  {"pid":…,"sessionId":…,"cwd":…,…}
+//	agy     no file keyed by pid; the process holds
+//	        ~/.gemini/antigravity-cli/presence/<conversation id>.lock open for
+//	        as long as it is in that conversation, so its open-file table is
+//	        the registry (agySession, ProcessOpenFiles)
 //
 // A terminal holds the pid — it owns the PTY, so the foreground process group is
 // one syscall away (ForegroundAgentPID) — which makes the registry a lookup with
@@ -62,6 +67,7 @@ type sessionProbe func(pid int) AgentSession
 // pid-keyed registry is an entry, not another branch.
 var sessionProbes = map[string]sessionProbe{
 	"claude": claudeSession,
+	"agy":    agySession,
 }
 
 // AgentSessionID names the conversation one of pids is in — the first that
@@ -141,6 +147,78 @@ func claudeSession(pid int) AgentSession {
 		s.StartedAt = time.UnixMilli(rec.StartedAt)
 	}
 	return s
+}
+
+const (
+	// agyStateDirName and agyPresenceDirName are the last two directories of
+	// the path an agy process holds its conversation's lock under:
+	// ~/.gemini/antigravity-cli/presence/<conversation id>.lock.
+	agyStateDirName    = "antigravity-cli"
+	agyPresenceDirName = "presence"
+	agyLockExt         = ".lock"
+)
+
+// agySession names the conversation the Antigravity CLI process pid is in.
+//
+// agy keeps no pid-keyed registry. What it does keep is one empty lock file per
+// conversation, presence/<conversation id>.lock, which the process holds open
+// for as long as the conversation is its own (lsof on a live agy shows it as
+// the one presence file open for writing). Two agy processes in one repository
+// therefore hold two different locks, which is the distinction the cwd guess
+// cannot make. The id is the same one agy's history.jsonl records each prompt
+// under, so it names the pane's prompts directly (cmd/catway/agentprompts.go).
+//
+// Two limits follow from what agy writes:
+//
+//   - A conversation, and its lock, are created on the first prompt, not at
+//     launch. A freshly started agy holds no lock and answers nothing here; the
+//     reader then falls back to the cwd until the first prompt lands.
+//   - StartedAt stays zero. agy records no start time, and the process's own
+//     start would be the wrong one anyway: the conversation begins at the first
+//     prompt, not when the process did. AgentSessionBegan then uses the moment
+//     the host first saw the lock, which is at most one poll late.
+//
+// The path is matched on its last two directories rather than against a root
+// derived from $HOME. The kernel reports the path with symlinks resolved, so a
+// home reached through a link would never compare equal, and the names alone
+// are specific enough: nothing else keeps a presence/<uuid>.lock under a
+// directory called antigravity-cli. The desktop app keeps its state under
+// ~/.gemini/antigravity instead, and is never a pane's agent.
+func agySession(pid int) AgentSession {
+	return agySessionFrom(pid, ProcessOpenFiles(pid))
+}
+
+// agySessionFrom is agySession over an already-read open-file list, split out
+// so the matching can be tested without a live agy.
+//
+// More than one distinct lock is refused rather than guessed between. agy has
+// only ever been seen holding one, but if a future version holds a second
+// (a sub-agent's conversation, say), naming the wrong one would pin the pane to
+// a history that is not its prompts. No answer falls back to the cwd, which is
+// a guess the caller already knows how to treat as one.
+func agySessionFrom(pid int, open []string) AgentSession {
+	var id string
+	for _, p := range open {
+		dir, name := filepath.Split(p)
+		dir = filepath.Clean(dir)
+		if filepath.Base(dir) != agyPresenceDirName || filepath.Base(filepath.Dir(dir)) != agyStateDirName {
+			continue
+		}
+		cand, ok := strings.CutSuffix(name, agyLockExt)
+		if !ok || !isSessionID(cand) {
+			continue
+		}
+		switch id {
+		case "", cand:
+			id = cand
+		default:
+			return AgentSession{}
+		}
+	}
+	if id == "" {
+		return AgentSession{}
+	}
+	return AgentSession{PID: pid, ID: id}
 }
 
 // claudeConfigDir is claude's state directory: CLAUDE_CONFIG_DIR when set (as

@@ -3,6 +3,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -206,5 +210,136 @@ func TestPanePromptsSkipsRemotePanes(t *testing.T) {
 	o.PanePrompts(r, remotePane, 5)
 	if !r.done || r.fail != "" || !strings.Contains(r.res.Note, "another host") {
 		t.Fatalf("remote pane: %+v", r)
+	}
+}
+
+// agyRecord is one history.jsonl line as agy writes it. An empty cid leaves
+// conversationId out, as agy does for a record written before the
+// conversation existed.
+func agyRecord(display string, ts int64, workspace, cid, typ string) string {
+	s := `{"display":` + jsonString(display) + `,"timestamp":` + strconv.FormatInt(ts, 10) +
+		`,"workspace":` + jsonString(workspace)
+	if cid != "" {
+		s += `,"conversationId":"` + cid + `"`
+	}
+	if typ != "" {
+		s += `,"type":"` + typ + `"`
+	}
+	return s + "}"
+}
+
+// writeAgyHistory lays down a history.jsonl under root.
+func writeAgyHistory(t *testing.T, root string, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, agyHistoryFile), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// agyFixture is the shape a real history.jsonl takes: two conversations in one
+// directory and one in another, interleaved by time; each conversation's first
+// prompt written twice (without and then with its id); a command typed before
+// any conversation existed; and a slash command.
+func agyFixture(t *testing.T) string {
+	root := t.TempDir()
+	writeAgyHistory(t, root,
+		agyRecord("/resume", 1000, "/Users/x/proj", "", "slash_command"),
+		agyRecord("old ask", 2000, "/Users/x/proj", "", ""),
+		agyRecord("old ask", 2000, "/Users/x/proj", "conv-old", ""),
+		agyRecord("old follow-up", 3000, "/Users/x/proj", "conv-old", ""),
+		agyRecord("elsewhere", 3500, "/Users/x/other", "", ""),
+		agyRecord("elsewhere", 3500, "/Users/x/other", "conv-other", ""),
+		agyRecord("new ask", 4000, "/Users/x/proj", "", ""),
+		agyRecord("new ask", 4000, "/Users/x/proj", "conv-new", ""),
+		agyRecord("/model", 5000, "/Users/x/proj", "conv-new", "slash_command"),
+		agyRecord("  run the tests  ", 6000, "/Users/x/proj", "conv-new", ""),
+		agyRecord("elsewhere again", 7000, "/Users/x/other", "conv-other", ""),
+		`{"display":"half-writ`,
+	)
+	return root
+}
+
+func agyTexts(ps []app.AgentPrompt) []string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.Text
+	}
+	return out
+}
+
+// With no session the cwd picks the conversation — the newest one there, not
+// every prompt ever sent in the directory — and each opening prompt is listed
+// once, not twice.
+func TestLastAgyPromptsByCwd(t *testing.T) {
+	root := agyFixture(t)
+
+	got := agyPrompts(root, "/Users/x/proj/", "", 10)
+	want := []string{"run the tests", "/model", "new ask"}
+	if !slices.Equal(agyTexts(got), want) {
+		t.Fatalf("prompts = %q, want %q", agyTexts(got), want)
+	}
+	if got[0].At != "1970-01-01T00:00:06.000Z" {
+		t.Errorf("At = %q, want the record's epoch ms as RFC 3339 UTC", got[0].At)
+	}
+	if got := agyPrompts(root, "/Users/x/proj", "", 2); len(got) != 2 {
+		t.Errorf("limit 2: %d prompts", len(got))
+	}
+	// A directory agy never ran in, and a pane with no cwd, have no answer.
+	if got := agyPrompts(root, "/Users/x/nowhere", "", 10); got != nil {
+		t.Errorf("unknown cwd: %q", agyTexts(got))
+	}
+	if got := agyPrompts(root, "", "", 10); got != nil {
+		t.Errorf("no cwd: %q", agyTexts(got))
+	}
+}
+
+// A traced session wins over the cwd: the older conversation in the same
+// directory is readable when it is the one the pane's agy holds.
+func TestLastAgyPromptsBySession(t *testing.T) {
+	root := agyFixture(t)
+
+	got := agyPrompts(root, "/Users/x/proj", "conv-old", 10)
+	if want := []string{"old follow-up", "old ask"}; !slices.Equal(agyTexts(got), want) {
+		t.Fatalf("prompts = %q, want %q", agyTexts(got), want)
+	}
+	// The session is the whole key: a cwd that disagrees does not filter it out.
+	got = agyPrompts(root, "/Users/x/proj", "conv-other", 10)
+	if want := []string{"elsewhere again", "elsewhere"}; !slices.Equal(agyTexts(got), want) {
+		t.Fatalf("other conversation: %q, want %q", agyTexts(got), want)
+	}
+	if got := agyPrompts(root, "/Users/x/proj", "conv-missing", 10); got != nil {
+		t.Errorf("unknown session: %q", agyTexts(got))
+	}
+	if got := agyPrompts(t.TempDir(), "/Users/x/proj", "", 10); got != nil {
+		t.Errorf("no history file: %q", agyTexts(got))
+	}
+}
+
+// End to end through the orch for agy: an agy pane answers from history.jsonl,
+// a traced session narrows it to that conversation, and the pane carries no
+// model — agy's entry has no model reader, and the model refresh that every
+// agent report kicks off must leave it alone rather than call a nil read.
+func TestPanePromptsReadsAgyHistory(t *testing.T) {
+	o, rt, _ := hookOrch(t)
+	o.modelRoots["agy"] = agyFixture(t)
+	rt.cwd = "/Users/x/proj"
+
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: rt.id, Agent: "agy", State: "idle"})
+	r := &promptsResponder{}
+	o.PanePrompts(r, rt.id, 5)
+	waitFor(t, o, func() bool { return r.done })
+	if r.fail != "" || r.res.Agent != "agy" || len(r.res.Prompts) != 3 || r.res.Prompts[0].Text != "run the tests" {
+		t.Fatalf("agy pane by cwd: %+v", r)
+	}
+
+	o.applyPaneAgentSession(orchestration.PaneAgentSession{PaneID: rt.id, Agent: "agy", SessionID: "conv-old"})
+	r = &promptsResponder{}
+	o.PanePrompts(r, rt.id, 5)
+	waitFor(t, o, func() bool { return r.done })
+	if r.fail != "" || len(r.res.Prompts) != 2 || r.res.Prompts[0].Text != "old follow-up" {
+		t.Fatalf("agy pane by session: %+v", r)
+	}
+	if rt.agentModel != "" || rt.modelBusy {
+		t.Errorf("agy pane model = %q (busy %v), want none", rt.agentModel, rt.modelBusy)
 	}
 }

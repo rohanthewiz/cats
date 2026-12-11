@@ -1172,9 +1172,17 @@ arrived by paste or by `pane.send_input`. The history holds what the agent
 actually received, whoever sent it, and is there the first time anyone asks.
 It is the same history the pane's model is named from, found the same way (the
 session id the agent reported or the host traced, then the newest history under
-the pane's cwd), so the agents that can be read are the ones whose model shows:
-claude and copilot today. Tool results, sub-agent turns, harness-injected text
-and slash-command output are user turns in that history too, and are left out.
+the pane's cwd): claude, copilot and agy today. Tool results, sub-agent turns,
+harness-injected text and slash-command output are user turns in that history
+too, and are left out.
+
+agy (the Antigravity CLI) is read from `~/.gemini/antigravity-cli/history.jsonl`,
+its log of submitted prompts across every conversation. The host traces an agy
+pane to its conversation by the `presence/<id>.lock` the process holds open; a
+pane it cannot trace reads the newest conversation in its cwd. agy creates a
+conversation on its first prompt, so a freshly started agy shows the previous
+conversation in that directory until then. agy's history names no model, so an
+agy pane can list its prompts but shows no model.
 
 An agent with no reader, a pane on another host (its history is on that
 machine), and an agent that has not been sent anything yet all answer with an

@@ -43,7 +43,8 @@ func (o *orch) ensureChat() *acpchat.Manager {
 func (o *orch) chatModelResolver(def acpchat.BackendDef) func(string) string {
 	resolver, known := modelResolvers[def.ModelAgent]
 	root := o.modelRoots[def.ModelAgent]
-	if !known || root == "" {
+	// A prompts-only entry (agy) has no model reader to lend.
+	if !known || resolver.read == nil || root == "" {
 		return nil
 	}
 	return func(sessionID string) string { return resolver.read(root, "", sessionID) }

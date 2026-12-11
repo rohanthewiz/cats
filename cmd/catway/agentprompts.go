@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/rohanthewiz/cats/internal/app"
 )
@@ -355,4 +357,123 @@ func lastCopilotPrompts(path string, n int) []app.AgentPrompt {
 		}
 	}
 	return out
+}
+
+// --- agy (no orch state; runs off the loop goroutine) -------------------------
+
+// agyHistoryFile is the Antigravity CLI's prompt history, one JSON record per
+// submitted prompt, for every conversation in every directory:
+//
+//	{"display":"…","timestamp":1796933137382,
+//	 "workspace":"/Users/x/proj","conversationId":"f8656e8a-…"}
+//
+// It is read rather than a conversation's own store because that store is a
+// SQLite database (conversations/<id>.db), and reading it would take a driver
+// cats does not otherwise need. history.jsonl is plain JSON lines, appended as
+// the user submits, and already carries the two keys a pane is matched on: the
+// conversation (the id the presence lock names, detect.agySession) and the
+// directory agy runs in.
+const agyHistoryFile = "history.jsonl"
+
+// agyStateDir is the Antigravity CLI's state directory. agy honours no
+// environment override for it (none appears in the binary), so neither does
+// this. "" when no home resolves, which disables agy.
+//
+// The desktop Antigravity app keeps a sibling tree, ~/.gemini/antigravity,
+// with no history.jsonl; only the CLI is ever a pane's agent.
+func agyStateDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+// agyHistoryRecord is one line of history.jsonl.
+//
+// Type is "slash_command" for a recognised slash command and absent for
+// everything else; both are kept, because the display already reads the way
+// it was typed. ConversationID is absent on a record written before the
+// conversation existed — see lastAgyPrompts for why those are dropped.
+type agyHistoryRecord struct {
+	Display        string `json:"display"`
+	Timestamp      int64  `json:"timestamp"` // epoch milliseconds
+	Workspace      string `json:"workspace"`
+	ConversationID string `json:"conversationId"`
+	Type           string `json:"type"`
+}
+
+// agyPrompts is the last n prompts of the pane's agy conversation, newest
+// first; nil when none can be pinned down. root is agyStateDir.
+func agyPrompts(root, cwd, session string, n int) []app.AgentPrompt {
+	return lastAgyPrompts(filepath.Join(root, agyHistoryFile), cwd, session, n)
+}
+
+// lastAgyPrompts walks history.jsonl backwards collecting one conversation's
+// prompts.
+//
+// Which conversation is the pane's mirrors the other readers:
+//
+//	session ≠ ""  the one the host traced the pane's agy process to
+//	              (its presence lock) — exact.
+//	session = ""  the conversation of the newest record whose workspace is the
+//	              pane's cwd — a guess, wrong for two agy panes in one
+//	              directory, and for a just-launched agy, which has no
+//	              conversation (and so no lock) until its first prompt and
+//	              reads as the previous conversation there until then.
+//
+// The cwd fallback still answers with one conversation rather than every
+// prompt ever sent in the directory, so the list matches what the claude and
+// copilot readers give: this pane's agent's prompts, not the project's.
+//
+// Records with no conversationId are skipped outright. agy writes the first
+// prompt of a new conversation twice — once before the conversation exists,
+// with no id, then again with the id and the same timestamp — so keeping the
+// id-less copy would list every opening prompt twice. The remaining id-less
+// records are commands typed before any conversation began (a /resume at
+// launch), which belong to no conversation and so to no pane's list.
+//
+// The whole file is the history of every agy conversation on the machine,
+// but it holds prompts only (no replies, no tool traffic), so promptTailBytes
+// reaches back a very long way.
+func lastAgyPrompts(path, cwd, session string, n int) []app.AgentPrompt {
+	lines := tailLinesN(path, promptTailBytes)
+	cwd = filepath.Clean(cwd)
+	conv := session
+	var out []app.AgentPrompt
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		if len(bytes.TrimSpace(lines[i])) == 0 {
+			continue
+		}
+		var rec agyHistoryRecord
+		if err := json.Unmarshal(lines[i], &rec); err != nil || rec.ConversationID == "" {
+			continue
+		}
+		if conv == "" {
+			// The cwd fallback pins the conversation on the newest record in
+			// this directory, then reads on as if it had been given that id.
+			if cwd == "." || rec.Workspace == "" || filepath.Clean(rec.Workspace) != cwd {
+				continue
+			}
+			conv = rec.ConversationID
+		}
+		if rec.ConversationID != conv {
+			continue
+		}
+		if text := clipPrompt(rec.Display); text != "" {
+			out = append(out, app.AgentPrompt{Text: text, At: agyTime(rec.Timestamp)})
+		}
+	}
+	return out
+}
+
+// agyTime renders history.jsonl's epoch-millisecond timestamp as the RFC 3339
+// AgentPrompt.At promises, in UTC with milliseconds — the spelling claude's
+// transcripts use, so the popover formats both alike. "" for a record with no
+// usable timestamp.
+func agyTime(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z07:00")
 }

@@ -329,7 +329,7 @@ says so on stderr and exits 1 rather than printing whatever now occupies those
 rows.
 
 What a pane's coding agent was asked — its last few prompts, newest first, read
-from the agent's own history (claude and copilot):
+from the agent's own history (claude, copilot and agy):
 
 ```bash
 catctl prompts            # the focused pane

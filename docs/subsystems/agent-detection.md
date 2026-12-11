@@ -252,7 +252,7 @@ order of confidence:
 | Channel | How | Needs |
 |---------|-----|-------|
 | hook | the agent reports its own session id (`pane.report_agent_session`) | `catctl integration install` |
-| detected | the daemon traces the pane's foreground process to the agent's registry of live processes — `~/.claude/sessions/<pid>.json` — and reads the session id out of it (`pane_agent_session`) | nothing |
+| detected | the daemon traces the pane's foreground process to the agent's registry of live processes — `~/.claude/sessions/<pid>.json` — and reads the session id out of it; for agy, which keeps no such file, to the `~/.gemini/antigravity-cli/presence/<id>.lock` the process holds open (`pane_agent_session`) | nothing |
 | cwd | the most recently written history under the pane's working directory | nothing |
 
 The last one is a guess, and the reason the first two exist: two panes running
@@ -266,6 +266,13 @@ because the process carrying the *name* need not be the one keeping the state: a
 shim called `claude` is what argv identifies, while the registry entry belongs to
 the binary it started.
 
-Agents that keep no such registry (everything but claude today) still fall back
-to the cwd guess, and a pane on another machine carries no model at all — the
-history lives beside the agent.
+Agents that keep no such registry (everything but claude and agy today) still
+fall back to the cwd guess, and a pane on another machine carries no model at
+all — the history lives beside the agent.
+
+agy is traced but carries no model: its prompt history (`history.jsonl`) names
+none, and the one model it records, in `settings.json`, is whichever was last
+picked in any agy on the machine. The trace serves its prompt list instead
+(`pane.prompts`). agy creates a conversation, and takes its lock, on the first
+prompt, so an agy that has not been sent anything yet is not traced and falls
+back to the cwd guess.

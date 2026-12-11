@@ -48,9 +48,9 @@ import (
 //	           model, and both flip together when either pane switches.
 //
 // Which agents can be read is a table — modelResolvers — rather than a chain of
-// comparisons, because the two entries have the same shape: a root directory
+// comparisons, because the entries have the same shape: a root directory
 // resolved once at startup, plus a read that turns (root, cwd, session) into a
-// model string. A third agent is then an entry, not another branch. Agents absent
+// model string. A new agent is then an entry, not another branch. Agents absent
 // from the table keep their history somewhere else in its own shape, so their
 // panes simply show no model.
 //
@@ -61,6 +61,9 @@ import (
 //	         one typed event per line; assistant.message events name the model,
 //	         and the effort comes from whichever of session.model_change or
 //	         session.auto_mode_resolved spoke most recently (see copilotModel).
+//	agy      ~/.gemini/antigravity-cli/history.jsonl
+//	         prompts only, every conversation in one file; no model, so the
+//	         entry has no read and agy panes show none (agentprompts.go).
 //
 // The effort, and for claude how full the context window is, ride along inside
 // the one model string ("claude-opus-5 · high · 43k/1M") rather than in fields of
@@ -85,6 +88,13 @@ import (
 // hook-reported session id ("" when no integration is installed). It returns ""
 // for "no answer" and never an error: a missing or half-written history is the
 // ordinary state of a pane whose agent has not answered yet, not a fault.
+//
+// read may be nil, for an agent whose prompts can be read but whose model
+// cannot be named per conversation (agy: its history names no model, and the
+// one model it does record, in settings.json, is the last one picked in any
+// agy anywhere — the wrong answer for a second pane). Such a pane carries no
+// model, exactly as an agent absent from the table does; refreshAgentModel and
+// chatModelResolver check for it.
 type modelResolver struct {
 	root func() string
 	read func(root, cwd, session string) string
@@ -92,8 +102,9 @@ type modelResolver struct {
 	// history, newest first (pane.prompts; see agentprompts.go). It shares the
 	// entry because it shares everything else — the root, the session ref, the
 	// cwd fallback — and an agent whose model can be named has, by
-	// construction, a history whose prompts can be read too. nil means the
-	// agent's history has no readable prompts.
+	// construction, a history whose prompts can be read too (the converse
+	// does not hold; see read). nil means the agent's history has no readable
+	// prompts.
 	prompts func(root, cwd, session string, n int) []app.AgentPrompt
 	// blank reports whether the conversation session names has had nothing
 	// asked of it yet (agentblank.go), and found whether its history exists at
@@ -104,9 +115,12 @@ type modelResolver struct {
 
 // modelResolvers is the set of agents whose model can be named, keyed by the
 // agent label detect.IdentifyAgent yields (and that the hook seam reports).
+//
+// agy is prompts-only (no read, no blank): see modelResolver.read.
 var modelResolvers = map[string]modelResolver{
 	"claude":  {root: claudeProjectsDir, read: claudeModel, prompts: claudePrompts, blank: claudeBlank},
 	"copilot": {root: copilotStateDir, read: copilotModel, prompts: copilotPrompts, blank: copilotBlank},
+	"agy":     {root: agyStateDir, prompts: agyPrompts},
 }
 
 // modelRootsFor resolves every entry's root once, dropping the agents whose home
@@ -170,7 +184,10 @@ func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
 	// happily land on a same-named project here and report someone else's model.
 	// A remote pane therefore carries no model at all (see orch.paneIsLocal);
 	// the hook relay that would carry the real one is Phase 6.
-	if !known || root == "" || !o.paneIsLocal(rt.id) {
+	//
+	// A prompts-only entry (no read) is treated as unknown here: there is no
+	// model to read, and the blank read only ever rides a model read.
+	if !known || resolver.read == nil || root == "" || !o.paneIsLocal(rt.id) {
 		rt.agentModel = ""
 		rt.blank = ""
 		rt.modelAt = time.Time{}

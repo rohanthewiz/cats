@@ -39,6 +39,44 @@ static int proc_cwd(int pid, char *buf, int size) {
     return (int)len;
 }
 
+// proc_vnode_fds fills out[] with pid's open descriptors that are vnodes —
+// files and directories, as opposed to sockets, pipes and kqueues — and returns
+// how many it wrote (0 on failure: a dead pid, or one this process may not
+// inspect).
+//
+// PROC_PIDLISTFDS is asked twice: once with no buffer, which answers with the
+// byte size the table needs, then for the table itself. A descriptor opened
+// between the two is simply not seen; the caller re-reads on a cadence, so the
+// next read sees it.
+static int proc_vnode_fds(int pid, int *out, int max) {
+    int size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
+    if (size <= 0) return 0;
+    struct proc_fdinfo *fds = malloc((size_t)size);
+    if (fds == NULL) return 0;
+    int n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, size);
+    int k = 0;
+    if (n > 0) {
+        int count = n / (int)sizeof(struct proc_fdinfo);
+        for (int i = 0; i < count && k < max; i++) {
+            if (fds[i].proc_fdtype == PROX_FDTYPE_VNODE) out[k++] = fds[i].proc_fd;
+        }
+    }
+    free(fds);
+    return k;
+}
+
+// proc_fd_path copies the path of pid's vnode descriptor fd into buf; returns
+// its length (0 on failure: the descriptor closed since it was listed, or a
+// path that does not fit).
+static int proc_fd_path(int pid, int fd, char *buf, int size) {
+    struct vnode_fdinfowithpath vi;
+    if (proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEPATHINFO, &vi, PROC_PIDFDVNODEPATHINFO_SIZE) != PROC_PIDFDVNODEPATHINFO_SIZE) return 0;
+    size_t len = strlen(vi.pvip.vip_path);
+    if (len == 0 || (int)len >= size) return 0;
+    memcpy(buf, vi.pvip.vip_path, len + 1);
+    return (int)len;
+}
+
 // proc_args fetches KERN_PROCARGS2 for pid into buf; returns bytes written (0 on failure).
 static int proc_args(int pid, char *buf, int size) {
     int mib[3] = { CTL_KERN, KERN_PROCARGS2, pid };
@@ -55,6 +93,10 @@ const (
 	maxGroupPids = 256
 	pathBufSize  = 4096
 	argsBufSize  = 1 << 16
+	// maxOpenFiles bounds ProcessOpenFiles' descriptor table. An agent holds a
+	// few hundred at most; past this many the answer is truncated rather than
+	// allocated without bound for a process that leaks descriptors.
+	maxOpenFiles = 4096
 )
 
 // ForegroundPGID returns the foreground process-group id of the terminal whose
@@ -171,6 +213,39 @@ func ProcessArgs(pid int) []string {
 		return nil
 	}
 	return procArgv(pid)
+}
+
+// ProcessOpenFiles returns the paths of the files and directories pid holds
+// open, nil when they cannot be read (a pid that has exited, or one this process
+// may not inspect — another user's, without root). Paths are as the kernel
+// resolved them, so a symlink along the way (/var → /private/var) is already
+// followed.
+//
+// It exists for agents that keep no pid-keyed registry but do hold a per-
+// conversation file open for as long as they are in that conversation (see
+// agySession): the open descriptor *is* the registry entry. It is the libproc
+// equivalent of `lsof -p pid`, without the fork and exec: one call for the
+// descriptor table, then one per vnode descriptor for its path, a few hundred
+// syscalls for a busy agent.
+func ProcessOpenFiles(pid int) []string {
+	if pid <= 0 {
+		return nil
+	}
+	fds := make([]C.int, maxOpenFiles)
+	n := int(C.proc_vnode_fds(C.int(pid), &fds[0], C.int(maxOpenFiles)))
+	if n <= 0 {
+		return nil
+	}
+	// One path buffer for every descriptor: proc_fd_path copies into it and
+	// C.GoString copies out, so nothing is kept between iterations.
+	buf := make([]C.char, pathBufSize)
+	paths := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		if C.proc_fd_path(C.int(pid), fds[i], &buf[0], C.int(len(buf))) > 0 {
+			paths = append(paths, C.GoString(&buf[0]))
+		}
+	}
+	return paths
 }
 
 // identifyPid checks a process's comm, exec-path basename, and argv for an agent.

@@ -23,3 +23,7 @@ func ProcessExe(pid int) string { return "" }
 // ProcessArgs is unsupported on this platform; a script plugin typed at a
 // prompt is then never matched either.
 func ProcessArgs(pid int) []string { return nil }
+
+// ProcessOpenFiles is unsupported on this platform; an agent traced by the
+// files it holds open (agySession) then falls back to the cwd guess.
+func ProcessOpenFiles(pid int) []string { return nil }
