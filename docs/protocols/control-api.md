@@ -83,12 +83,21 @@ catctl --json pair     # the raw PairInfo, for scripting
 }
 ```
 
-**Why this is not a §7 command.** The §7 table is shared with the browser front
-end by construction. A browser that could mint pairing grants would turn a
-stolen session cookie — which expires, and dies with the process — into a
-permanent second credential. Keeping `pair` off that table is what confines
-credential minting to the owner-only socket, and it is answered in
+**Why this is not a §7 command.** The §7 table is what runbooks record, the
+command ledger logs and every plugin can call through the dispatcher, and a
+pairing token belongs in none of those. `pair` is answered in
 `orch.controlDispatch` before the dispatch is posted onto the loop.
+
+**The browser asks for it too.** The sidebar's connections dialog sends `pair`
+over its WebSocket, under the same name, and `catway` answers it outside the §7
+table as here (`cmd/catway/connsdialog.go`). The browser's answer adds `uri`
+(the `cats://pair` link, `ctlproto.PairURI`) and `qr` (`{size, path, quiet}`:
+the code as SVG path data). It mints device codes only; `peer` is refused. These
+methods were once socket-only, on the argument that a stolen session cookie
+should not buy a permanent credential, but any browser session can run `catctl
+pair` in a pane, so the restriction withheld convenience rather than
+capability. Each browser mint and revoke is logged with the connection that
+asked.
 
 **Why a grant and not the password.** A method that returned the shared secret
 would be an escalation: any local process can reach this socket — a plugin, a
@@ -182,10 +191,9 @@ Peer and device grants share one table but never cross: each verb lists and
 revokes only its own kind, so `revoke-peer-grant` given a phone's id answers
 "no such peer grant".
 
-These are transport methods with more at stake than the peer pair: a device
-grant opens terminals. A stolen browser session that could list them would learn
-which devices to expect, and one that could revoke them could lock the owner's
-phone out.
+Like `pair`, both are also answered for the browser (the connections dialog's
+paired-devices list and its revoke button), outside the §7 table and under the
+same names. The peer pair is not: the browser has no screen for it.
 
 ### `clipboard.read`
 

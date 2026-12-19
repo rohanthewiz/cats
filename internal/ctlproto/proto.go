@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"net/url"
 	"slices"
 )
 
@@ -40,12 +41,17 @@ const MethodPing = "ping"
 const MethodEventsSubscribe = "events.subscribe"
 
 // MethodPair mints a single-use device-pairing grant; its Response.Data is a
-// PairInfo. Like MethodPing it is deliberately *not* an app §7 command: the §7
-// table is shared with the browser front end, and a browser that could mint
-// pairing grants would be an escalation path from a stolen session cookie to a
-// permanent second credential. Keeping it off that table is what confines it to
-// the owner-only control socket. The server answers it before app.Dispatcher
-// ever sees the method name.
+// PairInfo. Like MethodPing it is deliberately *not* an app §7 command: that
+// table is what runbooks record, the command ledger logs and plugins call, and
+// a pairing token belongs in none of them. The server answers it before
+// app.Dispatcher ever sees the method name.
+//
+// It was once confined to this socket on the argument that a stolen browser
+// session should not buy a permanent credential. A browser session can run
+// `catctl pair` in a pane, so that confinement never held; catway now also
+// answers MethodPair (device grants only) and the two device-grant methods
+// below from the browser's connections dialog, under these same names
+// (cmd/catway/connsdialog.go, and pair.go for the full argument).
 const MethodPair = "pair"
 
 // MethodPeerGrants lists the durable peer-sync grants this catway has issued
@@ -70,10 +76,12 @@ const (
 // DeviceRevokeParams, data the revoked DeviceGrant), after which that device
 // must pair again.
 //
-// They are transport methods for MethodPeerGrants' reason, with more at stake:
-// a device grant opens terminals. Revoking one from a browser session would
-// let a thief holding a stolen cookie lock the owner's phone out, and listing
-// them would tell the thief which devices to expect.
+// They are transport methods for MethodPair's reason: they administer
+// credentials, which the §7 table (recorded, ledgered, plugin-callable) has no
+// business carrying. Unlike the peer methods above, catway also answers them
+// from the browser, for the connections dialog's paired-devices list: a
+// browser session can already reach them through `catctl` in a pane, so
+// refusing the page withheld only convenience (cmd/catway/pair.go).
 const (
 	MethodDeviceGrants = "device.grants"
 	MethodDeviceRevoke = "device.revoke"
@@ -150,6 +158,29 @@ type PairInfo struct {
 type PairParams struct {
 	Peer  bool   `json:"peer,omitempty"`
 	Label string `json:"label,omitempty"`
+}
+
+// PairScheme is the deep link the cats mobile client registers with the OS.
+// Changing it breaks every installed app, so it is a named constant.
+const PairScheme = "cats://pair"
+
+// PairURI builds the deep link a device opens (or scans) to redeem a device
+// grant: the server URL, the single-use token and, when serving TLS, the
+// certificate fingerprint. The fingerprint rides along so the app can pin a
+// self-signed certificate at the moment it first learns the address, rather
+// than trusting whatever it is handed on a later connection.
+//
+// It lives here, beside PairInfo, because two front ends render a pairing:
+// `catctl pair` in a terminal and catway's connections dialog in the browser.
+// The scheme belongs to the mobile client, not to either of them.
+func PairURI(info PairInfo) string {
+	q := url.Values{}
+	q.Set("u", info.URL)
+	q.Set("t", info.Token)
+	if info.Fingerprint != "" {
+		q.Set("f", info.Fingerprint)
+	}
+	return PairScheme + "?" + q.Encode()
 }
 
 // PairKindPeer is PairInfo.Kind for a peer grant. A device grant leaves Kind

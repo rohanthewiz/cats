@@ -1,15 +1,16 @@
   /* ---- Connections dialog (js/43-conns.js) ----
      The plugins dialog's card list in miniature: the palette list chrome with
-     inert two-line rows, a count chip in the header, and a footnote above the
-     buttons saying what pairing does and where paired devices are managed.
+     inert two-line rows, a count chip in the header, two sections (connected
+     now, paired devices), the pairing panel while a code is out, and a
+     footnote on what pairing grants.
 
        ⌂  Chrome · macOS  [this window] [primary]
           this machine · on cats · 212×58 · for 3h
        ▯  viewer  [viewing only]
           192.168.1.40 · following cats · for 4m
      .cav .main (.l1 over .l2)                                            */
-  .modal.conns { width:520px; max-width:calc(100vw - 32px); }
-  .modal.conns .list { max-height:50vh; padding:6px; }
+  .modal.conns { width:560px; max-width:calc(100vw - 32px); }
+  .modal.conns .list { max-height:64vh; padding:6px; }
   .modal.conns header.conns-head { display:flex; align-items:center; gap:8px; }
   .conns-head .cnt { font-size:10px; font-weight:600; color:var(--muted); background:var(--panel);
     border:1px solid var(--line); border-radius:9px; padding:0 6px; line-height:15px;
@@ -35,3 +36,51 @@
     overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
   .modal.conns .empty { color:var(--muted); padding:10px; font-style:italic; }
   .modal.conns .conns-note { margin:0; padding:8px 14px 10px; border-top:1px solid var(--line); line-height:1.45; }
+
+  /* Section headings inside the scrolling body, styled like the sidebar's
+     own small-caps section heads so the dialog reads as the same app. */
+  .modal.conns .csec { display:flex; align-items:center; gap:8px; margin:10px 10px 4px;
+    font-size:10px; font-weight:600; letter-spacing:.6px; text-transform:uppercase; color:var(--muted); }
+  .modal.conns .csec:first-child { margin-top:4px; }
+  .modal.conns .csec .cnt:empty { display:none; }
+  .modal.conns .empty.warn { color:var(--warn-fg); font-style:normal; }
+
+  /* A grant row's action sits at the right edge, sized below the footer
+     buttons like the plugins dialog's row actions. Armed, it turns to the
+     error colour: the second click cuts a device off. */
+  .modal.conns .gact { flex:0 0 auto; background:var(--panel); color:var(--fg); border:1px solid var(--line);
+    border-radius:4px; padding:2px 8px; font:inherit; font-size:11px; cursor:pointer; white-space:nowrap; }
+  .modal.conns .gact:hover:not(:disabled) { border-color:var(--accent); color:var(--fg-bright); }
+  .modal.conns .gact.armed { background:var(--err); border-color:var(--err); color:var(--fg-bright); }
+  .modal.conns .gact:disabled { opacity:.5; cursor:default; }
+  /* The grant a pairing just produced: the accent edge, the same mark as
+     "this window" above, because both answer "which one is the one I mean". */
+  .modal.conns .row.grant.fresh { box-shadow:inset 3px 0 0 var(--accent);
+    background:color-mix(in srgb, var(--accent) 7%, transparent); }
+
+  /* The pairing panel: the code at a size a phone acquires from arm's length,
+     its link and timing beside it. */
+  .modal.conns .pairbox { display:flex; gap:14px; align-items:flex-start; margin:10px 4px 4px;
+    padding:12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+  .modal.conns .pairbox[hidden] { display:none; }
+  /* Fixed size, not scaled with the dialog: below ~150px phone cameras start
+     to hunt on a version-7 code, and above ~200px it crowds the dialog. The
+     white ground is part of the code (its quiet zone), so it carries no
+     border radius that would nibble the margin. */
+  .modal.conns .pqr { flex:0 0 auto; width:176px; height:176px; display:block; }
+  .modal.conns .pinfo { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; gap:6px;
+    align-items:flex-start; }
+  .modal.conns .pstat { color:var(--fg); line-height:1.4; }
+  .modal.conns .pstat.ok { color:var(--accent); font-weight:600; }
+  .modal.conns .pstat.warn { color:var(--warn-fg); }
+  /* The link wraps anywhere: it is one 100-character token with no spaces,
+     and selecting it by hand is the fallback when the copy button cannot
+     reach the clipboard. */
+  .modal.conns .plink { font-family:var(--mono, monospace); font-size:11px; color:var(--fg-strong);
+    word-break:break-all; user-select:all; background:var(--bg); border:1px solid var(--line);
+    border-radius:4px; padding:4px 6px; align-self:stretch; }
+  .modal.conns .pmeta { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+
+  /* The optional device name rides in the footer beside the button it
+     labels, pushed left so the two buttons keep their usual places. */
+  .modal.conns .btns .pname { flex:1 1 auto; max-width:220px; margin-right:auto; font-size:12px; padding:5px 8px; }

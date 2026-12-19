@@ -244,10 +244,12 @@ Each view also says who the connection is, for the sidebar's connections list
 All of them are additive and `omitempty`: an older server sends none, and the
 list then names connections by role (window or viewer) and marks none as self.
 
-The list deliberately offers no browser-side pairing. Its **pair a new device**
-button opens a tab running `catctl pair`, because a pairing grant is minted only
-over the owner-only control socket (see
-[Device pairing](../subsystems/auth-and-tls.md#device-pairing)).
+The same dialog pairs devices and manages their grants with three commands
+that `catway` answers itself, outside the §7 table: `pair` (device codes only;
+the result adds `uri` and `qr` to `PairInfo`), `device.grants` and
+`device.revoke`. They share their names and payloads with the control socket;
+see [`pair`](control-api.md#pair) and
+[Device pairing](../subsystems/auth-and-tls.md#device-pairing).
 
 ## Testing it headlessly
 

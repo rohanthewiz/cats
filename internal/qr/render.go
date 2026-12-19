@@ -125,3 +125,65 @@ func (c *Code) writePlainRow(b *strings.Builder, y, span int) {
 		}
 	}
 }
+
+// SVGPath renders the symbol's dark modules as SVG path data, one unit per
+// module with (0, 0) at the symbol's top-left corner. The quiet zone is NOT
+// part of it: the caller sets a viewBox of "-4 -4 Size+8 Size+8" (QuietZone)
+// over a light background, so the margin is drawn rather than encoded.
+//
+// It exists for the browser's connections dialog, which draws the pairing
+// code in a page rather than a terminal. Path data instead of a finished
+// <svg> document is deliberate: the page builds the element with
+// createElementNS and sets this as one attribute, so no server-made markup is
+// ever parsed as HTML.
+//
+// Each horizontal run of dark modules in a row becomes one rectangle
+// ("M x y h n v 1 h -n z"), which keeps a version-7 code to a few kilobytes
+// rather than one subpath per module. Run boundaries fall on whole units, so a
+// renderer with shape-rendering="crispEdges" draws it without seams.
+func (c *Code) SVGPath() string {
+	var b strings.Builder
+	for y := 0; y < c.Size; y++ {
+		for x := 0; x < c.Size; {
+			if !c.Dark(x, y) {
+				x++
+				continue
+			}
+			start := x
+			for x < c.Size && c.Dark(x, y) {
+				x++
+			}
+			n := x - start
+			b.WriteString("M")
+			b.WriteString(itoa(start))
+			b.WriteByte(' ')
+			b.WriteString(itoa(y))
+			b.WriteString("h")
+			b.WriteString(itoa(n))
+			b.WriteString("v1h-")
+			b.WriteString(itoa(n))
+			b.WriteString("z")
+		}
+	}
+	return b.String()
+}
+
+// QuietZone is the light margin, in modules, a renderer must leave around the
+// symbol (see quietZone). Exported for SVGPath's callers, which draw it.
+const QuietZone = quietZone
+
+// itoa is strconv.Itoa for the small non-negative ints SVGPath writes, kept
+// local so this file's only import stays strings.
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [8]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

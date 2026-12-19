@@ -5,7 +5,8 @@ import { loadFns, eq, report } from "./testutil.mjs";
 
 const f = loadFns({
   files: ["13-agents.js", "43-conns.js"],
-  names: ["fmtAgeNum", "connsLinkText", "connClientLabel", "connDescribe"],
+  names: ["fmtAgeNum", "fmtAge", "connsLinkText", "connClientLabel", "connDescribe",
+    "grantName", "grantDetail", "pairCountdown", "newGrantSince"],
 });
 
 // ---- connsLinkText ----
@@ -56,5 +57,30 @@ eq(d.self, false, "no welcome id (older server) marks nothing as self");
 eq(d.name, "window", "an unlabelled sizer is a window");
 eq(d.detail, "address unknown · on todo · 80×24", "no address and no since from an older server");
 eq(d.tags.join(","), "in background", "an unfocused window says so");
+
+// ---- grantName / grantDetail ----
+const g1 = { id: "cd433132", label: "fold", device: "cats app on Android", created: sec - 3 * 86400, last_used: sec - 120 };
+const g2 = { id: "076b6637", device: "cats app on Android", created: sec - 86400 };
+const g3 = { id: "aa11bb22" };
+eq(f.grantName(g1), "fold", "the operator's label names the grant");
+eq(f.grantName(g2), "cats app on Android", "no label: the device's own name");
+eq(f.grantName(g3), "aa11bb22", "neither: the id");
+eq(f.grantDetail(g1, now), "cats app on Android · paired 3d ago · used 2m ago · cd433132",
+  "a labelled grant repeats the device name on its second line");
+eq(f.grantDetail(g2, now), "paired 1d ago · never used · 076b6637",
+  "an unlabelled grant does not say its name twice, and an unused one says so");
+
+// ---- pairCountdown ----
+eq(f.pairCountdown(sec + 300, now), "5:00", "a fresh code shows five minutes");
+eq(f.pairCountdown(sec + 61, now), "1:01", "seconds are zero-padded");
+eq(f.pairCountdown(sec + 0.2, now), "0:01", "a part second rounds up, so 0:00 never shows");
+eq(f.pairCountdown(sec, now), "", "expired is empty");
+eq(f.pairCountdown(sec - 30, now), "", "long expired is empty too");
+
+// ---- newGrantSince ----
+const before = new Set(["cd433132"]);
+eq(f.newGrantSince(before, [g1]), null, "nothing new while only the old grant exists");
+eq(f.newGrantSince(before, [g1, g2]).id, "076b6637", "a grant absent from the baseline is the new pairing");
+eq(f.newGrantSince(before, null), null, "a failed fetch finds nothing");
 
 report("conns");

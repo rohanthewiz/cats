@@ -8,14 +8,14 @@ package main
 // free to print it, and a shell that logs its output has logged something worth
 // nothing by the time anyone reads the log back.
 //
-// The deep-link URI is composed here rather than served by catway because the
-// URI scheme belongs to the client, not the server: catway has no business
-// knowing what the mobile app registered with the OS.
+// The deep-link URI is composed by ctlproto.PairURI, which both this command and
+// catway's browser-side pairing (the connections dialog) call: the scheme
+// belongs to the mobile client, and one shared definition is what keeps the two
+// codes identical.
 
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -26,10 +26,11 @@ import (
 	"github.com/rohanthewiz/cats/internal/qr"
 )
 
-// pairScheme is the deep link the cats mobile client registers. Changing it
-// breaks every installed app, so it is a constant with a name rather than an
-// inline string.
-const pairScheme = "cats://pair"
+// pairScheme is the deep link the cats mobile client registers. It lives in
+// ctlproto now (ctlproto.PairScheme) because catway composes the same link for
+// the browser's connections dialog; this name stays so the tests read as
+// before.
+const pairScheme = ctlproto.PairScheme
 
 // runPair fetches a pairing grant and renders it. rawJSON prints the control
 // response verbatim instead, which is the scripting path (and the only one that
@@ -179,19 +180,10 @@ func stamp(unix int64) string {
 	return time.Unix(unix, 0).Format("2006-01-02 15:04")
 }
 
-// pairURI builds the deep link a device opens to redeem the grant. The
-// fingerprint rides along so the app can pin a self-signed certificate at the
-// moment it first learns the address, rather than trusting whatever it is handed
-// on a later connection.
-func pairURI(info ctlproto.PairInfo) string {
-	q := url.Values{}
-	q.Set("u", info.URL)
-	q.Set("t", info.Token)
-	if info.Fingerprint != "" {
-		q.Set("f", info.Fingerprint)
-	}
-	return pairScheme + "?" + q.Encode()
-}
+// pairURI builds the deep link a device opens to redeem the grant. The body is
+// ctlproto.PairURI, shared with catway's browser-side pairing so a code shown
+// in the connections dialog and one printed here can never drift apart.
+func pairURI(info ctlproto.PairInfo) string { return ctlproto.PairURI(info) }
 
 // renderPairing formats the whole block: the scannable code, the link behind it,
 // and the fields a human might want to check by eye. now is passed in so the

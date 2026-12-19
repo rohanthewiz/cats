@@ -19,12 +19,11 @@
   // "this row is you"; the welcome's conn id is how this window finds itself
   // in it and labels that row "this window".
   //
-  // Pairing a new device is deliberately NOT a browser command. Minting a
-  // pairing grant is answered only on the owner-only control socket
-  // (cmd/catway/pair.go explains why: a stolen session cookie must not be able
-  // to buy a permanent credential). So the dialog's button does what the user
-  // would do by hand — it opens a tab running `catctl pair`, which talks to the
-  // control socket the pane inherits and draws the QR code in the terminal.
+  // The dialog also pairs devices and manages the grants they hold, which
+  // used to mean `catctl pair` / `catctl device-grants` in a terminal. catway
+  // answers those three commands itself, outside the §7 table
+  // (cmd/catway/connsdialog.go; pair.go has the reasoning for letting the
+  // browser reach them at all).
 
   const connsBtnEl = document.getElementById("sb-conns");
   const brandEl = document.getElementById("brand");
@@ -170,8 +169,80 @@
     return row;
   }
 
+  // ---- Paired devices and pairing: pure helpers (jstest: conns.test.mjs) ----
+
+  // grantName is how a device grant is called in the list: the operator's
+  // label when one was given at pairing, else the name the device reported
+  // when it redeemed ("cats app on Android"), else its id.
+  function grantName(g) {
+    return g.label || g.device || g.id;
+  }
+
+  // grantDetail is the grant row's second line. The device's own name is
+  // repeated only when a label took the first line, and "never used" is said
+  // plainly — a grant nobody has presented is the usual leftover of a phone
+  // that forgot this desk while it could not reach it.
+  function grantDetail(g, now) {
+    const parts = [];
+    if (g.label && g.device) parts.push(g.device);
+    if (g.created) parts.push("paired " + fmtAge(now - g.created * 1000));
+    parts.push(g.last_used ? "used " + fmtAge(now - g.last_used * 1000) : "never used");
+    parts.push(g.id);
+    return parts.join(" · ");
+  }
+
+  // pairCountdown is the time left on a pairing code as m:ss, or "" once it
+  // has expired. Whole seconds, rounded up, so the display reaches 0:01 and
+  // then "expired" rather than sitting on 0:00 for a second.
+  function pairCountdown(expiresAt, now) {
+    const left = Math.ceil((expiresAt * 1000 - now) / 1000);
+    if (left <= 0) return "";
+    const m = Math.floor(left / 60), sec = left % 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  // newGrantSince finds the grant a pairing produced: the first one in list
+  // whose id was not in the set taken when the code was minted. Redemption
+  // has no event of its own, so the dialog polls the list while a code is
+  // showing and this is the test. null while nothing new has appeared.
+  function newGrantSince(beforeIds, list) {
+    for (const g of list || []) if (!beforeIds.has(g.id)) return g;
+    return null;
+  }
+
+  // ---- The dialog ----
+  //
+  //   ┌ connections  2 ─────────────────────────────┐
+  //   │ CONNECTED NOW                                │  census rows (connRow)
+  //   │ PAIRED DEVICES  1                            │  device.grants rows,
+  //   │   fold · cats app on Android …    [revoke…]  │  each revocable
+  //   │ ┌──────┐ cats://pair?…   [copy link]         │  pairing panel, only
+  //   │ │ QR   │ expires in 4:31 · single use        │  while a code is out
+  //   │ └──────┘ waiting for the device…             │
+  //   │ [name (optional)]   [close] [pair a device]  │
+  //   └──────────────────────────────────────────────┘
+  //
+  // The two lists move on different clocks. Connections come from the census
+  // the server pushes (connsPaint, on every `clients` message); grants have
+  // no push, so they are fetched when the dialog opens, after every action,
+  // and every two seconds while a pairing code is waiting to be redeemed.
+
+  const PAIR_POLL_MS = 2000;   // how quickly "paired ✓" appears after a scan
+  const REVOKE_ARM_MS = 4000;  // how long "confirm revoke" waits for the second click
+
   function openConnsDialog() {
-    let listEl, cntEl;
+    let listEl, cntEl, grantsHeadEl, grantsEl, pairEl, nameEl, pairBtn;
+    // Grant state: null = not loaded yet; grantsErr is the server's refusal
+    // (auth off with no LAN listener, or no grant store), shown in place of
+    // the list because it also explains why pairing will not work.
+    let grants = null, grantsErr = "";
+    // Pairing state: the minted code (browserPairResult) while one is out,
+    // the ids that existed when it was minted, and the grant it became.
+    let pair = null, pairErr = "", beforeIds = new Set(), paired = null;
+    let pollTimer = null, tickTimer = null;
+    // The grant whose revoke button is armed, and the timer that disarms it.
+    let armedId = "", armTimer = null;
+
     const paint = () => {
       const views = (connsLive && clientsMsg && clientsMsg.views) || [];
       cntEl.textContent = String(views.length);
@@ -188,6 +259,158 @@
       const rest = views.filter((v) => !(connSelfId && v.conn === connSelfId));
       for (const v of mine.concat(rest)) listEl.appendChild(connRow(v));
     };
+
+    const paintGrants = () => {
+      grantsHeadEl.lastChild.textContent = grants ? String(grants.length) : "";
+      grantsEl.textContent = "";
+      const empty = (text, cls) => {
+        const e = document.createElement("div"); e.className = cls || "empty"; e.textContent = text;
+        grantsEl.appendChild(e);
+      };
+      if (grantsErr) { empty(grantsErr, "empty warn"); return; }
+      if (!grants) { empty("loading…"); return; }
+      if (!grants.length) { empty("no paired devices — pair one below"); return; }
+      for (const g of grants) grantsEl.appendChild(grantRow(g));
+    };
+
+    const grantRow = (g) => {
+      const row = document.createElement("div");
+      row.className = "row conn grant" + (paired && paired.id === g.id ? " fresh" : "");
+      const glyph = document.createElement("span"); glyph.className = "cav"; glyph.textContent = "▯";
+      row.appendChild(glyph);
+      const main = document.createElement("div"); main.className = "main";
+      const l1 = document.createElement("div"); l1.className = "l1";
+      const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = grantName(g);
+      l1.appendChild(nm);
+      const l2 = document.createElement("div"); l2.className = "l2";
+      l2.textContent = grantDetail(g, Date.now());
+      main.appendChild(l1); main.appendChild(l2);
+      row.appendChild(main);
+      // Revoking cuts a device off until it pairs again, so it takes two
+      // clicks: the first arms the button (red, "confirm revoke"), the second
+      // within REVOKE_ARM_MS fires. Inline rather than a confirm dialog
+      // because one overlay at a time is the modal rule, and a second dialog
+      // would close this one. The "…" says a confirmation comes first.
+      const armed = armedId === g.id;
+      const btn = document.createElement("button");
+      btn.className = "gact" + (armed ? " armed" : "");
+      btn.textContent = armed ? "confirm revoke" : "revoke…";
+      btn.title = armed ? "click again to revoke; the device must pair again afterwards"
+                        : "revoke this device's access (asks to confirm)";
+      btn.addEventListener("click", () => {
+        if (!armed) {
+          armedId = g.id;
+          clearTimeout(armTimer);
+          armTimer = setTimeout(() => { armedId = ""; paintGrants(); }, REVOKE_ARM_MS);
+          paintGrants();
+          return;
+        }
+        armedId = ""; clearTimeout(armTimer);
+        btn.disabled = true;
+        sendCmdAwait("device.revoke", { id: g.id }, (res) => {
+          if (!res.ok) toast("revoke failed: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
+          else toast("revoked " + grantName(g) + " — it must pair again to reconnect");
+          loadGrants();
+        });
+      });
+      row.appendChild(btn);
+      return row;
+    };
+
+    // loadGrants fetches the list and repaints it. onDone, when given, sees
+    // the fresh list (the pairing poll uses it to spot a redemption).
+    const loadGrants = (onDone) => {
+      sendCmdAwait("device.grants", {}, (res) => {
+        if (modalEl == null || connsPaint !== paint) return; // dialog closed meanwhile
+        if (!res.ok) { grantsErr = res.error || "device grants unavailable"; grants = null; }
+        else { grantsErr = ""; grants = (res.data && res.data.grants) || []; }
+        paintGrants();
+        if (onDone && grants) onDone(grants);
+      });
+    };
+
+    const stopPairTimers = () => {
+      clearInterval(pollTimer); pollTimer = null;
+      clearInterval(tickTimer); tickTimer = null;
+    };
+
+    const paintPair = () => {
+      pairEl.textContent = "";
+      pairEl.hidden = !(pair || pairErr);
+      if (pairErr) {
+        const e = document.createElement("div"); e.className = "empty warn"; e.textContent = pairErr;
+        pairEl.appendChild(e);
+        return;
+      }
+      if (!pair) return;
+      const left = pairCountdown(pair.expires_at, Date.now());
+      // The code is drawn only while it can still be redeemed. A spent or
+      // expired code left on screen invites a second scan that can only
+      // fail, so once it is either, the panel keeps just the outcome.
+      if (pair.qr && left && !paired) pairEl.appendChild(qrSVG(pair.qr));
+      const info = document.createElement("div"); info.className = "pinfo";
+      const status = document.createElement("div"); status.className = "pstat";
+      if (paired) {
+        status.classList.add("ok");
+        status.textContent = "✓ paired: " + grantName(paired);
+      } else if (!left) {
+        status.classList.add("warn");
+        status.textContent = "code expired — pair again for a new one";
+      } else {
+        status.textContent = "waiting for the device… scan in the cats app (pair screen › Scan QR code) or with the phone's camera";
+      }
+      info.appendChild(status);
+      if (!paired) {
+        const link = document.createElement("div"); link.className = "plink"; link.textContent = pair.uri;
+        info.appendChild(link);
+        const meta = document.createElement("div"); meta.className = "pmeta";
+        meta.textContent = pair.url + " · " + (left ? "expires in " + left : "expired") + " · single use";
+        info.appendChild(meta);
+        const copy = document.createElement("button"); copy.className = "gact"; copy.textContent = "copy link";
+        copy.addEventListener("click", () => {
+          Promise.resolve(clipWrite(pair.uri))
+            .then(() => toast("pairing link copied"))
+            .catch((err) => toast("copy failed: " + ((err && err.name) || err), { ms: FAIL_TOAST_MS }));
+        });
+        info.appendChild(copy);
+      }
+      pairEl.appendChild(info);
+    };
+
+    // startPairing mints a code and puts it on screen. Labelled from the name
+    // field when it holds anything (the grant's label, as `catctl pair device
+    // <label>` would set it). A second press while a code is out mints a
+    // fresh one; the old token simply expires unused.
+    const startPairing = () => {
+      const label = nameEl.value.trim();
+      pairBtn.disabled = true;
+      stopPairTimers();
+      sendCmdAwait("pair", label ? { label } : {}, (res) => {
+        pairBtn.disabled = false;
+        if (modalEl == null || connsPaint !== paint) return;
+        paired = null;
+        if (!res.ok) { pair = null; pairErr = res.error || "pairing failed"; paintPair(); return; }
+        pairErr = "";
+        pair = res.data;
+        // The ids that exist NOW are the baseline the poll compares against.
+        // Taken from the freshest list available; a grant redeemed before the
+        // first poll still shows up, because it is not in this set.
+        beforeIds = new Set((grants || []).map((g) => g.id));
+        paintPair();
+        tickTimer = setInterval(() => {
+          paintPair();
+          if (!pairCountdown(pair.expires_at, Date.now())) stopPairTimers();
+        }, 1000);
+        pollTimer = setInterval(() => loadGrants((list) => {
+          const g = newGrantSince(beforeIds, list);
+          if (!g) return;
+          paired = g;
+          stopPairTimers();
+          paintPair(); paintGrants();
+        }), PAIR_POLL_MS);
+      });
+    };
+
     openOverlay((ov) => {
       const m = document.createElement("div"); m.className = "modal pal conns";
       const h = document.createElement("header"); h.className = "conns-head";
@@ -195,14 +418,38 @@
       cntEl = document.createElement("span"); cntEl.className = "cnt";
       h.appendChild(title); h.appendChild(cntEl);
       m.appendChild(h);
-      listEl = document.createElement("div"); listEl.className = "list"; m.appendChild(listEl);
+      const body = document.createElement("div"); body.className = "list";
+      const sec = (text) => {
+        const e = document.createElement("div"); e.className = "csec";
+        const t = document.createElement("span"); t.textContent = text;
+        const n = document.createElement("span"); n.className = "cnt";
+        e.appendChild(t); e.appendChild(n);
+        body.appendChild(e);
+        return e;
+      };
+      sec("connected now").lastChild.remove(); // the header chip already counts these
+      listEl = document.createElement("div"); body.appendChild(listEl);
+      grantsHeadEl = sec("paired devices");
+      grantsEl = document.createElement("div"); body.appendChild(grantsEl);
+      pairEl = document.createElement("div"); pairEl.className = "pairbox"; pairEl.hidden = true;
+      body.appendChild(pairEl);
+      m.appendChild(body);
       const note = document.createElement("div"); note.className = "hint conns-note";
-      note.textContent = "Pairing opens a tab running `catctl pair`, which shows a single-use QR code " +
-        "for the Cats mobile app. Paired devices are listed and revoked with `catctl device-grants`.";
+      note.textContent = "A pairing code is single-use and lasts five minutes. The device it pairs keeps " +
+        "its own access, across restarts, until it is revoked here or the device forgets this desk.";
       m.appendChild(note);
       const btns = document.createElement("div"); btns.className = "btns";
+      nameEl = document.createElement("input");
+      nameEl.type = "text"; nameEl.className = "pname"; nameEl.placeholder = "name (optional)";
+      nameEl.maxLength = 64;
+      nameEl.title = "a name for the device in the paired-devices list, e.g. fold";
+      nameEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); startPairing(); }
+      });
+      btns.appendChild(nameEl);
       btns.appendChild(mkModalBtn("close", "", closeModal));
-      btns.appendChild(mkModalBtn("pair a new device", "primary", pairNewDevice));
+      pairBtn = mkModalBtn("pair a new device", "primary", startPairing);
+      btns.appendChild(pairBtn);
       m.appendChild(btns);
       m.addEventListener("keydown", (e) => {
         e.stopPropagation();
@@ -212,38 +459,44 @@
     });
     connsPaint = paint;
     // Any close path (button, Escape, backdrop, another overlay replacing this
-    // one) runs modalCleanup, so the census stops painting into a detached list.
-    modalCleanup = () => { connsPaint = null; };
+    // one) runs modalCleanup: the census stops painting into a detached list,
+    // and the pairing poll and countdown stop with the dialog.
+    modalCleanup = () => {
+      connsPaint = null;
+      stopPairTimers();
+      clearTimeout(armTimer);
+    };
     paint();
+    paintGrants();
+    loadGrants();
   }
 
-  // pairNewDevice opens a tab that runs `catctl pair` and keeps the code on
-  // screen until the user is done with it. Its button carries no "…": the tab
-  // IS the action (the grant is minted as it opens), not a dialog before one.
+  // qrSVG draws a pairing code from the server's path data (browserQR in
+  // cmd/catway/connsdialog.go). Built with createElementNS and setAttribute,
+  // never innerHTML, so nothing the server sends is parsed as markup.
   //
-  // The catctl path comes from plugin.list, which already resolves the binary
-  // next to catway for the plugins dialog's install tabs (catctlPath in
-  // cmd/catway/plugins.go); a bare "catctl" on PATH is the fallback. The pane
-  // inherits CATS_CONTROL_SOCKET like every pane, which is what lets catctl
-  // reach the owner-only socket that pairing lives on.
-  //
-  // The shell wrapper is there because a clean exit would start the exited
-  // pane's autoclose countdown (panes.autoclose_exited) and take the QR code
-  // away after ten seconds, well inside the five minutes the code is valid.
-  // So a successful run waits for Return; a failed one exits non-zero, and a
-  // failed run's pane already stays up for its error to be read.
-  function pairNewDevice() {
-    closeModal();
-    const launch = (catctl) => {
-      const script = '"$1" pair; s=$?; if [ "$s" -eq 0 ]; then echo; ' +
-        'printf "press return to close this tab "; read _; fi; exit "$s"';
-      sendCmdAwait("tab.create", { title: "pair a device", command: ["/bin/sh", "-c", script, "sh", catctl] }, (res) => {
-        if (!res.ok) toast("pair: " + (res.error || "unknown"), { ms: FAIL_TOAST_MS });
-      });
-    };
-    sendCmdAwait("plugin.list", {}, (res) => {
-      launch((res.ok && res.data && res.data.catctl) || "catctl");
-    });
+  // The colours are fixed black on white, not theme vars, and that is the one
+  // place this UI hard-codes them on purpose: phone scanners need dark modules
+  // on a light ground, and a dark theme's "foreground on background" would
+  // invert the code (internal/qr/render.go makes the same call for terminals).
+  function qrSVG(q) {
+    const NS = "http://www.w3.org/2000/svg";
+    const span = q.size + 2 * q.quiet;
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", -q.quiet + " " + -q.quiet + " " + span + " " + span);
+    svg.setAttribute("class", "pqr");
+    svg.setAttribute("shape-rendering", "crispEdges");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "pairing QR code");
+    const bg = document.createElementNS(NS, "rect");
+    bg.setAttribute("x", -q.quiet); bg.setAttribute("y", -q.quiet);
+    bg.setAttribute("width", span); bg.setAttribute("height", span);
+    bg.setAttribute("fill", "#fff");
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", q.path);
+    path.setAttribute("fill", "#000");
+    svg.appendChild(bg); svg.appendChild(path);
+    return svg;
   }
 
   // mousedown swallowed for #sb-fold's reason: the press must not also start a

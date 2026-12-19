@@ -15,6 +15,13 @@ import (
 // that marshals the cmd_result back on this connection. orch itself implements
 // app.Backend (the runtime effects). Loop-goroutine only.
 func (o *orch) handleCmd(c *client, m *browserproto.Cmd) {
+	// Device pairing and device-grant management are answered by the
+	// orchestrator, never by the §7 table (connsdialog.go, pair.go): no
+	// runbook records them, the ledger never sees a token, and no plugin can
+	// call them through the dispatcher.
+	if o.handleCredentialCmd(c, m) {
+		return
+	}
 	// The command is dispatched FOR the window that sent it: its workspace is
 	// the default every "the active workspace" command resolves against, and
 	// viewBackend answers Area()/SetViewWorkspace() for that window rather than

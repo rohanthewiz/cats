@@ -42,6 +42,7 @@ import (
 //	  │ POST /device/v1/unpair  ────────────▶ │ handleDeviceUnpair: revoke own grant
 //	                                          │
 //	catctl device-grants / revoke-device-grant <id> ─socket─▶ handleDeviceGrants / handleDeviceRevoke
+//	connections dialog: device.grants / device.revoke ─ws──▶ the same two (connsdialog.go)
 //
 // What a device grant opens is what the session it replaces opened: it is
 // accepted in authed() beside the session, so the scope question has the same
@@ -56,9 +57,10 @@ import (
 // /ws handler to know which credential opened each socket, and rweb's
 // WebSocket handler is not given the request.
 
-// handleDeviceGrants answers device.grants. Like handlePeerGrants it runs on
-// the ctlproto connection goroutine: the store is safe for concurrent use and
-// has nothing to do with the session the loop owns.
+// handleDeviceGrants answers device.grants. Like handlePeerGrants it runs off
+// the loop — on the ctlproto connection goroutine, or on the goroutine
+// handleCredentialCmd starts for the browser: the store is safe for
+// concurrent use and has nothing to do with the session the loop owns.
 func (o *orch) handleDeviceGrants(r app.Responder) {
 	s := o.grants()
 	if s == nil {

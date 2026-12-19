@@ -515,3 +515,40 @@ func truncate(s string) string {
 	}
 	return fmt.Sprintf("%s… (%d bytes)", s[:60], len(s))
 }
+
+// SVGPath must cover exactly the dark modules: every run it emits is dark,
+// and every dark module lies in some run. Parsed back from the path text so
+// the test checks what a browser would draw, not the loop that wrote it.
+func TestSVGPathCoversExactlyTheDarkModules(t *testing.T) {
+	code, err := Encode("cats://pair?t=Gkbvz6uQhMgdgCNunQwSRVhX&u=http%3A%2F%2F192.168.2.24%3A8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := code.SVGPath()
+	covered := make([]bool, code.Size*code.Size)
+	for _, sub := range strings.Split(strings.TrimSuffix(path, "z"), "z") {
+		var x, y, n, n2 int
+		if _, err := fmt.Sscanf(sub, "M%d %dh%dv1h-%d", &x, &y, &n, &n2); err != nil {
+			t.Fatalf("unparseable subpath %q: %v", sub, err)
+		}
+		if n != n2 || n < 1 {
+			t.Fatalf("subpath %q is not a closed 1-high run", sub)
+		}
+		for i := x; i < x+n; i++ {
+			if !code.Dark(i, y) {
+				t.Errorf("run %q covers light module (%d,%d)", sub, i, y)
+			}
+			if covered[y*code.Size+i] {
+				t.Errorf("module (%d,%d) is covered twice", i, y)
+			}
+			covered[y*code.Size+i] = true
+		}
+	}
+	for y := 0; y < code.Size; y++ {
+		for x := 0; x < code.Size; x++ {
+			if code.Dark(x, y) && !covered[y*code.Size+x] {
+				t.Errorf("dark module (%d,%d) is not drawn", x, y)
+			}
+		}
+	}
+}

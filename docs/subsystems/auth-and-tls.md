@@ -124,14 +124,25 @@ catctl pair ──socket──▶ IssuePairToken ──▶ token (5 min, single 
           POST /login password=<token> ──▶ RedeemPairToken ──▶ session
 ```
 
-In the web UI, the sidebar's **n conns** link (top right of the masthead) lists
-the live connections and has a **pair a new device** button. That button does
-not mint anything itself: it opens a tab running `catctl pair`, which keeps the
-code on screen until Return is pressed.
+In the web UI, the sidebar's **n conns** link (top right of the masthead) opens
+the connections dialog. **pair a new device** (with an optional name) shows the
+same code on the page, with its link, a countdown, and "✓ paired" once the phone
+redeems it. The dialog also lists the paired devices and revokes them, with a
+second click to confirm.
 
-The grant is minted over the **control socket only** (`ctlproto.MethodPair`,
-answered before `app.Dispatcher` — see [Control API](../protocols/control-api.md#pair)),
-never over the browser protocol. What the device ends up holding is a
+```
+catctl pair ──socket──┐
+                      ├─▶ mintPair ──▶ token (5 min, single use)
+dialog ──ws cmd pair──┘
+```
+
+The grant is minted by the orchestrator, never by `app.Dispatcher` (see
+[Control API](../protocols/control-api.md#pair)): the §7 table is recorded into
+runbooks and logged in the ledger, and a token belongs in neither. Both front
+ends reach it. It used to be socket-only, to keep a stolen browser session from
+buying a permanent credential, but a browser session can run `catctl pair` in a
+pane, so that boundary did not hold. Browser mints and revokes are logged with
+the connection that asked. What the device ends up holding is a
 [device grant](#device-grants): durable, and revocable one device at a time.
 That revocability is the entire reason pairing is not a method that returns the
 password — a leaked password has none.
@@ -171,7 +182,7 @@ GET  /ws      Authorization: Bearer catsdev_…
 |---|---|---|
 | Ends | at `session_ttl`, and on any catway restart | when revoked, never by time |
 | Stored on the desk | nothing (HMAC-signed) | a SHA-256 of it, in `<state_dir>/peer-grants.db` |
-| Revoked by | restart, for every client at once | `catctl revoke-device-grant <id>`, or the device's own Forget, for that device alone |
+| Revoked by | restart, for every client at once | `catctl revoke-device-grant <id>`, the connections dialog, or the device's own Forget, for that device alone |
 | Opens | everything | everything a session opens |
 | Who gets one | browsers; an app too old to ask | a native client that sends `device` |
 
@@ -190,7 +201,7 @@ catctl revoke-device-grant 8c5813c2    # refused from its next request
 **Forget this device** in the app calls `POST /device/v1/unpair` with the grant
 as its bearer, which revokes exactly that grant. It is best effort: a phone that
 forgets a desk it cannot reach still forgets it, and the grant stays listed for
-the operator to revoke by hand.
+the operator to revoke by hand (from the connections dialog, or `catctl`).
 
 The alternative was to persist the session signing key and give devices a
 longer TTL. It was rejected because that key forges a session for anyone,

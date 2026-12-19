@@ -663,6 +663,10 @@ catctl device-grants                   # id, label, device, created, last used
 catctl revoke-device-grant 8c5813c2    # that device is refused from its next request
 ```
 
+The web UI does all of this without a terminal: the sidebar's **n conns** link
+opens the connections dialog, which shows the code on the page (with an optional
+name), lists the paired devices and revokes them.
+
 The label is yours (`catctl pair device <label>`); the device column is what
 the phone called itself when it paired. **Forget this device** in the app
 revokes its own grant too, when the desk is reachable at that moment. A

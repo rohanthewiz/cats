@@ -38,11 +38,13 @@ const controlTimeout = reqTimeout + 3*time.Second
 // the seam.
 func (o *orch) controlDispatch(method string, params json.RawMessage, r app.Responder) {
 	// These methods are answered here and never reach the dispatcher, because
-	// the §7 table is shared with the browser and these must stay behind the
-	// owner-only socket: minting credentials (pair.go), administering the peer
-	// and device grants those become (peergrants.go, devicegrants.go), and
-	// reading the user's system clipboard (clipboard.go). Each file carries
-	// the full argument.
+	// the §7 table is recorded into runbooks, logged in the ledger and callable
+	// by every plugin, and none of these belong there: minting credentials
+	// (pair.go), administering the peer and device grants those become
+	// (peergrants.go, devicegrants.go), and reading the user's system
+	// clipboard (clipboard.go). Each file carries the full argument. Device
+	// pairing and the device-grant pair are also answered for the browser, by
+	// handleCredentialCmd (connsdialog.go), outside the dispatcher likewise.
 	switch method {
 	case ctlproto.MethodPair:
 		o.handlePair(params, r)

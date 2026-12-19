@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"strconv"
@@ -17,21 +18,34 @@ import (
 	"github.com/rohanthewiz/cats/internal/peergrant"
 )
 
-// Device pairing (`catctl pair`). The control socket mints a short-lived
-// single-use grant; the device redeems it at /login for an ordinary session
-// credential. gwauth's pair.go holds the reasoning for why this is not simply a
-// method that hands back the password.
+// Device pairing (`catctl pair`, and the browser's connections dialog). A
+// front end mints a short-lived single-use grant; the device redeems it at
+// /login for a durable device grant (devicegrants.go). gwauth's pair.go holds
+// the reasoning for why this is not simply a method that hands back the
+// password.
 //
-// The method is answered here rather than through app.Dispatcher, and that
-// placement is the security boundary, not a convenience:
+// The methods are answered by the orchestrator, never by app.Dispatcher, on
+// BOTH front ends:
 //
-//	browser  ──ws cmd──▶ app.Dispatcher ──▶ §7 command table   ← no pairing here
-//	catctl   ──unix───▶ controlDispatch ──┬─▶ app.Dispatcher
-//	                                      └─▶ handlePair       ← owner-only socket
+//	browser  ──ws cmd──▶ handleCmd ──┬─▶ handleCredentialCmd (connsdialog.go)
+//	                                 └─▶ app.Dispatcher ──▶ §7 command table
+//	catctl   ──unix───▶ controlDispatch ──┬─▶ handlePair / device grants
+//	                                      └─▶ app.Dispatcher
 //
-// A §7 command is reachable from both front ends by construction. Minting
-// credentials from the browser would turn a stolen session cookie — which
-// expires, and dies with the process — into a permanent second credential.
+// Keeping them off the §7 table is still deliberate: that table is what
+// runbooks record, the ledger logs and every plugin can call, and a pairing
+// token belongs in none of those.
+//
+// What changed is the browser. These methods used to be control-socket-only,
+// on the argument that a stolen session cookie should not be able to buy a
+// permanent credential. That boundary never held: any /ws session can open a
+// tab, the tab's shell inherits CATS_CONTROL_SOCKET, and `catctl pair` runs
+// there — which is exactly what the connections dialog's first pairing button
+// did. A session IS a shell, so withholding the method from it withheld
+// convenience, not capability. The browser therefore gets device pairing and
+// device-grant management directly, logged with the connection that asked
+// (handleCredentialCmd). Peer pairing and peer grants stay on the socket: the
+// browser has no screen for them and gains nothing by reaching them.
 
 // pairing is everything handlePair needs, assembled by main once the auth guard
 // and the TLS certificate are both resolved.
@@ -78,13 +92,29 @@ func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 			return
 		}
 	}
+	info, err := o.mintPair(pp, "catctl")
+	if err != nil {
+		r.Fail(err.Error())
+		return
+	}
+	r.OK(info)
+}
+
+// mintPair issues one pairing token and returns everything a front end needs
+// to present it. It is handlePair's body, shared with the browser's connections
+// dialog (connsdialog.go), which renders the same PairInfo as an on-page QR
+// code. via names the front end that asked, for the log line only: a mint is a
+// credential event and the log is where an operator looks for one.
+//
+// Safe off the loop goroutine: it touches the authenticator (own mutex) and
+// the grant store (safe for concurrent use), never the session.
+func (o *orch) mintPair(pp ctlproto.PairParams, via string) (ctlproto.PairInfo, error) {
 	p := o.pairing.Load()
 	if p == nil {
 		// Two very different causes, one message each would be better, but the
 		// caller cannot act differently on them: either auth is off (nothing to
 		// pair with) or catway has not finished starting.
-		r.Fail("pairing unavailable: the server is starting, or auth is disabled (--auth none) with no LAN listener (server.lan_addr) to pair through")
-		return
+		return ctlproto.PairInfo{}, errors.New("pairing unavailable: the server is starting, or auth is disabled (--auth none) with no LAN listener (server.lan_addr) to pair through")
 	}
 	var (
 		token   string
@@ -97,8 +127,7 @@ func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 		// fail when the other machine spends it would waste the operator's
 		// trip there.
 		if p.grants == nil {
-			r.Fail(peerGrantsUnavailable)
-			return
+			return ctlproto.PairInfo{}, errors.New(peerGrantsUnavailable)
 		}
 		token, expires, err = p.auth.IssuePeerPairToken(pp.Label, time.Now())
 		kind = ctlproto.PairKindPeer
@@ -106,21 +135,20 @@ func (o *orch) handlePair(params json.RawMessage, r app.Responder) {
 		token, expires, err = p.auth.IssueDevicePairToken(pp.Label, time.Now())
 	}
 	if err != nil {
-		r.Fail("mint pairing token: " + err.Error())
-		return
+		return ctlproto.PairInfo{}, errors.New("mint pairing token: " + err.Error())
 	}
 	what := "a pairing token"
 	if pp.Peer {
 		what = "a peer pairing token"
 	}
-	log.Printf("catway: issued %s for %s (valid %s, single use)", what, p.baseURL, gwauth.PairTTL)
-	r.OK(ctlproto.PairInfo{
+	log.Printf("catway: issued %s for %s via %s (valid %s, single use)", what, p.baseURL, via, gwauth.PairTTL)
+	return ctlproto.PairInfo{
 		URL:         p.baseURL,
 		Token:       token,
 		ExpiresAt:   expires.Unix(),
 		Fingerprint: p.fingerprint,
 		Kind:        kind,
-	})
+	}, nil
 }
 
 // buildPairing assembles the pairing context, or returns nil when there is
