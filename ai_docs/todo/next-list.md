@@ -38,11 +38,30 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-092
+**Next ID:** N-095
 
 ## Open
 
-Nothing open right now.
+- **N-093** · raised `2026-1219-1714-conns-link-pairing-dialog` · value low
+  The connections dialog cannot tie a connection to the device grant it
+  authenticated with, so a phone's row says "cats-mobile · Android" rather
+  than its grant name ("fold"), and revoking a grant leaves that device's
+  open socket running until it drops (auth is checked at the door). The /ws
+  handler is not given the request (rweb's WebSocket handler takes only the
+  conn), so the credential that opened each socket is unknown. Needs the
+  middleware to hand the grant id to serve (e.g. a per-request stash keyed by
+  the upgraded conn), then `ClientView` can carry it and device.revoke can
+  close the matching sockets.
+
+- **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` · value medium
+  cats-mobile has no way to change a paired desk's address. When the desk's
+  LAN IP changes (the Fold sat on "Connecting to 192.168.1.14:8443…" after
+  the Mac moved to 192.168.2.24), the only fix is Forget and re-pair, and
+  Forget cannot reach the old address to revoke its grant, so a stale grant
+  is left on the desk. Options: an "edit address" on the More screen that
+  keeps the stored credential, or the desk advertising a stable name
+  (mDNS/hostname) in the pairing link instead of an IP. Lives in
+  `~/projs/go/cats-mobile`.
 
 ## Validate
 
@@ -397,6 +416,25 @@ and `raised`.
   - a fresh agy lists the previous conversation in that directory until its
     first prompt, then switches to its own (the documented limit);
   - an agy pane's hover card shows no model, and nothing logs an error for it.
+
+- **N-092** · raised `2026-1219-1714-conns-link-pairing-dialog` · value medium
+  Hand check of the connections link and dialog in a rebuilt, relaunched
+  Cats.app (cats `5753c22`; `make macapp`, then quit and reopen), with the Z
+  Fold 6 on cats-mobile `827ebc5` (already installed by `adb install -r`).
+  Headless Chrome on a scratch catway covered the census rows, the live
+  repaint, the in-dialog pairing (code, simulated redemption, "✓ paired"),
+  two-click revoke and the --auth none refusals. In the app:
+  - the masthead reads "1 conn" right of the wordmark and left of ‹, without
+    clipping the build badge oddly, and this window's row says "Cats.app";
+  - re-pair the Fold from the dialog: on the phone More → Forget, then
+    **pair a new device** named `fold`, scan, and watch "✓ paired: fold";
+    the old "fold" grant (stale since the Mac's IP changed, see N-094) shows
+    "never used" lately and is revoked from the dialog;
+  - with the phone connected: "2 conns" in the accent colour, and its row is
+    "cats-mobile · Android", `192.168.2.22`, "following <workspace>",
+    "viewing only";
+  - **copy link** works in the WKWebView (catsClipWrite, not
+    navigator.clipboard).
 
 ## Roadmap
 
