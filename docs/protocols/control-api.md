@@ -179,8 +179,9 @@ phones hold. `device.grants` answers a `ctlproto.DeviceGrantList`
 first). `label` is what the operator gave `pair device`; `device` is what the
 phone called itself at `/login`. `device.revoke` (`{"id":"8c5813c2"}`) deletes
 one and answers with it. From then on the device's requests, and its next
-socket, are refused. A socket it already has open runs until it drops, because
-auth is checked at the door.
+socket, are refused, and a socket it already has open is closed before the
+reply goes out: the guard records which grant admitted each `/ws` connection
+(see [Auth and TLS](../subsystems/auth-and-tls.md)).
 
 ```bash
 catctl device-grants

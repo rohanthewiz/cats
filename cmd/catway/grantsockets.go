@@ -1,0 +1,143 @@
+//go:build ghostty
+
+package main
+
+import (
+	"log"
+	"net"
+	"sync"
+
+	"github.com/rohanthewiz/cats/internal/peergrant"
+)
+
+// grantSockets cuts a revoked device off at once, open socket included.
+//
+// Auth is checked at the door (authGuard.middleware), and a WebSocket passes
+// the door once: after the upgrade nothing on it is a request, so a revoke
+// used to refuse only the device's NEXT socket while the open one ran on,
+// streaming terminals, until the phone happened to background the app. The
+// connections dialog made that visible: the revoked phone stayed under
+// "connected now".
+//
+// Closing the socket needs to know which credential opened it, and the /ws
+// handler is never told: rweb hands it a *WSConn, not the request. The guard
+// is told, though, and the two run on one goroutine. middleware admits the
+// request and calls ctx.Next(), and Next runs the /ws handler, which upgrades
+// and then blocks in orch.serve for the socket's whole life. So the guard
+// records the connection under the grant that admitted it before calling
+// Next, and drops the record when Next returns:
+//
+//	authGuard.middleware (/ws, device grant G)
+//	  │ hold(G, conn) ─────────────────────────▶ byGrant[G] += conn
+//	  │ Live(G)? no ─▶ release, 401 (revoked between Check and hold)
+//	  │ ctx.Next() ─▶ upgrade ─▶ orch.serve(ws) … blocks while the socket lives
+//	  │                                   ▲
+//	  │                                   │ read fails, serve's normal teardown:
+//	  │                                   │ census, viewers, pane sizes
+//	  │                      Store.Revoke(G) ─▶ OnRevoke ─▶ cut(G): close conn
+//	  │ release() ◀── Next returns ─────────────────────────────────────────────
+//
+// What is closed is the connection under the WebSocket, not the WebSocket:
+// the guard has only ctx.GetConn(), and writing a close frame without the
+// WSConn's write lock could interleave with a frame in flight. So the phone
+// sees an abnormal closure (1006), reconnects as it would after any drop, and
+// is refused at the door with 401, which is the signal a revoked device
+// already got on its next socket. Under TLS the raw TCP connection beneath
+// the tls.Conn is closed, not the tls.Conn: tls.Conn.Close sends close_notify
+// under the TLS write lock and so waits behind a write stalled on a slow
+// phone, and the revoker (a catctl or dialog reply) would wait with it.
+//
+// Device grants only. A peer grant opens /peer/v1/* request by request, and
+// each of those meets Check, so a revoked peer is already refused at its next
+// call; a session or the password opened everything else here, and neither
+// can be revoked one holder at a time.
+//
+// Race between admission and revoke: middleware checks the credential, then
+// holds the connection. A revoke landing between the two would find nothing
+// to cut, so after holding, middleware asks the store whether the grant is
+// still Live. Revoke deletes the row before it runs its observers, so either
+// the observer sees the held connection or the Live check sees the grant gone.
+type grantSockets struct {
+	mu      sync.Mutex
+	byGrant map[string]map[net.Conn]struct{} // device grant id → connections it admitted to /ws
+}
+
+// newGrantSockets returns the registry for s, observing its revokes. nil for
+// a nil store: then there are no device grants to cut off, and every method
+// is a no-op on the nil registry.
+func newGrantSockets(s *peergrant.Store) *grantSockets {
+	if s == nil {
+		return nil
+	}
+	gs := &grantSockets{byGrant: map[string]map[net.Conn]struct{}{}}
+	s.OnRevoke(func(g peergrant.Grant) {
+		if g.Kind != peergrant.KindDevice {
+			return
+		}
+		if n := gs.cut(g.ID); n > 0 {
+			log.Printf("catway: closed %d open socket(s) of revoked device grant %s (%s)", n, g.ID, grantWho(g))
+		}
+	})
+	return gs
+}
+
+// hold records c as admitted by grant id and returns the function that drops
+// the record. Call release exactly once, when the connection's handler has
+// returned; it is safe after cut has already closed c.
+func (gs *grantSockets) hold(id string, c net.Conn) (release func()) {
+	if gs == nil || c == nil {
+		return func() {}
+	}
+	gs.mu.Lock()
+	set := gs.byGrant[id]
+	if set == nil {
+		set = map[net.Conn]struct{}{}
+		gs.byGrant[id] = set
+	}
+	set[c] = struct{}{}
+	gs.mu.Unlock()
+	return func() {
+		gs.mu.Lock()
+		if set := gs.byGrant[id]; set != nil {
+			delete(set, c)
+			if len(set) == 0 {
+				delete(gs.byGrant, id)
+			}
+		}
+		gs.mu.Unlock()
+	}
+}
+
+// cut closes every connection grant id admitted and reports how many. The
+// records stay until each handler's release, so a connection is never both
+// forgotten and still served. Closing a connection twice (a second revoke
+// path racing the first) only returns an error, which is ignored.
+//
+// The closes happen under mu, which is fine because closing a raw TCP
+// connection does not block (rawConn says why that is the one closed), and it
+// keeps hold's map from changing underneath the loop.
+func (gs *grantSockets) cut(id string) int {
+	if gs == nil {
+		return 0
+	}
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	n := 0
+	for c := range gs.byGrant[id] {
+		_ = rawConn(c).Close()
+		n++
+	}
+	return n
+}
+
+// rawConn is the transport under c: the TCP connection beneath a TLS one,
+// else c itself. Closing it fails every pending read and write on c at once,
+// without tls.Conn.Close's close_notify, which waits for the TLS write lock.
+func rawConn(c net.Conn) net.Conn {
+	if t, ok := c.(interface{ NetConn() net.Conn }); ok {
+		if raw := t.NetConn(); raw != nil {
+			return raw
+		}
+	}
+	return c
+}

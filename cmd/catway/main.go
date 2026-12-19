@@ -394,7 +394,7 @@ func main() {
 	// table is attached to the guard before the server is built, so the first
 	// request already sees it.
 	if guard != nil {
-		guard.grants = openPeerGrants(o.stateDir)
+		guard.attachGrants(openPeerGrants(o.stateDir))
 	}
 
 	// The LAN listener (lan.go), when one is configured. It is started before

@@ -195,7 +195,7 @@ verbs lists and revokes only its own kind.
 ```bash
 catctl pair device fold                # name the grant before it exists
 catctl device-grants                   # id, label, device, created, last used
-catctl revoke-device-grant 8c5813c2    # refused from its next request
+catctl revoke-device-grant 8c5813c2    # its open socket closes; refused from then on
 ```
 
 **Forget this device** in the app calls `POST /device/v1/unpair` with the grant
@@ -222,10 +222,13 @@ Things that stay as they were:
   directory), a device that asks gets a session instead of a refusal. By then
   the pairing code is spent, and refusing would cost the operator a new one for
   a failure that is not the device's.
-* **Auth is checked once.** Revoking a grant refuses the device's next request
-  and next socket. A socket it already has open runs until it drops, which on a
-  phone happens whenever the app leaves the foreground. See
-  [Auth is checked once](#auth-is-checked-once).
+* **Revoking cuts the open socket too.** Revoking a grant refuses the device's
+  next request and next socket, and closes any socket it already has open. The
+  guard records which grant admitted each `/ws` connection, and the grant table
+  tells it of every revoke, whichever path made it (catctl, the connections
+  dialog, the device's own Forget). The phone sees an abnormal closure (1006),
+  reconnects as after any drop, and gets 401. This is the one exception to
+  [Auth is checked once](#auth-is-checked-once); see `cmd/catway/grantsockets.go`.
 * **The password still logs a device in,** and with `device` set it gets a grant
   too: the password already reaches everything, and a revocable credential on the
   phone beats one that sends its owner back to typing the password each restart.
@@ -284,6 +287,11 @@ its cookie's TTL. Closing the tab and reconnecting is what forces a re-auth.
 This is a deliberate simplification, and the honest limitation of the model: TTL
 bounds how long a *stolen cookie* is useful for starting new sessions, not how
 long an *already-open* session lasts.
+
+The exception is a **device grant**: revoking one closes the sockets it opened
+at once, since revocation, unlike expiry, is someone deciding a device is cut
+off now. Sessions and the password have no per-holder revoke, so their sockets
+still run until they drop.
 
 ## TLS
 

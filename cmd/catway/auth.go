@@ -60,6 +60,19 @@ type authGuard struct {
 	// only with the shared secret and a phone gets a session, exactly as before
 	// grants existed.
 	grants *peergrant.Store
+	// sockets records which /ws connections a device grant admitted, so a
+	// revoke closes them at once instead of at their next reconnect
+	// (grantsockets.go). Built with grants (attachGrants), and shared, like
+	// grants, by the LAN guard's copy of this struct. nil when grants is.
+	sockets *grantSockets
+}
+
+// attachGrants gives the guard its grant table and the open-socket registry
+// that watches the table's revokes. One call, so no guard ends up with a
+// table whose revokes leave sockets open.
+func (g *authGuard) attachGrants(s *peergrant.Store) {
+	g.grants = s
+	g.sockets = newGrantSockets(s)
 }
 
 // middleware gates every request. Public paths (/login, /favicon.ico) pass
@@ -91,7 +104,13 @@ func (g *authGuard) middleware(ctx rweb.Context) error {
 			return ctx.Status(http.StatusForbidden).WriteText("forbidden: cross-origin websocket")
 		}
 	}
-	if g.authed(ctx) || g.peerAuthed(ctx, path) {
+	if deviceGrant, ok := g.authedBy(ctx); ok {
+		if path == "/ws" && deviceGrant != "" {
+			return g.serveDeviceSocket(ctx, deviceGrant)
+		}
+		return ctx.Next()
+	}
+	if g.peerAuthed(ctx, path) {
 		return ctx.Next()
 	}
 	if path == "/ws" {
@@ -120,23 +139,45 @@ func (g *authGuard) middleware(ctx rweb.Context) error {
 // and a peer grant (catspeer_) fails it by kind: a peer cannot open a terminal
 // by presenting its grant here.
 func (g *authGuard) authed(ctx rweb.Context) bool {
+	_, ok := g.authedBy(ctx)
+	return ok
+}
+
+// authedBy is authed that also says which device grant admitted the request:
+// its id, or "" when something else did (the password, a session, the
+// cookie). middleware needs the id to cut the grant's socket on revoke.
+func (g *authGuard) authedBy(ctx rweb.Context) (deviceGrant string, ok bool) {
 	authorization := ctx.Request().Header("Authorization")
 	if g.a.CheckBearer(authorization) {
-		return true
+		return "", true
 	}
 	if token, ok := gwauth.BearerToken(authorization); ok {
 		now := time.Now()
 		if g.a.ValidSession(token, now) {
-			return true
+			return "", true
 		}
-		if _, ok := g.grants.Check(peergrant.KindDevice, token, now); ok {
-			return true
+		if grant, ok := g.grants.Check(peergrant.KindDevice, token, now); ok {
+			return grant.ID, true
 		}
 	}
 	if cookie, err := ctx.GetCookie(gwauth.CookieName); err == nil {
-		return g.a.ValidSession(cookie, time.Now())
+		return "", g.a.ValidSession(cookie, time.Now())
 	}
-	return false
+	return "", false
+}
+
+// serveDeviceSocket runs the /ws handler for a connection a device grant
+// admitted, holding the connection under the grant while it lives so a
+// revoke can close it (grantsockets.go has the flow and the race this
+// re-check closes). ctx.Next() returns only when the socket has ended, which
+// is what makes the deferred release correct.
+func (g *authGuard) serveDeviceSocket(ctx rweb.Context, grantID string) error {
+	release := g.sockets.hold(grantID, ctx.GetConn())
+	defer release()
+	if !g.grants.Live(peergrant.KindDevice, grantID) {
+		return ctx.Status(http.StatusUnauthorized).WriteText("unauthorized")
+	}
+	return ctx.Next()
 }
 
 // peerAuthed reports whether the request carries a live peer grant AND is for

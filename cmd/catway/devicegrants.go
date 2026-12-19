@@ -51,11 +51,12 @@ import (
 //
 // Revocation is checked at the door, like every credential here ("Auth is
 // checked once" in docs/subsystems/auth-and-tls.md): revoking a grant refuses
-// the device's next request and next socket, and a socket it already has open
-// runs until it drops. A phone's socket drops whenever the app leaves the
-// foreground, which bounds that in practice; closing it at once would need the
-// /ws handler to know which credential opened each socket, and rweb's
-// WebSocket handler is not given the request.
+// the device's next request and next socket. A socket it already has open is
+// closed at once as well: the guard remembers which grant admitted each /ws
+// connection and the grant table tells it of every revoke (grantsockets.go).
+// Until that existed, the open socket ran on until the phone dropped it,
+// because rweb's WebSocket handler is not given the request and so cannot
+// know which credential opened it; the guard, which is, now keeps that.
 
 // handleDeviceGrants answers device.grants. Like handlePeerGrants it runs off
 // the loop — on the ctlproto connection goroutine, or on the goroutine

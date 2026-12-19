@@ -195,6 +195,12 @@ type Store struct {
 	mu     sync.Mutex
 	byHash map[string]*Grant // hash → the live row (mirror of db)
 	byID   map[string]*Grant // id → the same row
+
+	// onRevoke holds the OnRevoke observers, under its own lock so an
+	// observer may call back into the store (Live, List) without deadlocking
+	// on mu, which Revoke has already released by the time they run.
+	hookMu   sync.Mutex
+	onRevoke []func(Grant)
 }
 
 // Open opens (or creates) the store at path and loads it into memory.
@@ -343,7 +349,27 @@ func (s *Store) List(kind Kind) []Grant {
 // Disk first, as in Mint, but for the opposite reason: a revoke that reached
 // memory and not the disk would quietly come back on the next restart — the
 // failure an operator would be least likely to notice.
+//
+// After the row is gone, and with no lock held, every OnRevoke observer is
+// told. Check refuses the credential from then on, but a connection it
+// admitted earlier is not a request and never asks again; the observers are
+// how those are cut off too.
 func (s *Store) Revoke(kind Kind, id string) (Grant, error) {
+	g, err := s.revoke(kind, id)
+	if err != nil {
+		return Grant{}, err
+	}
+	s.hookMu.Lock()
+	hooks := s.onRevoke
+	s.hookMu.Unlock()
+	for _, fn := range hooks {
+		fn(g)
+	}
+	return g, nil
+}
+
+// revoke is Revoke's table half, under mu.
+func (s *Store) revoke(kind Kind, id string) (Grant, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, ok := s.byID[id]
@@ -356,6 +382,40 @@ func (s *Store) Revoke(kind Kind, id string) (Grant, error) {
 	delete(s.byID, id)
 	delete(s.byHash, row.Hash)
 	return *row, nil
+}
+
+// OnRevoke registers fn to run after every successful Revoke, of either kind,
+// on the revoking goroutine. fn must not block: the revoke's caller (a catctl
+// reply, the dialog's reply, a phone's unpair) waits for it. A nil store
+// ignores the call, as it ignores every other.
+//
+// An observer, not a return value the callers act on, because revokes come
+// from several places (the control socket, the browser, a holder's own
+// unpair) and a cleanup that each of them had to remember would be skipped
+// by the next one added.
+func (s *Store) OnRevoke(fn func(Grant)) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.hookMu.Lock()
+	// A fresh slice rather than an append in place: Revoke iterates a copy of
+	// the header taken under hookMu, and must never see this write.
+	s.onRevoke = append(append([]func(Grant){}, s.onRevoke...), fn)
+	s.hookMu.Unlock()
+}
+
+// Live reports whether the grant of the given kind with the given id still
+// exists. Unlike Check it takes an id, not a credential, and records no use:
+// it is for a holder of an id learned from an earlier Check that needs to
+// know the grant was not revoked in between.
+func (s *Store) Live(kind Kind, id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.byID[id]
+	return ok && row.Kind == kind
 }
 
 // freshIDLocked draws a random id not already in use.

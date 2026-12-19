@@ -660,7 +660,7 @@ by a restart. See [Auth and TLS](../subsystems/auth-and-tls.md#device-grants).
 
 ```bash
 catctl device-grants                   # id, label, device, created, last used
-catctl revoke-device-grant 8c5813c2    # that device is refused from its next request
+catctl revoke-device-grant 8c5813c2    # its open socket closes, and it is refused from then on
 ```
 
 The web UI does all of this without a terminal: the sidebar's **n conns** link

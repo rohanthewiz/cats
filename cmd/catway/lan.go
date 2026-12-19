@@ -98,7 +98,7 @@ func buildLANGuard(main *authGuard, password string, ttl time.Duration, allowedO
 	if err != nil {
 		return nil, err
 	}
-	g.grants = openPeerGrants(stateDir)
+	g.attachGrants(openPeerGrants(stateDir))
 	return g, nil
 }
 

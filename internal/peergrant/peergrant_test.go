@@ -90,6 +90,55 @@ func TestRevoke(t *testing.T) {
 	}
 }
 
+// OnRevoke observers run after a successful revoke, see the grant already
+// gone (Live false: an observer that re-checks must not find it), may call
+// back into the store, and are not told about a revoke that failed.
+func TestOnRevokeAndLive(t *testing.T) {
+	s, _ := openTemp(t)
+	_, a, _ := s.Mint(KindDevice, "fold", "phone", t0)
+	_, b, _ := s.Mint(KindPeer, "mini", "", t0)
+
+	if !s.Live(KindDevice, a.ID) || !s.Live(KindPeer, b.ID) {
+		t.Fatal("fresh grants are not Live")
+	}
+	if s.Live(KindPeer, a.ID) {
+		t.Error("Live answered for the wrong kind")
+	}
+
+	var got []Grant
+	var liveDuring []bool
+	s.OnRevoke(func(g Grant) {
+		got = append(got, g)
+		liveDuring = append(liveDuring, s.Live(g.Kind, g.ID)) // re-entry must not deadlock
+	})
+	s.OnRevoke(nil) // ignored
+
+	if _, err := s.Revoke(KindDevice, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Revoke(KindDevice, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second revoke err = %v", err)
+	}
+	if _, err := s.Revoke(KindPeer, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != a.ID || got[0].Kind != KindDevice || got[1].ID != b.ID {
+		t.Fatalf("observer saw %+v, want %s then %s (not the failed revoke)", got, a.ID, b.ID)
+	}
+	if liveDuring[0] || liveDuring[1] {
+		t.Error("a grant was still Live while its observers ran")
+	}
+	if s.Live(KindDevice, a.ID) {
+		t.Error("revoked grant is Live")
+	}
+
+	var nilStore *Store
+	nilStore.OnRevoke(func(Grant) {}) // must not panic
+	if nilStore.Live(KindDevice, a.ID) {
+		t.Error("nil store reported a live grant")
+	}
+}
+
 // The property the whole package exists for: a grant outlives the process
 // that issued it, and so does a revocation.
 func TestSurvivesReopen(t *testing.T) {
