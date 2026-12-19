@@ -38,20 +38,22 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-095
+**Next ID:** N-096
 
 ## Open
 
 - **N-093** · raised `2026-1219-1714-conns-link-pairing-dialog` · value low
   The connections dialog cannot tie a connection to the device grant it
   authenticated with, so a phone's row says "cats-mobile · Android" rather
-  than its grant name ("fold"), and revoking a grant leaves that device's
-  open socket running until it drops (auth is checked at the door). The /ws
-  handler is not given the request (rweb's WebSocket handler takes only the
-  conn), so the credential that opened each socket is unknown. Needs the
-  middleware to hand the grant id to serve (e.g. a per-request stash keyed by
-  the upgraded conn), then `ClientView` can carry it and device.revoke can
-  close the matching sockets.
+  than its grant name ("fold"). The revoke half is done (cats `6671c47`,
+  `2026-1219-1751-conns-live-grants-and-revoke-socket-cut`): the auth guard
+  now holds each /ws connection under the device grant that admitted it
+  (`cmd/catway/grantsockets.go`) and a revoke closes it at once. What is
+  left is getting that grant id from the middleware to `orch.serve`, so
+  `ClientView` can carry it: serve is given only the WSConn, and the guard's
+  record is keyed by the raw net.Conn, which serve cannot see. A per-request
+  stash keyed by the conn's local+remote address, or an rweb change that
+  passes the request context to the WebSocket handler, would do it.
 
 - **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` · value medium
   cats-mobile has no way to change a paired desk's address. When the desk's
@@ -435,6 +437,22 @@ and `raised`.
     "viewing only";
   - **copy link** works in the WKWebView (catsClipWrite, not
     navigator.clipboard).
+
+- **N-095** · raised `2026-1219-1751-conns-live-grants-and-revoke-socket-cut` · value medium
+  Hand check, with a phone, of two changes checked only on a scratch catway
+  with headless Chrome and Node clients: the connections dialog's
+  paired-devices list refreshing on its own (cats `b83aeb4`) and a revoke
+  closing the device's open socket (cats `6671c47`). Needs `make local` /
+  `make macapp` and a relaunched Cats.app, and the Fold on cats-mobile. With
+  the dialog open in Cats.app:
+  - pair the Fold with `catctl pair device` from a terminal: its grant
+    appears in the dialog within ~2s without reopening it;
+  - revoke it from the dialog: the Fold's row leaves "connected now" at once
+    (not when the app backgrounds), and catway logs "closed 1 open
+    socket(s) of revoked device grant";
+  - what cats-mobile shows after that drop: it reconnects into a 401. Unseen
+    so far whether it says the desk revoked it (re-pair) or loops on
+    "Connecting…"; if the latter, raise it as an Open cats-mobile item.
 
 ## Roadmap
 
