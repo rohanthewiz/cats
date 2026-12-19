@@ -6,7 +6,7 @@ import { loadFns, eq, report } from "./testutil.mjs";
 const f = loadFns({
   files: ["13-agents.js", "43-conns.js"],
   names: ["fmtAgeNum", "fmtAge", "connsLinkText", "connClientLabel", "connDescribe",
-    "grantName", "grantDetail", "pairCountdown", "newGrantSince"],
+    "grantName", "grantDetail", "pairCountdown", "newGrantSince", "grantsShape"],
 });
 
 // ---- connsLinkText ----
@@ -82,5 +82,19 @@ const before = new Set(["cd433132"]);
 eq(f.newGrantSince(before, [g1]), null, "nothing new while only the old grant exists");
 eq(f.newGrantSince(before, [g1, g2]).id, "076b6637", "a grant absent from the baseline is the new pairing");
 eq(f.newGrantSince(before, null), null, "a failed fetch finds nothing");
+
+// ---- grantsShape ----
+// The dialog rebuilds its rows only when this changes, and otherwise rewrites
+// the ages in place, so a poll every two seconds cannot swap a revoke button
+// out from under a click.
+const shape = f.grantsShape([g1, g2]);
+eq(f.grantsShape([{ ...g1, last_used: sec - 5 }, g2]) === shape, true,
+  "a fresher last_used is not a new shape: the ages update in place");
+eq(f.grantsShape([g1]) === shape, false, "a revoked grant changes the shape");
+eq(f.grantsShape([g1, g2, g3]) === shape, false, "a newly paired grant changes the shape");
+eq(f.grantsShape([g2, g1]) === shape, false, "order is part of the shape");
+eq(f.grantsShape([{ ...g1, label: "phone" }, g2]) === shape, false, "a relabel changes the first line, so the shape");
+eq(f.grantsShape(null), "", "no list has the empty shape");
+eq(f.grantsShape([]) === "", false, "an empty list is not the same as no list");
 
 report("conns");

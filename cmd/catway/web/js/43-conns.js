@@ -210,6 +210,19 @@
     return null;
   }
 
+  // grantsShape is what decides whether the paired-devices list must be
+  // rebuilt: which grants exist, in what order, and the names on their first
+  // line. last_used and the ages are left out on purpose. They change on
+  // nearly every poll (a phone's every request stamps last_used), and the
+  // dialog updates that line in place instead (refreshGrantAges), because
+  // rebuilding the rows every two seconds would replace a "revoke…" button
+  // between the press and the release of a click and swallow the click.
+  // "" for no list (not loaded, or refused).
+  function grantsShape(list) {
+    if (!list) return "";
+    return JSON.stringify(list.map((g) => [g.id, g.label || "", g.device || ""]));
+  }
+
   // ---- The dialog ----
   //
   //   ┌ connections  2 ─────────────────────────────┐
@@ -225,9 +238,23 @@
   // The two lists move on different clocks. Connections come from the census
   // the server pushes (connsPaint, on every `clients` message); grants have
   // no push, so they are fetched when the dialog opens, after every action,
-  // and every two seconds while a pairing code is waiting to be redeemed.
+  // and every GRANTS_POLL_MS for as long as the dialog stays open.
+  //
+  // The poll runs for the dialog's whole life, not only while a pairing code
+  // is out, because most changes to the list do not start in this dialog: a
+  // `catctl revoke-device-grant`, a revoke in another window's dialog, a
+  // phone's own Forget (POST /device/v1/unpair), a code from `catctl pair`
+  // being redeemed. Before, any of those left the dialog showing a grant
+  // that no longer existed (or missing one that did) until it was reopened.
+  //
+  // A poll rather than a server push: grant changes have no event today, and
+  // adding one means a new wire down-message that every client (cats-mobile's
+  // exhaustive down-type switch among them) must learn, for a list that costs
+  // the server one in-memory read to answer. The poll pauses while the page
+  // is hidden, and never stacks: a tick is skipped while the last is unanswered.
 
-  const PAIR_POLL_MS = 2000;   // how quickly "paired ✓" appears after a scan
+  const GRANTS_POLL_MS = 2000; // how stale the list can get; also how quickly "paired ✓" appears after a scan
+  const GRANTS_STALE_MS = 10000; // an unanswered poll older than this no longer holds the next one back
   const REVOKE_ARM_MS = 4000;  // how long "confirm revoke" waits for the second click
 
   function openConnsDialog() {
@@ -239,7 +266,17 @@
     // Pairing state: the minted code (browserPairResult) while one is out,
     // the ids that existed when it was minted, and the grant it became.
     let pair = null, pairErr = "", beforeIds = new Set(), paired = null;
-    let pollTimer = null, tickTimer = null;
+    // awaitingPair is true from a mint until the code is redeemed, expires or
+    // is replaced: only then does a grant new to the list count as "the one
+    // this code made" (newGrantSince). Outside that window a new grant is
+    // just another device (paired by catctl, say) and is only listed.
+    let awaitingPair = false, tickTimer = null;
+    // The dialog-lifetime grants poll. grantsSeq numbers every device.grants
+    // request and grantsApplied is the newest one painted: each request is
+    // answered on its own goroutine server-side (handleCredentialCmd), so
+    // replies can arrive out of order, and a poll sent just before a revoke
+    // must not repaint the revoked row after the post-revoke fetch removed it.
+    let grantsTimer = null, grantsSeq = 0, grantsApplied = 0, grantsInFlight = false, grantsSentAt = 0;
     // The grant whose revoke button is armed, and the timer that disarms it.
     let armedId = "", armTimer = null;
 
@@ -276,6 +313,7 @@
     const grantRow = (g) => {
       const row = document.createElement("div");
       row.className = "row conn grant" + (paired && paired.id === g.id ? " fresh" : "");
+      row.dataset.grant = g.id; // refreshGrantAges finds the row by this
       const glyph = document.createElement("span"); glyph.className = "cav"; glyph.textContent = "▯";
       row.appendChild(glyph);
       const main = document.createElement("div"); main.className = "main";
@@ -317,20 +355,69 @@
       return row;
     };
 
-    // loadGrants fetches the list and repaints it. onDone, when given, sees
-    // the fresh list (the pairing poll uses it to spot a redemption).
-    const loadGrants = (onDone) => {
+    // refreshGrantAges rewrites each row's second line from the current list
+    // without rebuilding the row, so the button in it (and a click on it in
+    // progress) survives. Used when a poll changed nothing but last_used and
+    // the clock (grantsShape's reason).
+    const refreshGrantAges = () => {
+      const now = Date.now();
+      for (const g of grants || []) {
+        const row = grantsEl.querySelector('.grant[data-grant="' + CSS.escape(g.id) + '"] .l2');
+        if (row) row.textContent = grantDetail(g, now);
+      }
+    };
+
+    // loadGrants fetches the list and repaints it: in full when its shape
+    // changed (a grant came or went, an error appeared or cleared), else only
+    // the ages. A reply older than one already painted is dropped (grantsSeq).
+    // Every fresh list then goes to onGrantList, which spots a redemption of
+    // this dialog's pairing code.
+    const loadGrants = () => {
+      const seq = ++grantsSeq;
+      grantsInFlight = true; grantsSentAt = Date.now();
       sendCmdAwait("device.grants", {}, (res) => {
+        if (seq === grantsSeq) grantsInFlight = false;
         if (modalEl == null || connsPaint !== paint) return; // dialog closed meanwhile
+        if (seq < grantsApplied) return;                     // overtaken by a newer reply
+        grantsApplied = seq;
+        const wasShape = grantsShape(grants), wasErr = grantsErr;
         if (!res.ok) { grantsErr = res.error || "device grants unavailable"; grants = null; }
         else { grantsErr = ""; grants = (res.data && res.data.grants) || []; }
-        paintGrants();
-        if (onDone && grants) onDone(grants);
+        if (grantsErr !== wasErr || grantsShape(grants) !== wasShape || grants == null) paintGrants();
+        else refreshGrantAges();
+        if (grants) onGrantList(grants);
       });
     };
 
+    // onGrantList closes the pairing loop: while this dialog's code is out,
+    // the first grant missing from the baseline taken at the mint is the
+    // device that just redeemed it.
+    const onGrantList = (list) => {
+      if (!awaitingPair) return;
+      const g = newGrantSince(beforeIds, list);
+      if (!g) return;
+      paired = g;
+      stopPairTimers();
+      paintPair(); paintGrants();
+    };
+
+    // pollGrants is the GRANTS_POLL_MS tick. A hidden page skips it (nobody
+    // is reading the list; the next visible tick catches up), and so does a
+    // tick whose predecessor is still unanswered, so a slow server never
+    // gets a queue of identical requests. "Unanswered" expires after
+    // GRANTS_STALE_MS: a request that went out just before the socket dropped
+    // is never answered (its callback simply never runs), and without the
+    // limit that one lost reply would stop the poll for good.
+    const pollGrants = () => {
+      if (document.hidden) return;
+      if (grantsInFlight && Date.now() - grantsSentAt < GRANTS_STALE_MS) return;
+      loadGrants();
+    };
+
+    // stopPairTimers ends the pairing code's countdown and redemption watch.
+    // The grants poll itself keeps running; it belongs to the dialog.
     const stopPairTimers = () => {
-      clearInterval(pollTimer); pollTimer = null;
+      awaitingPair = false;
       clearInterval(tickTimer); tickTimer = null;
     };
 
@@ -401,13 +488,10 @@
           paintPair();
           if (!pairCountdown(pair.expires_at, Date.now())) stopPairTimers();
         }, 1000);
-        pollTimer = setInterval(() => loadGrants((list) => {
-          const g = newGrantSince(beforeIds, list);
-          if (!g) return;
-          paired = g;
-          stopPairTimers();
-          paintPair(); paintGrants();
-        }), PAIR_POLL_MS);
+        // Redemption is spotted by the dialog's grants poll (onGrantList),
+        // which already runs every GRANTS_POLL_MS; this only opens the window
+        // in which a new grant counts as this code's.
+        awaitingPair = true;
       });
     };
 
@@ -458,12 +542,14 @@
       ov.appendChild(m);
     });
     connsPaint = paint;
+    grantsTimer = setInterval(pollGrants, GRANTS_POLL_MS);
     // Any close path (button, Escape, backdrop, another overlay replacing this
     // one) runs modalCleanup: the census stops painting into a detached list,
     // and the pairing poll and countdown stop with the dialog.
     modalCleanup = () => {
       connsPaint = null;
       stopPairTimers();
+      clearInterval(grantsTimer); grantsTimer = null;
       clearTimeout(armTimer);
     };
     paint();
