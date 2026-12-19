@@ -24,6 +24,31 @@
        narrow column would run that text under the button instead of clipping
        short of it. The two lengths are coupled — see #sb-fold. */
     position:relative; padding-right:calc(10px + 18px * var(--sb-scale)); }
+  /* With the connections link in the gutter too, the reservation grows by the
+     link's measured width plus the gap between the two. --sb-conns-w is
+     written by renderConns (js/43-conns.js) from the link's real offsetWidth,
+     since its label changes length with the count; 0 until then. A separate
+     rule rather than an edit of the one above so the fold-only arithmetic
+     stays readable on its own. */
+  #brand { padding-right:calc(10px + 18px * var(--sb-scale) + var(--sb-conns-w, 0px) + 4px * var(--sb-scale)); }
+  /* The connections link: "n conns", just inboard of the fold button and
+     right-aligned against it, out of flow for the same reason the fold button
+     is (see #sb-fold below). Set below the wordmark's weight and in --muted so
+     it reads as a status, not a heading; it turns to the accent while another
+     connection besides this window exists (.others), which is the one state
+     worth catching the eye. Its right edge is the fold button's left edge plus
+     a 4px gap, so the two lengths move together with #sb-fold's. */
+  #sb-conns { position:absolute; top:50%; transform:translateY(-50%);
+    right:calc(8px + 18px * var(--sb-scale) + 4px * var(--sb-scale));
+    height:calc(20px * var(--sb-scale)); padding:0 calc(5px * var(--sb-scale));
+    display:flex; align-items:center; background:none; border:1px solid transparent; border-radius:4px;
+    color:var(--muted); font-family:inherit; font-weight:400; letter-spacing:0;
+    font-size:calc(10px * var(--sb-scale)); line-height:1; white-space:nowrap;
+    font-variant-numeric:tabular-nums; cursor:pointer; }
+  #sb-conns.others { color:var(--accent); font-weight:600; }
+  /* Lit like the fold button beside it, so the masthead's two controls answer
+     the pointer the same way. */
+  #sb-conns:hover { background:var(--accent-dim); border-color:var(--accent); color:var(--fg-bright); }
   #brand small { color:var(--muted); font-weight:400; margin-left:6px; }
   /* The fold button: the pointer's way to put the column away, paired with the
      reveal handle that takes its place (body.sb-hidden #splitter::after). It is

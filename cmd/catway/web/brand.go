@@ -27,6 +27,16 @@ func (Brand) Render(b *element.Builder) (x any) {
 		// this at runtime, which is why the button being out of flow matters:
 		// DOM order stops deciding what shows up where, so the badge still
 		// lands right after the wordmark.
+		// The connections link: "n conns", opening the connections dialog
+		// (js/43-conns.js). Out of flow like the fold button and parked just
+		// inboard of it, in the same reserved right-hand gutter — see
+		// #sb-conns in css/04-brand.css. The label starts bare and the census
+		// fills in the count. No trailing …: like the toolbar's plugins chip it
+		// is a place you open, not an action a dialog stands in front of.
+		// tabindex="-1" for #sb-fold's reason.
+		b.Button("id", "sb-conns", "type", "button", "tabindex", "-1",
+			"title", "connections — who is connected, and pairing a new device",
+			"aria-label", "Connections").T("conns"),
 		b.Button("id", "sb-fold", "type", "button", "tabindex", "-1",
 			"title", "hide the sidebar (⌘B)", "aria-label", "Hide the sidebar").T("&#x2039;"),
 	)

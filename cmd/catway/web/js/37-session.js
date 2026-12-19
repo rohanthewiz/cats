@@ -25,7 +25,9 @@
       // from costing a full frame per tick.
       sendMsg({ t: "init", v: PV, cols, rows, dpr,
         cell_w_px: Math.round(cellW * dpr), cell_h_px: Math.round(cellH * dpr),
-        workspace: urlWorkspace(), features: ["pane_shift"] });
+        workspace: urlWorkspace(), features: ["pane_shift"],
+        // How the other windows' connections lists name this one (43-conns.js).
+        client: myClientLabel() });
       // The server assumes a fresh connection is in front; correct it straight
       // away if this window actually reconnected while in the background.
       if (!winFocused) sendMsg({ t: "focus", focused: false });
@@ -37,6 +39,7 @@
     ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
     ws.onclose = () => {
       bootPhase("ws-closed");
+      connsDisconnected();
       setStatus("disconnected — retrying…", true);
       setTimeout(connect, 1500);
     };

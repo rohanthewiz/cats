@@ -124,6 +124,11 @@ catctl pair ──socket──▶ IssuePairToken ──▶ token (5 min, single 
           POST /login password=<token> ──▶ RedeemPairToken ──▶ session
 ```
 
+In the web UI, the sidebar's **n conns** link (top right of the masthead) lists
+the live connections and has a **pair a new device** button. That button does
+not mint anything itself: it opens a tab running `catctl pair`, which keeps the
+code on screen until Return is pressed.
+
 The grant is minted over the **control socket only** (`ctlproto.MethodPair`,
 answered before `app.Dispatcher` — see [Control API](../protocols/control-api.md#pair)),
 never over the browser protocol. What the device ends up holding is a

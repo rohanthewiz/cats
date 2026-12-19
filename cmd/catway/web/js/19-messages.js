@@ -6,6 +6,9 @@
         if (msg.error) setStatus("rejected: " + msg.error, true);
         else {
           setStatus("connected");
+          // Which census row is this window (43-conns.js). 0 from an older
+          // server, which marks no row rather than a wrong one.
+          connSelfId = msg.conn || 0;
           // The chip only exists when the server serves chat — without the
           // cap, chat.send would vanish into an unknown-command error.
           chatBtnEl.style.display = (msg.caps || []).includes("chat") ? "" : "none";
@@ -19,12 +22,13 @@
       // The first layout is the end of startup as far as the native launcher is
       // concerned: it is the message that puts a workspace on screen.
       case "layout": applyLayout(msg); bootReady(); break;
-      // The census: how many clients, and what each of them is looking at. Only
-      // the sidebar reads it, so a re-render of the workspace list is the whole
-      // reaction.
+      // The census: how many clients, and what each of them is looking at. The
+      // sidebar reads it for its "open in another window" marks, and the brand
+      // row's connections link (43-conns.js) for its count and dialog.
       case "clients":
         clientsMsg = msg;
         renderWorkspacesSoon();
+        connsCensus();
         break;
       case "pane_frame": {
         const p = pane(msg.pane);

@@ -54,6 +54,12 @@ type Welcome struct {
 	V     int      `json:"v"`
 	Error string   `json:"error,omitempty"`
 	Caps  []string `json:"caps,omitempty"`
+	// Conn is the id the server gave this connection, the same id its own
+	// entry carries in every Clients census (ClientView.Conn). The census is
+	// one broadcast payload shared by every connection, so it cannot say "this
+	// one is you"; this is how a client finds itself in it. Zero (absent) from
+	// an older server, and on an error welcome.
+	Conn uint64 `json:"conn,omitempty"`
 }
 
 func NewWelcome(errMsg string) Welcome {
@@ -104,6 +110,22 @@ type ClientView struct {
 	Focused   bool   `json:"focused,omitempty"`
 	Viewer    bool   `json:"viewer,omitempty"`
 	Primary   bool   `json:"primary,omitempty"`
+	// Conn identifies the connection for as long as it lives: a per-process
+	// sequence number, never reused, matching Welcome.Conn on the connection
+	// it describes. It is an identity for display and self-recognition only —
+	// no command takes it.
+	Conn uint64 `json:"conn,omitempty"`
+	// Addr is the peer's IP address when it connected over the network, and
+	// empty when it is on this machine (loopback, or a local socket), which
+	// Local reports instead. The port is dropped: it is an ephemeral source
+	// port, different on every reconnect and meaningless to a reader.
+	Addr  string `json:"addr,omitempty"`
+	Local bool   `json:"local,omitempty"`
+	// Client is the label the connection gave itself (Init.Client), verbatim
+	// and untrusted. Empty for a client that sent none.
+	Client string `json:"client,omitempty"`
+	// Since is when the connection was registered, in Unix seconds.
+	Since int64 `json:"since,omitempty"`
 }
 
 func NewClients(total, sizers int, cols, rows uint16) Clients {

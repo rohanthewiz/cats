@@ -41,6 +41,13 @@ type Init struct {
 	// first frame goes out, and an older server ignores the unknown field, so
 	// listing a feature is always safe.
 	Features []string `json:"features,omitempty"`
+	// Client is a short, human label the client gives itself ("Chrome ·
+	// macOS", "cats-mobile · iPhone"). It is display text only — echoed back
+	// in the census (ClientView.Client) so a connections list can say what
+	// each connection is — and is never trusted for anything: any client can
+	// claim any label. Additive: an older client omits it and its census row
+	// falls back to describing it by role (viewer or window).
+	Client string `json:"client,omitempty"`
 }
 
 // Client features, listed in Init.Features.

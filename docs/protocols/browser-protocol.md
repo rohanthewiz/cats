@@ -45,7 +45,7 @@ server assumes a default 120×32 area.
 
 | `t` | Purpose |
 |-----|---------|
-| `welcome` | protocol version, plus an `error` string if the connection is being refused |
+| `welcome` | protocol version, plus an `error` string if the connection is being refused, and `conn`: this connection's id in the `clients` census |
 | `layout` | **full replacement** of the viewport structure: workspaces (sidebar), the active workspace's tabs, the active tab's pane rects, and border handles. Computed rects only — the BSP tree never crosses the wire |
 | `agents` | the cross-session agent roster for the sidebar, plus the panes plugin actions are running in |
 | `ws_git` | the sidebar's git-sync rollup: for each workspace whose start directory is a git checkout on the catway machine, whether its trunk branch (`main`, else `master`) is `synced` with, `ahead` of, or `behind` its remote, plus the `branch` and `remote` actually compared and, for `ahead`, how many commits are waiting. Its own message rather than fields on `layout` because the two move on completely different clocks — `layout` goes out on every split and focus change, this on a two-minute poll. Sent whole, only when something changed, and only listing the workspaces that HAVE an answer: not a repository, no remote, or unreachable are all simply absent, and a client draws those the way it draws "not polled yet". A workspace whose checkout lives on another cathost is answered by that cathost (`request_git_sync`, see the orchestration seam), so it carries a state like any other — until its host goes down, at which point it drops out of the rollup rather than keeping a colour nothing can still vouch for |
@@ -102,7 +102,7 @@ Input is **structured**; the browser never pre-encodes VT bytes.
 
 | `t` | Payload |
 |-----|---------|
-| `init` | protocol version, grid size, device pixel ratio, cell pixel metrics, and `features`: what this client can accept beyond the base protocol (`pane_shift`) |
+| `init` | protocol version, grid size, device pixel ratio, cell pixel metrics, `features`: what this client can accept beyond the base protocol (`pane_shift`), and `client`: an optional display label for this connection, echoed back in the census |
 | `key` | W3C `KeyboardEvent.code` plus `.key`, a modifier bitmask, and the event kind. The server runs keybinding interception, then encodes from the pane's live modes |
 | `mouse` | kind, button, cell coordinates within a pane, modifier bitmask, and wheel deltas in lines. The browser converts pixels → cells with its own metrics; the server applies the pane's reported mouse encoding. The bitmask carries ⌘ like a key does, but the mouse wire has no bit for it, so the server spells a ⌘-modified pointer event as **ctrl+alt** (see [Mouse modifiers](../subsystems/terminal.md#mouse-modifiers)) |
 | `paste` | plain text. The server applies bracketed-paste wrapping per the focused pane's mode |
@@ -230,6 +230,24 @@ only session-level effect is that the primary view may move.
 `clients` carries a `views` array — one entry per connection with its workspace,
 grid, focus and primary flag — so a front end can mark a workspace another
 window already has open, and a viewer can label the view it is following.
+
+Each view also says who the connection is, for the sidebar's connections list
+(the "n conns" link beside the fold button):
+
+| field | meaning |
+|-------|---------|
+| `conn` | a per-process connection id, never reused. The connection's own `welcome` carries the same number as `welcome.conn`, which is how a window finds itself in a census that is broadcast identically to everyone |
+| `addr` / `local` | the peer's bare IP (no port) for a network connection; `local: true` and no `addr` for one on this machine (loopback or a local socket) |
+| `client` | the label the connection gave itself in `init.client` ("Chrome · macOS", "Cats.app"), trimmed, stripped of control characters and capped at 64 characters. Display text only, and untrusted: any client can claim any label |
+| `since` | when the connection was registered, in Unix seconds |
+
+All of them are additive and `omitempty`: an older server sends none, and the
+list then names connections by role (window or viewer) and marks none as self.
+
+The list deliberately offers no browser-side pairing. Its **pair a new device**
+button opens a tab running `catctl pair`, because a pairing grant is minted only
+over the owner-only control socket (see
+[Device pairing](../subsystems/auth-and-tls.md#device-pairing)).
 
 ## Testing it headlessly
 

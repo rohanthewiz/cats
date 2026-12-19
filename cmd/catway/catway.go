@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -2888,6 +2889,11 @@ func (o *orch) clientsMsg() browserproto.Clients {
 			Focused:   c.focused,
 			Viewer:    c.viewer,
 			Primary:   c == primary,
+			Conn:      c.id,
+			Addr:      c.addr,
+			Local:     c.local,
+			Client:    c.label,
+			Since:     unixOrZero(c.since),
 		})
 	}
 	// Sorted so a census is a function of the connection set and not of Go's map
@@ -2905,11 +2911,36 @@ func (o *orch) clientsMsg() browserproto.Clients {
 			return 1
 		case a.Cols != b.Cols:
 			return int(a.Cols) - int(b.Cols)
-		default:
+		case a.Rows != b.Rows:
 			return int(a.Rows) - int(b.Rows)
+		default:
+			// Two otherwise-identical views (two phones on one workspace)
+			// tie on every key above, which would leave their order to the
+			// map now that the rows are told apart by Conn/Addr/Client. The
+			// connection id breaks the tie, oldest first.
+			return cmpU64(a.Conn, b.Conn)
 		}
 	})
 	return browserproto.NewClientsWithViews(len(o.conns), sizers, o.area.Width, o.area.Height, views)
+}
+
+// unixOrZero is t in Unix seconds, or 0 for the zero time — a client built by
+// hand in a test has no since, and 0 is what omitempty drops.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func cmpU64(a, b uint64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
 }
 
 // flushClients broadcasts the census if the connection set (or the grid it
@@ -3001,6 +3032,74 @@ type client struct {
 	// says otherwise, which keeps clients that never report (older pages, ctl
 	// harnesses) behaving as the pre-Focus world did. Loop-goroutine only.
 	focused bool
+	// Identity, for the connections list (the census's per-view Conn, Addr,
+	// Local, Client and Since). All of it is fixed in serve before the client
+	// is published to the loop and read-only after, like viewer. None of it is
+	// an authority: auth was settled at the door, and label is whatever the
+	// client chose to call itself.
+	id    uint64
+	addr  string
+	local bool
+	label string
+	since time.Time
+}
+
+// connSeq numbers connections for the census. Process-wide and never reset, so
+// an id is never reused within a catway's life: a client matching its
+// Welcome.Conn against a later census cannot mistake a newer connection for
+// itself. Atomic because serve runs on each connection's own goroutine.
+var connSeq atomic.Uint64
+
+// peerAddr reduces a connection's remote address to what the connections list
+// shows: the bare IP of a network peer, or local=true for one on this machine.
+//
+// "This machine" covers loopback TCP and anything that is not TCP at all (a
+// unix-socket listener has no IP to show, and nothing outside the host can
+// reach one). The port is dropped on purpose: it is the peer's ephemeral
+// source port, a new number on every reconnect, and noise to a reader.
+func peerAddr(a net.Addr) (addr string, local bool) {
+	if a == nil {
+		return "", true
+	}
+	tcp, ok := a.(*net.TCPAddr)
+	if !ok {
+		host, _, err := net.SplitHostPort(a.String())
+		if err != nil {
+			return "", true
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return "", true
+		}
+		tcp = &net.TCPAddr{IP: ip}
+	}
+	if tcp.IP.IsLoopback() {
+		return "", true
+	}
+	// An IPv4 peer on a dual-stack listener arrives as ::ffff:a.b.c.d;
+	// String() already prints the 4-byte form for those.
+	return tcp.IP.String(), false
+}
+
+// clientLabelMax caps Init.Client. The label is display text echoed to every
+// connected window in each census, so an unbounded one would let a client make
+// every census arbitrarily large.
+const clientLabelMax = 64
+
+// cleanClientLabel trims and bounds a self-reported client label. Control
+// characters are dropped rather than escaped: the label is shown in a single
+// line of UI and a newline or escape there has no legitimate use.
+func cleanClientLabel(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(s))
+	if r := []rune(s); len(r) > clientLabelMax {
+		s = string(r[:clientLabelMax])
+	}
+	return s
 }
 
 func (c *client) translator(pid uint32) *browserproto.FrameTranslator {
@@ -3186,7 +3285,11 @@ func (o *orch) serve(ws *rweb.WSConn) error {
 		pong:   make(chan []byte, 4),
 		viewer: init.Viewer,
 		shift:  slices.Contains(init.Features, wire.FeaturePaneShift),
-		trans:  make(map[uint32]*browserproto.FrameTranslator)}
+		trans:  make(map[uint32]*browserproto.FrameTranslator),
+		id:     connSeq.Add(1),
+		label:  cleanClientLabel(init.Client),
+		since:  time.Now()}
+	c.addr, c.local = peerAddr(ws.RemoteAddr())
 	// The view is set before the client is published to the loop, like viewer:
 	// the writer goroutine must never see a half-built client. registerConn
 	// fills in the grid, which only it knows to accept or ignore.
@@ -3262,7 +3365,11 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 	o.syncDaemon() // the new grid may resize panes
 	o.refreshViewport()
 
-	o.send(c, browserproto.NewWelcome(""))
+	// The welcome carries this connection's census id, so the page can find
+	// its own row in the connections list (wire.Welcome.Conn).
+	welcome := browserproto.NewWelcome("")
+	welcome.Conn = c.id
+	o.send(c, welcome)
 	o.send(c, o.viewportLayoutFor(c))
 	// This window's panes, not the session's: a connection that opened on w2
 	// gets w2's chrome and frames, and hears nothing about w1.

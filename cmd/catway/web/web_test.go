@@ -90,7 +90,7 @@ func TestMarkupCarriesTheIdsTheFrontEndResolves(t *testing.T) {
 	page := string(Page())
 	for _, id := range []string{
 		"app", "sidebar", "splitter", "main", "topbar", "tabbar", "panes",
-		"brand", "sb-fold",
+		"brand", "sb-fold", "sb-conns",
 		"sec-usage", "usage-hctl", "usage-list",
 		"sec-hosts", "host-hctl", "host-list",
 		"sec-workspaces", "ws-hctl", "ws-list", "ws-count", "ws-global-todo",

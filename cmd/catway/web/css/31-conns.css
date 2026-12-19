@@ -1,0 +1,37 @@
+  /* ---- Connections dialog (js/43-conns.js) ----
+     The plugins dialog's card list in miniature: the palette list chrome with
+     inert two-line rows, a count chip in the header, and a footnote above the
+     buttons saying what pairing does and where paired devices are managed.
+
+       ⌂  Chrome · macOS  [this window] [primary]
+          this machine · on cats · 212×58 · for 3h
+       ▯  viewer  [viewing only]
+          192.168.1.40 · following cats · for 4m
+     .cav .main (.l1 over .l2)                                            */
+  .modal.conns { width:520px; max-width:calc(100vw - 32px); }
+  .modal.conns .list { max-height:50vh; padding:6px; }
+  .modal.conns header.conns-head { display:flex; align-items:center; gap:8px; }
+  .conns-head .cnt { font-size:10px; font-weight:600; color:var(--muted); background:var(--panel);
+    border:1px solid var(--line); border-radius:9px; padding:0 6px; line-height:15px;
+    font-variant-numeric:tabular-nums; }
+  .modal.conns .row.conn { cursor:default; align-items:center; gap:10px; padding:7px 10px;
+    border-radius:6px; border:1px solid transparent; }
+  .modal.conns .row.conn + .row.conn { margin-top:2px; }
+  .modal.conns .row.conn:hover { background:var(--chrome-focus); }
+  /* This window is marked at its edge, as the plugins dialog marks an update:
+     findable in a list of five without making the other four look disabled. */
+  .modal.conns .row.conn.self { box-shadow:inset 3px 0 0 var(--accent);
+    background:color-mix(in srgb, var(--accent) 7%, transparent); }
+  .modal.conns .cav { flex:0 0 auto; width:22px; text-align:center; font-size:15px; color:var(--muted); }
+  .modal.conns .row.conn.self .cav { color:var(--accent); }
+  .modal.conns .main { min-width:0; flex:1 1 auto; }
+  .modal.conns .l1 { display:flex; align-items:center; gap:6px; min-width:0; }
+  .modal.conns .l1 .nm { color:var(--fg-strong); font-weight:600; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .modal.conns .l1 .tag { font-size:10px; color:var(--muted); border:1px solid var(--line);
+    border-radius:9px; padding:0 6px; line-height:15px; white-space:nowrap; }
+  .modal.conns .l1 .tag.me { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
+  .modal.conns .l2 { color:var(--muted); font-size:11px; margin-top:2px; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  .modal.conns .empty { color:var(--muted); padding:10px; font-style:italic; }
+  .modal.conns .conns-note { margin:0; padding:8px 14px 10px; border-top:1px solid var(--line); line-height:1.45; }
