@@ -442,9 +442,14 @@ and `raised`.
   Hand check, with a phone, of two changes checked only on a scratch catway
   with headless Chrome and Node clients: the connections dialog's
   paired-devices list refreshing on its own (cats `b83aeb4`) and a revoke
-  closing the device's open socket (cats `6671c47`). Needs `make local` /
-  `make macapp` and a relaunched Cats.app, and the Fold on cats-mobile. With
-  the dialog open in Cats.app:
+  closing the device's open socket (cats `6671c47`). Also the pairing panel
+  retracting "✓ paired: <name>" once that grant is revoked (cats `5c2c060`,
+  `2026-1219-1805-conns-paired-banner-retract`). Needs `make local` /
+  `make macapp` and a relaunched Cats.app (build badge `5c2c060` or later),
+  and the Fold on cats-mobile. The first attempt, on 2026-12-19, ran on an app
+  launched before either fix (badge `74937a0`, though `/Applications` already
+  held `f3f3fbd`): the phone stayed connected and a revoked device lingered,
+  as expected for that build. With the dialog open in Cats.app:
   - pair the Fold with `catctl pair device` from a terminal: its grant
     appears in the dialog within ~2s without reopening it;
   - revoke it from the dialog: the Fold's row leaves "connected now" at once
