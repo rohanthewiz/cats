@@ -6,7 +6,7 @@ import { loadFns, eq, report } from "./testutil.mjs";
 const f = loadFns({
   files: ["13-agents.js", "43-conns.js"],
   names: ["fmtAgeNum", "fmtAge", "connsLinkText", "connClientLabel", "connDescribe",
-    "grantName", "grantDetail", "pairCountdown", "newGrantSince", "grantsShape"],
+    "grantName", "grantDetail", "pairCountdown", "newGrantSince", "grantsShape", "grantGone"],
 });
 
 // ---- connsLinkText ----
@@ -96,5 +96,13 @@ eq(f.grantsShape([g2, g1]) === shape, false, "order is part of the shape");
 eq(f.grantsShape([{ ...g1, label: "phone" }, g2]) === shape, false, "a relabel changes the first line, so the shape");
 eq(f.grantsShape(null), "", "no list has the empty shape");
 eq(f.grantsShape([]) === "", false, "an empty list is not the same as no list");
+
+// ---- grantGone ----
+// Retracts the dialog's "✓ paired: <name>" once that grant is revoked.
+eq(f.grantGone(g2, [g1, g2]), false, "a paired grant still listed is not gone");
+eq(f.grantGone(g2, [g1]), true, "a paired grant missing from the list is gone (revoked)");
+eq(f.grantGone(g2, []), true, "an empty list means every grant is gone");
+eq(f.grantGone(g2, null), false, "a failed fetch proves nothing");
+eq(f.grantGone(null, [g1]), false, "nothing paired here, nothing to retract");
 
 report("conns");

@@ -210,6 +210,16 @@
     return null;
   }
 
+  // grantGone reports whether grant g (the one this dialog's code made) is
+  // no longer in a loaded list: revoked here, by catctl, or by the device's
+  // own Forget. The "✓ paired: <name>" outcome is then retracted, since it
+  // would name a device that can no longer connect. No list (a failed fetch)
+  // proves nothing, so it is not "gone".
+  function grantGone(g, list) {
+    if (!g || !list) return false;
+    return !list.some((x) => x.id === g.id);
+  }
+
   // grantsShape is what decides whether the paired-devices list must be
   // rebuilt: which grants exist, in what order, and the names on their first
   // line. last_used and the ages are left out on purpose. They change on
@@ -386,6 +396,14 @@
         if (grantsErr !== wasErr || grantsShape(grants) !== wasShape || grants == null) paintGrants();
         else refreshGrantAges();
         if (grants) onGrantList(grants);
+        // The grant this dialog's code made has been revoked: drop the whole
+        // pairing panel, not only the "✓ paired" line. The code it showed is
+        // already spent, so the panel has nothing left to offer, and "pair a
+        // new device" brings it back with a fresh code.
+        if (grantGone(paired, grants)) {
+          paired = null; pair = null;
+          paintPair();
+        }
       });
     };
 
