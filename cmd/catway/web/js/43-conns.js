@@ -85,16 +85,30 @@
   }
 
   // connDescribe turns one census entry into the two lines of its row:
-  //   name    — what the client calls itself, or its role when it said nothing
-  //             (cats-mobile and older pages send no label)
+  //   name    — the paired name of the device grant that opened it, else what
+  //             the client calls itself, else its role when it said nothing
+  //             (older pages send no label)
   //   detail  — where it is, what it is looking at, and how long it has been
   //             there, in that order of usefulness
-  // wsNameOf and now are passed in so the function stays pure for jstest.
-  function connDescribe(v, selfId, wsNameOf, now) {
+  // wsNameOf, now and grantOf are passed in so the function stays pure for
+  // jstest. grantOf maps a grant id to its entry in the paired-devices list,
+  // or null when the list is not loaded or no longer has it.
+  //
+  // Why the grant's name wins over the client's label: a phone's label is
+  // "cats-mobile · Android", while the paired-devices list just below calls
+  // the same phone "Zfold", so the dialog read as one device too many
+  // (N-093). The grant id is the server's (wire.ClientView.Grant, read off
+  // the credential), not the client's claim, so it is safe to name the row
+  // by it. The label is kept, moved to the front of the detail line, since
+  // it still says which app is connected. Until the list loads, the label
+  // is the name, as before.
+  function connDescribe(v, selfId, wsNameOf, now, grantOf) {
     const self = !!(selfId && v.conn === selfId);
-    const name = v.client || (v.viewer ? "viewer" : "window");
+    const grant = (v.grant && grantOf && grantOf(v.grant)) || null;
+    const label = v.client || (v.viewer ? "viewer" : "window");
+    const name = grant ? grantName(grant) : label;
     const where = v.local ? "this machine" : (v.addr || "address unknown");
-    const parts = [where];
+    const parts = grant && v.client ? [v.client, where] : [where];
     if (v.workspace) parts.push((v.viewer ? "following " : "on ") + wsNameOf(v.workspace));
     // A viewer declares no grid (it renders whatever the sizers settled on),
     // so a size for it would be invented.
@@ -105,7 +119,16 @@
     if (v.primary) tags.push("primary");
     if (v.viewer) tags.push("viewing only");
     if (!v.focused && !v.viewer) tags.push("in background");
-    return { self, name, detail: parts.join(" · "), tags };
+    return { self, name, detail: parts.join(" · "), tags, grant };
+  }
+
+  // liveGrantIds is the set of device grants with a connection open now, per
+  // the census: the paired-devices list marks those rows "connected now", the
+  // other half of tying a phone's two rows together.
+  function liveGrantIds(views) {
+    const ids = new Set();
+    for (const v of views || []) if (v.grant) ids.add(v.grant);
+    return ids;
   }
 
   // connsCensus takes a fresh census (the `clients` message, already stored in
@@ -144,8 +167,12 @@
     renderConns();
   }
 
-  function connRow(v) {
-    const d = connDescribe(v, connSelfId, wsName, Date.now());
+  // connRow builds one "connected now" row. grantOf resolves the census's
+  // grant id (connDescribe), and actFor, given the resolved grant, returns
+  // the row's action button (revoke…) or null, so a connected phone can be
+  // cut off from its own row and not only from its paired-devices entry.
+  function connRow(v, grantOf, actFor) {
+    const d = connDescribe(v, connSelfId, wsName, Date.now(), grantOf);
     const row = document.createElement("div");
     row.className = "row conn" + (d.self ? " self" : "");
     const glyph = document.createElement("span"); glyph.className = "cav";
@@ -166,6 +193,8 @@
     const l2 = document.createElement("div"); l2.className = "l2"; l2.textContent = d.detail;
     main.appendChild(l1); main.appendChild(l2);
     row.appendChild(main);
+    const act = d.grant && actFor ? actFor(d.grant) : null;
+    if (act) row.appendChild(act);
     return row;
   }
 
@@ -181,12 +210,16 @@
   // grantDetail is the grant row's second line. The device's own name is
   // repeated only when a label took the first line, and "never used" is said
   // plainly — a grant nobody has presented is the usual leftover of a phone
-  // that forgot this desk while it could not reach it.
-  function grantDetail(g, now) {
+  // that forgot this desk while it could not reach it. live (the grant has a
+  // connection open now) says "in use now" in place of the last-use age:
+  // last_used is stamped when a socket opens, so for a phone connected an
+  // hour it would read "used 1h ago" while the phone is plainly in use.
+  function grantDetail(g, now, live) {
     const parts = [];
     if (g.label && g.device) parts.push(g.device);
     if (g.created) parts.push("paired " + fmtAge(now - g.created * 1000));
-    parts.push(g.last_used ? "used " + fmtAge(now - g.last_used * 1000) : "never used");
+    if (live) parts.push("in use now");
+    else parts.push(g.last_used ? "used " + fmtAge(now - g.last_used * 1000) : "never used");
     parts.push(g.id);
     return parts.join(" · ");
   }
@@ -289,6 +322,13 @@
     let grantsTimer = null, grantsSeq = 0, grantsApplied = 0, grantsInFlight = false, grantsSentAt = 0;
     // The grant whose revoke button is armed, and the timer that disarms it.
     let armedId = "", armTimer = null;
+    // liveKey is the census's set of connected grant ids as painted, sorted
+    // and joined: paint repaints the grant rows' "connected now" marks only
+    // when it changes, not on every census.
+    let liveKey = "";
+    const liveGrants = () => liveGrantIds((connsLive && clientsMsg && clientsMsg.views) || []);
+    // grantOf resolves a census grant id against the loaded list (connDescribe).
+    const grantOf = (id) => (grants || []).find((g) => g.id === id) || null;
 
     const paint = () => {
       const views = (connsLive && clientsMsg && clientsMsg.views) || [];
@@ -304,8 +344,23 @@
       // primary first). Finding yourself is the first thing a reader does.
       const mine = views.filter((v) => connSelfId && v.conn === connSelfId);
       const rest = views.filter((v) => !(connSelfId && v.conn === connSelfId));
-      for (const v of mine.concat(rest)) listEl.appendChild(connRow(v));
+      for (const v of mine.concat(rest)) listEl.appendChild(connRow(v, grantOf, revokeBtn));
+      syncLive();
     };
+
+    // syncLive repaints the paired-devices rows when the set of connected
+    // grants moved (a phone connected or dropped), so "connected now"
+    // follows the census without waiting for the next grants poll.
+    const syncLive = () => {
+      const key = [...liveGrants()].sort().join(",");
+      if (key === liveKey) return;
+      liveKey = key;
+      if (grantsEl) paintGrants();
+    };
+
+    // repaintAll redraws both lists: the arming of a revoke button shows on
+    // the device's connection row as well as its grant row.
+    const repaintAll = () => { paintGrants(); paint(); };
 
     const paintGrants = () => {
       grantsHeadEl.lastChild.textContent = grants ? String(grants.length) : "";
@@ -317,10 +372,11 @@
       if (grantsErr) { empty(grantsErr, "empty warn"); return; }
       if (!grants) { empty("loading…"); return; }
       if (!grants.length) { empty("no paired devices — pair one below"); return; }
-      for (const g of grants) grantsEl.appendChild(grantRow(g));
+      const live = liveGrants();
+      for (const g of grants) grantsEl.appendChild(grantRow(g, live.has(g.id)));
     };
 
-    const grantRow = (g) => {
+    const grantRow = (g, live) => {
       const row = document.createElement("div");
       row.className = "row conn grant" + (paired && paired.id === g.id ? " fresh" : "");
       row.dataset.grant = g.id; // refreshGrantAges finds the row by this
@@ -330,10 +386,21 @@
       const l1 = document.createElement("div"); l1.className = "l1";
       const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = grantName(g);
       l1.appendChild(nm);
+      if (live) {
+        const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "connected now";
+        l1.appendChild(tag);
+      }
       const l2 = document.createElement("div"); l2.className = "l2";
-      l2.textContent = grantDetail(g, Date.now());
+      l2.textContent = grantDetail(g, Date.now(), live);
       main.appendChild(l1); main.appendChild(l2);
       row.appendChild(main);
+      row.appendChild(revokeBtn(g));
+      return row;
+    };
+
+    // revokeBtn is a grant's revoke button, on its paired-devices row and on
+    // the row of any connection it has open.
+    const revokeBtn = (g) => {
       // Revoking cuts a device off until it pairs again, so it takes two
       // clicks: the first arms the button (red, "confirm revoke"), the second
       // within REVOKE_ARM_MS fires. Inline rather than a confirm dialog
@@ -349,8 +416,8 @@
         if (!armed) {
           armedId = g.id;
           clearTimeout(armTimer);
-          armTimer = setTimeout(() => { armedId = ""; paintGrants(); }, REVOKE_ARM_MS);
-          paintGrants();
+          armTimer = setTimeout(() => { armedId = ""; repaintAll(); }, REVOKE_ARM_MS);
+          repaintAll();
           return;
         }
         armedId = ""; clearTimeout(armTimer);
@@ -361,8 +428,7 @@
           loadGrants();
         });
       });
-      row.appendChild(btn);
-      return row;
+      return btn;
     };
 
     // refreshGrantAges rewrites each row's second line from the current list
@@ -370,10 +436,10 @@
     // progress) survives. Used when a poll changed nothing but last_used and
     // the clock (grantsShape's reason).
     const refreshGrantAges = () => {
-      const now = Date.now();
+      const now = Date.now(), live = liveGrants();
       for (const g of grants || []) {
         const row = grantsEl.querySelector('.grant[data-grant="' + CSS.escape(g.id) + '"] .l2');
-        if (row) row.textContent = grantDetail(g, now);
+        if (row) row.textContent = grantDetail(g, now, live.has(g.id));
       }
     };
 
@@ -393,7 +459,9 @@
         const wasShape = grantsShape(grants), wasErr = grantsErr;
         if (!res.ok) { grantsErr = res.error || "device grants unavailable"; grants = null; }
         else { grantsErr = ""; grants = (res.data && res.data.grants) || []; }
-        if (grantsErr !== wasErr || grantsShape(grants) !== wasShape || grants == null) paintGrants();
+        // A new shape also renames connection rows: a grant that just loaded
+        // (or was relabelled, or left) changes what connDescribe calls them.
+        if (grantsErr !== wasErr || grantsShape(grants) !== wasShape || grants == null) repaintAll();
         else refreshGrantAges();
         if (grants) onGrantList(grants);
         // The grant this dialog's code made has been revoked: drop the whole

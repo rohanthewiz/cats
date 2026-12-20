@@ -466,6 +466,24 @@ func TestClientsCensusCarriesTheViews(t *testing.T) {
 	}
 }
 
+// A connection a device grant admitted carries the grant's id in its census
+// row, so the connections dialog can name it by its paired name; any other
+// connection carries none.
+func TestClientsCensusCarriesTheDeviceGrant(t *testing.T) {
+	o, ws1, _, _, _ := twoWorkspaceOrch(t)
+	openWindow(o, ws1, 200, 60)
+	phone := openWindow(o, ws1, 100, 40)
+	phone.grant = "6eb95b41"
+	// Told apart by grid, since test windows carry no connection id.
+	got := map[uint16]string{}
+	for _, v := range o.clientsMsg().Views {
+		got[v.Cols] = v.Grant
+	}
+	if got[100] != "6eb95b41" || got[200] != "" {
+		t.Fatalf("census grants by window width = %v, want only the phone's (100) set", got)
+	}
+}
+
 // --- Init.Workspace --------------------------------------------------------------
 
 // An unknown workspace id is never an error: it typically comes from a URL the

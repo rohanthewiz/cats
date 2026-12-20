@@ -395,6 +395,7 @@ func main() {
 	// request already sees it.
 	if guard != nil {
 		guard.attachGrants(openPeerGrants(o.stateDir))
+		o.deviceSockets = guard.sockets
 	}
 
 	// The LAN listener (lan.go), when one is configured. It is started before
@@ -407,9 +408,16 @@ func main() {
 		lanGuard, err := buildLANGuard(guard, *password, effTTL, eff.AllowedOrigins, o.stateDir)
 		if err != nil {
 			dlog.Warnf("catway: LAN listener disabled: auth: %v", err)
-		} else if lan, err = startLAN(o, eff.LANAddr, eff.TLS, *tlsDir, lanGuard); err != nil {
-			dlog.Warnf("catway: LAN listener at %s disabled: %v", eff.LANAddr, err)
-			lan = nil
+		} else {
+			// Before startLAN, which begins serving /ws. A LAN guard copied
+			// from the main one shares its registry, so this changes nothing
+			// then; under --auth none it is the only guard, and its registry
+			// the only one.
+			o.deviceSockets = lanGuard.sockets
+			if lan, err = startLAN(o, eff.LANAddr, eff.TLS, *tlsDir, lanGuard); err != nil {
+				dlog.Warnf("catway: LAN listener at %s disabled: %v", eff.LANAddr, err)
+				lan = nil
+			}
 		}
 	}
 

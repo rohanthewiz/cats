@@ -126,6 +126,14 @@ type ClientView struct {
 	Client string `json:"client,omitempty"`
 	// Since is when the connection was registered, in Unix seconds.
 	Since int64 `json:"since,omitempty"`
+	// Grant is the id of the device grant whose credential opened this
+	// connection (the id the device.grants list and catctl device-grants
+	// show), and empty when anything else did: the password, a browser
+	// session, or a server with no grant table. Unlike Client it is not the
+	// client's own claim: the server read it off the credential at the door.
+	// It is what lets a connections list call a paired phone by the name it
+	// was paired under, and tie its live row to its grant.
+	Grant string `json:"grant,omitempty"`
 }
 
 func NewClients(total, sizers int, cols, rows uint16) Clients {

@@ -111,3 +111,111 @@ func TestGrantSocketsNil(t *testing.T) {
 		t.Errorf("nil cut = %d", n)
 	}
 }
+
+// tcpPair returns both ends of a fresh loopback TCP connection: the accepted
+// (server) end, which is what the guard holds, and the dialled end.
+func tcpPair(t *testing.T, ln net.Listener) (server, client net.Conn) {
+	t.Helper()
+	acc := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			acc <- nil
+			return
+		}
+		acc <- c
+	}()
+	client, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server = <-acc
+	if server == nil {
+		t.Fatal("accept failed")
+	}
+	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
+	return server, client
+}
+
+// grantOf finds the grant that admitted a connection from that connection's
+// own address pair, which is all serve has (the WSConn's LocalAddr and
+// RemoteAddr), and tells two sockets from the same phone's address apart by
+// their source ports. A released connection is forgotten, and so is one no
+// grant admitted.
+func TestGrantSocketsGrantOfByAddress(t *testing.T) {
+	store, err := peergrant.Open(filepath.Join(t.TempDir(), "grants.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gs := newGrantSockets(store)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	foldConn, _ := tcpPair(t, ln)
+	tabConn, _ := tcpPair(t, ln)
+	browserConn, _ := tcpPair(t, ln) // admitted by a session: never held
+	releaseFold := gs.hold("fold-id", foldConn)
+	releaseTab := gs.hold("tab-id", tabConn)
+	defer releaseTab()
+
+	if got := gs.grantOf(foldConn.LocalAddr(), foldConn.RemoteAddr()); got != "fold-id" {
+		t.Errorf("grantOf(fold's socket) = %q, want fold-id", got)
+	}
+	if got := gs.grantOf(tabConn.LocalAddr(), tabConn.RemoteAddr()); got != "tab-id" {
+		t.Errorf("grantOf(tab's socket) = %q, want tab-id", got)
+	}
+	if got := gs.grantOf(browserConn.LocalAddr(), browserConn.RemoteAddr()); got != "" {
+		t.Errorf("grantOf(a session's socket) = %q, want none", got)
+	}
+	if got := gs.grantOf(nil, foldConn.RemoteAddr()); got != "" {
+		t.Errorf("grantOf with no local address = %q, want none", got)
+	}
+
+	releaseFold()
+	if got := gs.grantOf(foldConn.LocalAddr(), foldConn.RemoteAddr()); got != "" {
+		t.Errorf("grantOf after release = %q, want none", got)
+	}
+	if got := gs.grantOf(tabConn.LocalAddr(), tabConn.RemoteAddr()); got != "tab-id" {
+		t.Errorf("releasing one socket forgot another's grant: %q", got)
+	}
+	gs.mu.Lock()
+	n := len(gs.byAddr)
+	gs.mu.Unlock()
+	if n != 1 {
+		t.Errorf("byAddr holds %d entries after one release, want 1", n)
+	}
+
+	var none *grantSockets
+	if got := none.grantOf(tabConn.LocalAddr(), tabConn.RemoteAddr()); got != "" {
+		t.Errorf("nil registry grantOf = %q", got)
+	}
+}
+
+// Two connections whose transport reports the same addresses (net.Pipe says
+// "pipe" for every end) share a byAddr key. A late release of the older one
+// must not erase the newer one's record.
+func TestGrantSocketsReleaseKeepsANewerSameKeyRecord(t *testing.T) {
+	store, err := peergrant.Open(filepath.Join(t.TempDir(), "grants.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	gs := newGrantSockets(store)
+	a, aFar := net.Pipe()
+	b, bFar := net.Pipe()
+	defer a.Close()
+	defer aFar.Close()
+	defer b.Close()
+	defer bFar.Close()
+	releaseA := gs.hold("a-id", a)
+	releaseB := gs.hold("b-id", b)
+	defer releaseB()
+	releaseA()
+	if got := gs.grantOf(b.LocalAddr(), b.RemoteAddr()); got != "b-id" {
+		t.Errorf("after the older same-key release, grantOf = %q, want b-id", got)
+	}
+}

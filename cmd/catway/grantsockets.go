@@ -57,9 +57,47 @@ import (
 // to cut, so after holding, middleware asks the store whether the grant is
 // still Live. Revoke deletes the row before it runs its observers, so either
 // the observer sees the held connection or the Live check sees the grant gone.
+//
+// The same record also names the grant on the connections list (N-093). The
+// census row for a phone used to carry only the label the app gave itself
+// ("cats-mobile · Android"), while the paired-devices list beside it named
+// the grant ("Zfold"), so one phone read as two devices. orch.serve, which
+// builds the census row, holds the *WSConn and not the net.Conn the guard
+// recorded, so byAddr indexes the same connections by their address pair,
+// which the WSConn does expose (LocalAddr/RemoteAddr read through to that
+// very net.Conn):
+//
+//	guard: hold(G, conn) ──▶ byAddr["127.0.0.1:8443|192.168.2.22:51234"] = {conn, G}
+//	serve: grantOf(ws.LocalAddr(), ws.RemoteAddr()) ──▶ G ──▶ client.grant
+//
+// The pair is unique among a listener's open TCP connections, and two
+// listeners differ in the local half, so the lookup cannot land on another
+// device's socket. It is looked up once, in serve, while the guard is still
+// blocked in Next for that very socket, so the record is always present.
 type grantSockets struct {
 	mu      sync.Mutex
 	byGrant map[string]map[net.Conn]struct{} // device grant id → connections it admitted to /ws
+	byAddr  map[string]heldConn              // connAddrKey → the connection there and its grant
+}
+
+// heldConn is one byAddr entry. The connection is kept beside the grant so a
+// release removes only its own entry: two connections can share a key only
+// when their transport has no real addresses (net.Pipe in tests reports
+// "pipe" for both ends), and then a late release must not erase the newer
+// connection's record.
+type heldConn struct {
+	conn  net.Conn
+	grant string
+}
+
+// connAddrKey is the byAddr key for a connection with these two addresses,
+// or "" when either is missing, in which case the connection is not indexed
+// (its row then falls back to the client's own label).
+func connAddrKey(local, remote net.Addr) string {
+	if local == nil || remote == nil {
+		return ""
+	}
+	return local.String() + "|" + remote.String()
 }
 
 // newGrantSockets returns the registry for s, observing its revokes. nil for
@@ -69,7 +107,7 @@ func newGrantSockets(s *peergrant.Store) *grantSockets {
 	if s == nil {
 		return nil
 	}
-	gs := &grantSockets{byGrant: map[string]map[net.Conn]struct{}{}}
+	gs := &grantSockets{byGrant: map[string]map[net.Conn]struct{}{}, byAddr: map[string]heldConn{}}
 	s.OnRevoke(func(g peergrant.Grant) {
 		if g.Kind != peergrant.KindDevice {
 			return
@@ -95,6 +133,10 @@ func (gs *grantSockets) hold(id string, c net.Conn) (release func()) {
 		gs.byGrant[id] = set
 	}
 	set[c] = struct{}{}
+	key := connAddrKey(c.LocalAddr(), c.RemoteAddr())
+	if key != "" {
+		gs.byAddr[key] = heldConn{conn: c, grant: id}
+	}
 	gs.mu.Unlock()
 	return func() {
 		gs.mu.Lock()
@@ -104,8 +146,28 @@ func (gs *grantSockets) hold(id string, c net.Conn) (release func()) {
 				delete(gs.byGrant, id)
 			}
 		}
+		if h, ok := gs.byAddr[key]; ok && h.conn == c {
+			delete(gs.byAddr, key)
+		}
 		gs.mu.Unlock()
 	}
+}
+
+// grantOf is the id of the device grant that admitted the open connection
+// with these addresses, or "" when none did (the password, a session or the
+// cookie admitted it, or there is no grant table). The census shows it, so
+// the dialog can call a phone by its grant's name.
+func (gs *grantSockets) grantOf(local, remote net.Addr) string {
+	if gs == nil {
+		return ""
+	}
+	key := connAddrKey(local, remote)
+	if key == "" {
+		return ""
+	}
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	return gs.byAddr[key].grant
 }
 
 // cut closes every connection grant id admitted and reports how many. The

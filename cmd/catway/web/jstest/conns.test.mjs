@@ -6,7 +6,8 @@ import { loadFns, eq, report } from "./testutil.mjs";
 const f = loadFns({
   files: ["13-agents.js", "43-conns.js"],
   names: ["fmtAgeNum", "fmtAge", "connsLinkText", "connClientLabel", "connDescribe",
-    "grantName", "grantDetail", "pairCountdown", "newGrantSince", "grantsShape", "grantGone"],
+    "grantName", "grantDetail", "pairCountdown", "newGrantSince", "grantsShape", "grantGone",
+    "liveGrantIds"],
 });
 
 // ---- connsLinkText ----
@@ -69,6 +70,31 @@ eq(f.grantDetail(g1, now), "cats app on Android · paired 3d ago · used 2m ago 
   "a labelled grant repeats the device name on its second line");
 eq(f.grantDetail(g2, now), "paired 1d ago · never used · 076b6637",
   "an unlabelled grant does not say its name twice, and an unused one says so");
+eq(f.grantDetail(g1, now, true), "cats app on Android · paired 3d ago · in use now · cd433132",
+  "a grant with a connection open says so in place of its last-use age");
+
+// ---- connDescribe with a device grant (N-093) ----
+const byId = (id) => [g1, g2].find((g) => g.id === id) || null;
+const phone = { conn: 12, workspace: "w1", viewer: true, addr: "192.168.2.22", client: "cats-mobile · Android",
+  grant: "cd433132", since: sec - 34 };
+d = f.connDescribe(phone, 7, names, now, byId);
+eq(d.name, "fold", "a connection a grant opened is named by the grant, like its paired-devices row");
+eq(d.detail, "cats-mobile · Android · 192.168.2.22 · following cats · for 34s",
+  "the client's own label moves to the front of the detail line");
+eq(d.grant && d.grant.id, "cd433132", "the resolved grant is returned for the row's revoke button");
+d = f.connDescribe(phone, 7, names, now, () => null);
+eq(d.name, "cats-mobile · Android", "a grant not in the list (not loaded yet, or just revoked) falls back to the label");
+eq(d.detail, "192.168.2.22 · following cats · for 34s", "and the label is not repeated in the detail");
+eq(d.grant, null, "no resolved grant, no revoke button");
+d = f.connDescribe({ ...phone, client: "" }, 7, names, now, byId);
+eq(d.detail, "192.168.2.22 · following cats · for 34s", "an unlabelled granted client has no label to move");
+d = f.connDescribe({ ...phone, grant: undefined }, 7, names, now, byId);
+eq(d.name, "cats-mobile · Android", "an older server sends no grant: the label, as before");
+
+// ---- liveGrantIds ----
+eq([...f.liveGrantIds([{ grant: "a" }, {}, { grant: "b" }, { grant: "a" }])].sort().join(","), "a,b",
+  "the census's grant ids, each once; connections without one add nothing");
+eq(f.liveGrantIds(null).size, 0, "no census: nothing is live");
 
 // ---- pairCountdown ----
 eq(f.pairCountdown(sec + 300, now), "5:00", "a fresh code shows five minutes");

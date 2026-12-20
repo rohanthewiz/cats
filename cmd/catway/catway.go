@@ -478,6 +478,15 @@ type orch struct {
 	// grant table and the redeemer's peer token files. Wired by main before
 	// the loop starts; read-only after.
 	stateDir string
+	// deviceSockets is the auth guard's record of which /ws connections a
+	// device grant admitted (grantsockets.go). serve asks it which grant, if
+	// any, opened each connection, so the census row can carry the grant id
+	// and the connections dialog can name a phone by its paired name. One
+	// registry serves both listeners: the LAN guard is a copy of the main one
+	// and shares it, or is the only guard and owns it. Wired by main before
+	// either listener starts serving; read-only after. nil under --auth none
+	// with no LAN listener (no grants exist), and in tests.
+	deviceSockets *grantSockets
 	// cfg is the loaded config-file state (defaults + file, not flag overrides —
 	// config.set marshals it back to disk, so flag values must never leak in).
 	// worktreeDir is the configured worktrees root new checkouts land under, as
@@ -2894,6 +2903,7 @@ func (o *orch) clientsMsg() browserproto.Clients {
 			Local:     c.local,
 			Client:    c.label,
 			Since:     unixOrZero(c.since),
+			Grant:     c.grant,
 		})
 	}
 	// Sorted so a census is a function of the connection set and not of Go's map
@@ -3042,6 +3052,10 @@ type client struct {
 	local bool
 	label string
 	since time.Time
+	// grant is the id of the device grant that admitted this connection, or
+	// "" when the password, a session or the cookie did. Unlike label it is
+	// an authority-backed identity: the guard read it off the credential.
+	grant string
 }
 
 // connSeq numbers connections for the census. Process-wide and never reset, so
@@ -3290,6 +3304,9 @@ func (o *orch) serve(ws *rweb.WSConn) error {
 		label:  cleanClientLabel(init.Client),
 		since:  time.Now()}
 	c.addr, c.local = peerAddr(ws.RemoteAddr())
+	// The guard that admitted this socket is still blocked in ctx.Next() under
+	// it (serveDeviceSocket), so its record is present for the whole of serve.
+	c.grant = o.deviceSockets.grantOf(ws.LocalAddr(), ws.RemoteAddr())
 	// The view is set before the client is published to the loop, like viewer:
 	// the writer goroutine must never see a half-built client. registerConn
 	// fills in the grid, which only it knows to accept or ignore.

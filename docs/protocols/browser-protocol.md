@@ -240,6 +240,7 @@ Each view also says who the connection is, for the sidebar's connections list
 | `addr` / `local` | the peer's bare IP (no port) for a network connection; `local: true` and no `addr` for one on this machine (loopback or a local socket) |
 | `client` | the label the connection gave itself in `init.client` ("Chrome · macOS", "Cats.app"), trimmed, stripped of control characters and capped at 64 characters. Display text only, and untrusted: any client can claim any label |
 | `since` | when the connection was registered, in Unix seconds |
+| `grant` | the id of the device grant whose credential opened the connection (as `device.grants` lists it), absent when the password, a browser session or the cookie did. Read off the credential by the server, unlike `client`, so a connections list can name a paired phone by the name it was paired under, mark its grant "connected now", and offer its revoke on the connection's own row |
 
 All of them are additive and `omitempty`: an older server sends none, and the
 list then names connections by role (window or viewer) and marks none as self.
