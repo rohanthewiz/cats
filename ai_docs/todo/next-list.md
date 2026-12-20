@@ -425,6 +425,14 @@ and `raised`.
   - **copy link** works in the WKWebView (catsClipWrite, not
     navigator.clipboard).
 
+  Updated 2026-12-19: the same screenshot as N-095's covers two of these
+  checks. This window's row says "Cats.app", and the phone's row reads
+  "cats-mobile · Android · 192.168.2.22 · following cats", "viewing only".
+  The re-pair has happened too: the only grant is "Zfold" (`0945fdff`,
+  paired 25m ago), so the stale "fold" grant is gone. Still unseen: the
+  masthead's "1 conn"/"2 conns" link and its accent colour, the
+  "✓ paired" banner, and **copy link**.
+
 - **N-095** · raised `2026-1219-1751-conns-live-grants-and-revoke-socket-cut` · value medium
   Hand check, with a phone, of two changes checked only on a scratch catway
   with headless Chrome and Node clients: the connections dialog's
@@ -462,6 +470,23 @@ and `raised`.
     **close** still visible. Reopening the dialog starts folded again. In the
     WKWebView, also check that a trackpad click on the bar toggles it and
     that Tab reaches it.
+
+  Updated 2026-12-19: a screenshot of the rebuilt Cats.app, with the Fold
+  connected and pairing unfolded, confirms most of the last two sub-checks.
+  The header reads "connections 2". The Fold is listed once, as "Zfold
+  [viewing only]", with "cats-mobile · Android · 192.168.2.22 · following
+  cats" and its own revoke…. The bar reads "▼ pairing 1" (tooltip "hide
+  pairing"), so a click in the WKWebView toggled it. The grant row reads
+  "Zfold [connected now] · cats app on Android · paired 25m ago · in use now
+  · 0945fdff". The name field has focus, and the footer has only close.
+  Still unseen: arming one revoke arms both, the dialog opening folded and
+  reopening folded, a minted QR leaving close on screen, Tab reaching the
+  bar, and the first three sub-checks (the live grant list, the revoke's
+  socket cut, and what cats-mobile shows after it). The screenshot also
+  showed the phone's connection row cut to "following cats · for …". Since
+  cats `08bee62` a row's second line wraps between segments instead. With a
+  build at `08bee62` or later, the Fold's row should read in full,
+  wrapping after a "·" if it needs to.
 
 ## Roadmap
 
