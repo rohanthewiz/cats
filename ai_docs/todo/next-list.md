@@ -42,19 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-093** · raised `2026-1219-1714-conns-link-pairing-dialog` · value low
-  The connections dialog cannot tie a connection to the device grant it
-  authenticated with, so a phone's row says "cats-mobile · Android" rather
-  than its grant name ("fold"). The revoke half is done (cats `6671c47`,
-  `2026-1219-1751-conns-live-grants-and-revoke-socket-cut`): the auth guard
-  now holds each /ws connection under the device grant that admitted it
-  (`cmd/catway/grantsockets.go`) and a revoke closes it at once. What is
-  left is getting that grant id from the middleware to `orch.serve`, so
-  `ClientView` can carry it: serve is given only the WSConn, and the guard's
-  record is keyed by the raw net.Conn, which serve cannot see. A per-request
-  stash keyed by the conn's local+remote address, or an rweb change that
-  passes the request context to the WebSocket handler, would do it.
-
 - **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` · value medium
   cats-mobile has no way to change a paired desk's address. When the desk's
   LAN IP changes (the Fold sat on "Connecting to 192.168.1.14:8443…" after
@@ -458,6 +445,11 @@ and `raised`.
   - what cats-mobile shows after that drop: it reconnects into a 401. Unseen
     so far whether it says the desk revoked it (re-pair) or loops on
     "Connecting…"; if the latter, raise it as an Open cats-mobile item.
+  - (cats `96d1028`, `2026-1219-1830-conns-phone-named-by-grant`) with the
+    Fold connected, it is listed once: its "connected now" row is named
+    "Zfold" (the app's "cats-mobile · Android" leads the second line) and has
+    its own **revoke…**, and its paired-devices row is tagged "connected now"
+    and says "in use now". Arming either revoke button arms both.
 
 ## Roadmap
 
@@ -515,6 +507,18 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-093** · raised `2026-1219-1714-conns-link-pairing-dialog` ·
+  closed 2026-12-19, `2026-1219-1830-conns-phone-named-by-grant` (cats
+  `96d1028`). The guard's registry (`grantSockets`) now also indexes each
+  device-admitted /ws connection by its local+remote address pair, which the
+  WSConn exposes. `orch.serve` looks the grant up while the guard is still
+  blocked in Next for that socket, and the census carries it as the additive
+  `wire.ClientView.Grant`. The dialog names the connection by the grant, puts
+  the grant's revoke on that row, and tags the grant row "connected now".
+  Checked live on scratch catways through both the main guard
+  (`--auth password`) and the LAN guard (`--auth none --lan-addr`, TLS) with a
+  Node stand-in phone. The real-phone look is in N-095.
 
 - **N-088** · raised `2026-1206-0038-cats-client-cert-pinning` ·
   closed 2026-12-08, `2026-1208-0051-n086-n088-app-section-docs-seam-crosses-network`. `choosing-a-topology.md`'s
