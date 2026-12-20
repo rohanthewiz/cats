@@ -53,8 +53,15 @@
   .modal.conns .l1 .tag { font-size:10px; color:var(--muted); border:1px solid var(--line);
     border-radius:9px; padding:0 6px; line-height:15px; white-space:nowrap; }
   .modal.conns .l1 .tag.me { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
-  .modal.conns .l2 { color:var(--muted); font-size:11px; margin-top:2px; white-space:nowrap;
+  /* The second line wraps between its segments (fillDetail in 43-conns.js
+     makes each one a nowrap .seg) instead of ellipsizing, which cut the last
+     segment to a stub like "for …". overflow stays hidden for the one case
+     left: a single segment wider than the whole line (a long workspace name
+     in a narrow window) is clipped at the edge rather than pushing the row's
+     revoke… button out. */
+  .modal.conns .l2 { color:var(--muted); font-size:11px; margin-top:2px; white-space:normal;
     overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  .modal.conns .l2 .seg { white-space:nowrap; }
   .modal.conns .empty { color:var(--muted); padding:10px; font-style:italic; }
   .modal.conns .conns-note { margin:8px 0 0; padding:8px 8px 10px; border-top:1px solid var(--line); line-height:1.45; }
 

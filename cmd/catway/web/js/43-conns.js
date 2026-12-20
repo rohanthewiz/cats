@@ -89,7 +89,8 @@
   //             the client calls itself, else its role when it said nothing
   //             (older pages send no label)
   //   detail  — where it is, what it is looking at, and how long it has been
-  //             there, in that order of usefulness
+  //             there, in that order of usefulness (fillDetail wraps it
+  //             between these segments when the row is too narrow)
   // wsNameOf, now and grantOf are passed in so the function stays pure for
   // jstest. grantOf maps a grant id to its entry in the paired-devices list,
   // or null when the list is not loaded or no longer has it.
@@ -190,12 +191,39 @@
       tag.textContent = t;
       l1.appendChild(tag);
     }
-    const l2 = document.createElement("div"); l2.className = "l2"; l2.textContent = d.detail;
+    const l2 = document.createElement("div"); l2.className = "l2"; fillDetail(l2, d.detail);
     main.appendChild(l1); main.appendChild(l2);
     row.appendChild(main);
     const act = d.grant && actFor ? actFor(d.grant) : null;
     if (act) row.appendChild(act);
     return row;
+  }
+
+  // fillDetail writes a row's second line ("a · b · c", from connDescribe or
+  // grantDetail) as one nowrap span per segment, joined by separators that
+  // can break only after their dot. The line then wraps between segments and
+  // never inside one:
+  //
+  //   cats-mobile · Android · 192.168.2.22 · following cats ·
+  //   for 25m
+  //
+  // It used to be a single ellipsized line, which cut the last segment to a
+  // stub ("following cats · for …") that said nothing: a phone row's label
+  // and address leave a 560px dialog a few characters short, and a revoke…
+  // button takes more. Dropping whole segments to fit would hide them
+  // instead, so the row grows a line only when it has to. The text is the
+  // same string as before (textContent is unchanged but for the NBSP), so
+  // the pure helpers and their tests keep returning plain strings.
+  function fillDetail(el, text) {
+    el.textContent = "";
+    String(text || "").split(" · ").forEach((seg, i) => {
+      // NBSP before the dot, a plain space after: the only break opportunity
+      // is after "·", so a wrapped line ends on the separator and the next
+      // line starts on a word, never on a dangling dot.
+      if (i) el.appendChild(document.createTextNode("\u00a0· "));
+      const s = document.createElement("span"); s.className = "seg"; s.textContent = seg;
+      el.appendChild(s);
+    });
   }
 
   // ---- Paired devices and pairing: pure helpers (jstest: conns.test.mjs) ----
@@ -412,7 +440,7 @@
         l1.appendChild(tag);
       }
       const l2 = document.createElement("div"); l2.className = "l2";
-      l2.textContent = grantDetail(g, Date.now(), live);
+      fillDetail(l2, grantDetail(g, Date.now(), live));
       main.appendChild(l1); main.appendChild(l2);
       row.appendChild(main);
       row.appendChild(revokeBtn(g));
@@ -460,7 +488,7 @@
       const now = Date.now(), live = liveGrants();
       for (const g of grants || []) {
         const row = grantsEl.querySelector('.grant[data-grant="' + CSS.escape(g.id) + '"] .l2');
-        if (row) row.textContent = grantDetail(g, now, live.has(g.id));
+        if (row) fillDetail(row, grantDetail(g, now, live.has(g.id)));
       }
     };
 
