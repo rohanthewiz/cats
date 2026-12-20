@@ -125,10 +125,13 @@ catctl pair ──socket──▶ IssuePairToken ──▶ token (5 min, single 
 ```
 
 In the web UI, the sidebar's **n conns** link (top right of the masthead) opens
-the connections dialog. **pair a new device** (with an optional name) shows the
-same code on the page, with its link, a countdown, and "✓ paired" once the phone
-redeems it. The dialog also lists the paired devices and revokes them, with a
-second click to confirm.
+the connections dialog. It lists who is connected now, and a connected phone's
+row carries its own **revoke…**. Below that is a **pairing** section, folded
+each time the dialog opens, since a connected phone is also a paired one and
+would otherwise be listed twice. Unfolded, it lists the paired devices (each
+revocable, with a second click to confirm), and **pair a new device** (with an
+optional name) shows the same code on the page, with its link, a countdown,
+and "✓ paired" once the phone redeems it.
 
 ```
 catctl pair ──socket──┐

@@ -1,18 +1,39 @@
   /* ---- Connections dialog (js/43-conns.js) ----
      The plugins dialog's card list in miniature: the palette list chrome with
-     inert two-line rows, a count chip in the header, two sections (connected
-     now, paired devices), the pairing panel while a code is out, and a
-     footnote on what pairing grants.
+     inert two-line rows, a count chip in the header, and two sections: the
+     connections themselves (the header is their heading), then a foldable
+     pairing section (paired devices, the pair controls, the pairing panel
+     while a code is out, and a footnote on what pairing grants).
 
        ⌂  Chrome · macOS  [this window] [primary]
           this machine · on cats · 212×58 · for 3h
        ▯  viewer  [viewing only]
           192.168.1.40 · following cats · for 4m
      .cav .main (.l1 over .l2)                                            */
-  .modal.conns { width:560px; max-width:calc(100vw - 32px); }
-  .modal.conns .list { max-height:64vh; padding:6px; }
+  /* A column capped at the window: with pairing unfolded (a QR code, the
+     grants and the footnote under a long connections list) the dialog could
+     otherwise run off the bottom and take the close button with it. The two
+     sections shrink and scroll on their own; the header, the fold bar and the
+     footer never do. */
+  .modal.conns { width:560px; max-width:calc(100vw - 32px); display:flex; flex-direction:column;
+    max-height:calc(100vh - 9vh - 16px); }
+  .modal.conns .list { max-height:none; flex:0 1 auto; min-height:48px; overflow-y:auto; padding:6px; }
+  .modal.conns header, .modal.conns .pair-head, .modal.conns .btns { flex:none; }
+
+  /* The pairing section's fold bar: the header's peer in size and weight, so
+     the dialog reads as two sections, with the sidebar's fold arrow in front.
+     A whole-width button, so the click target is the bar and not the arrow. */
+  .modal.conns .pair-head { display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box;
+    padding:10px 14px; background:none; border:0; border-top:1px solid var(--line); font:inherit;
+    font-size:12px; font-weight:600; color:var(--fg-strong); text-align:left; cursor:pointer; }
+  .modal.conns .pair-head:hover { background:var(--chrome-focus); }
+  .modal.conns .pair-head:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
+  .modal.conns .pair-head .fold { width:10px; font-size:9px; color:var(--muted); }
+  .modal.conns .pair-head.open { border-bottom:1px solid var(--line); }
+  .modal.conns .pair-sec { flex:0 1 auto; min-height:0; overflow-y:auto; padding:2px 6px 0; }
+  .modal.conns .pair-sec[hidden] { display:none; }
   .modal.conns header.conns-head { display:flex; align-items:center; gap:8px; }
-  .conns-head .cnt { font-size:10px; font-weight:600; color:var(--muted); background:var(--panel);
+  .conns-head .cnt, .pair-head .cnt { font-size:10px; font-weight:600; color:var(--muted); background:var(--panel);
     border:1px solid var(--line); border-radius:9px; padding:0 6px; line-height:15px;
     font-variant-numeric:tabular-nums; }
   .modal.conns .row.conn { cursor:default; align-items:center; gap:10px; padding:7px 10px;
@@ -35,14 +56,14 @@
   .modal.conns .l2 { color:var(--muted); font-size:11px; margin-top:2px; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
   .modal.conns .empty { color:var(--muted); padding:10px; font-style:italic; }
-  .modal.conns .conns-note { margin:0; padding:8px 14px 10px; border-top:1px solid var(--line); line-height:1.45; }
+  .modal.conns .conns-note { margin:8px 0 0; padding:8px 8px 10px; border-top:1px solid var(--line); line-height:1.45; }
 
   /* Section headings inside the scrolling body, styled like the sidebar's
      own small-caps section heads so the dialog reads as the same app. */
   .modal.conns .csec { display:flex; align-items:center; gap:8px; margin:10px 10px 4px;
     font-size:10px; font-weight:600; letter-spacing:.6px; text-transform:uppercase; color:var(--muted); }
   .modal.conns .csec:first-child { margin-top:4px; }
-  .modal.conns .csec .cnt:empty { display:none; }
+  .modal.conns .cnt:empty { display:none; }
   .modal.conns .empty.warn { color:var(--warn-fg); font-style:normal; }
 
   /* A grant row's action sits at the right edge, sized below the footer
@@ -81,6 +102,15 @@
     border-radius:4px; padding:4px 6px; align-self:stretch; }
   .modal.conns .pmeta { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
 
-  /* The optional device name rides in the footer beside the button it
-     labels, pushed left so the two buttons keep their usual places. */
-  .modal.conns .btns .pname { flex:1 1 auto; max-width:220px; margin-right:auto; font-size:12px; padding:5px 8px; }
+  /* The pair controls: the optional device name beside the button it labels,
+     under the paired-devices list they add to. The button is styled as a
+     footer button (17-modal.css) though it is not in the footer: it is still
+     the section's one primary action. */
+  .modal.conns .pctl { display:flex; gap:8px; align-items:center; padding:8px 4px 2px; }
+  .modal.conns .pctl .pname { flex:1 1 auto; max-width:260px; margin-right:auto; font-size:12px; padding:5px 8px; }
+  .modal.conns .pctl button { background:var(--panel); color:var(--fg); border:1px solid var(--line);
+    border-radius:5px; padding:5px 12px; font:inherit; font-size:12px; cursor:pointer; }
+  .modal.conns .pctl button:hover:not(:disabled) { border-color:var(--accent); color:var(--fg-bright); }
+  .modal.conns .pctl button.primary { background:var(--accent); border-color:var(--accent);
+    color:var(--accent-fg); font-weight:600; }
+  .modal.conns .pctl button:disabled { opacity:.5; cursor:default; }

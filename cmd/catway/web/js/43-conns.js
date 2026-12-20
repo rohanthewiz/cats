@@ -167,7 +167,7 @@
     renderConns();
   }
 
-  // connRow builds one "connected now" row. grantOf resolves the census's
+  // connRow builds one row of the Connections section. grantOf resolves the census's
   // grant id (connDescribe), and actFor, given the resolved grant, returns
   // the row's action button (revoke…) or null, so a connected phone can be
   // cut off from its own row and not only from its paired-devices entry.
@@ -268,15 +268,30 @@
 
   // ---- The dialog ----
   //
-  //   ┌ connections  2 ─────────────────────────────┐
-  //   │ CONNECTED NOW                                │  census rows (connRow)
-  //   │ PAIRED DEVICES  1                            │  device.grants rows,
-  //   │   fold · cats app on Android …    [revoke…]  │  each revocable
+  // Two sections, because "connected" and "paired" are two different states
+  // of what is often the same phone: a paired phone that is open is listed in
+  // both, which read as one device too many. So the census is the dialog's
+  // main body and the pairing half sits below it behind a fold, shut each
+  // time the dialog opens. A connected phone still carries its revoke… on its
+  // connection row, so the common "cut that device off" needs no unfolding.
+  //
+  //   ┌ connections  2 ──────────────────────────────┐  header = the Connections
+  //   │   Cats.app [this window] [primary]           │  section, census rows
+  //   │   Zfold [viewing only] …          [revoke…]  │  (connRow); not foldable
+  //   ├ ▶ pairing  1 ────────────────────────────────┤  fold bar; the chip counts
+  //   │   (folded: nothing below the bar)            │  paired devices
+  //   ├──────────────────────────────────────────────┤
+  //   │                                     [close]  │
+  //   └──────────────────────────────────────────────┘
+  //
+  //   unfolded, the pairing section holds:
+  //   ├ ▼ pairing  1 ────────────────────────────────┤
+  //   │   Zfold · cats app on Android …   [revoke…]  │  device.grants rows
+  //   │   [name (optional)]     [pair a new device]  │  mints a code
   //   │ ┌──────┐ cats://pair?…   [copy link]         │  pairing panel, only
   //   │ │ QR   │ expires in 4:31 · single use        │  while a code is out
   //   │ └──────┘ waiting for the device…             │
-  //   │ [name (optional)]   [close] [pair a device]  │
-  //   └──────────────────────────────────────────────┘
+  //   │   A pairing code is single-use …             │  footnote
   //
   // The two lists move on different clocks. Connections come from the census
   // the server pushes (connsPaint, on every `clients` message); grants have
@@ -301,7 +316,13 @@
   const REVOKE_ARM_MS = 4000;  // how long "confirm revoke" waits for the second click
 
   function openConnsDialog() {
-    let listEl, cntEl, grantsHeadEl, grantsEl, pairEl, nameEl, pairBtn;
+    let listEl, cntEl, grantsCntEl, grantsEl, pairEl, nameEl, pairBtn;
+    // The pairing section's fold. Shut on every open rather than remembered:
+    // the dialog is mostly opened to see who is connected, and a remembered
+    // "open" would bring the duplicate-looking phone row straight back. The
+    // section is hidden, not left unbuilt, so the grants poll keeps running
+    // behind the fold; connection rows are named from that list.
+    let pairOpen = false, pairBarEl, pairSecEl;
     // Grant state: null = not loaded yet; grantsErr is the server's refusal
     // (auth off with no LAN listener, or no grant store), shown in place of
     // the list because it also explains why pairing will not work.
@@ -363,7 +384,7 @@
     const repaintAll = () => { paintGrants(); paint(); };
 
     const paintGrants = () => {
-      grantsHeadEl.lastChild.textContent = grants ? String(grants.length) : "";
+      grantsCntEl.textContent = grants ? String(grants.length) : "";
       grantsEl.textContent = "";
       const empty = (text, cls) => {
         const e = document.createElement("div"); e.className = cls || "empty"; e.textContent = text;
@@ -581,34 +602,57 @@
       });
     };
 
+    // setPairOpen folds or unfolds the pairing section. The bar is a real
+    // button (focusable, Enter/Space toggle it) with aria-expanded, and its
+    // arrow is the sidebar's fold glyph (▶ shut, ▼ open; initSectionFold).
+    // Unfolding puts the caret in the name field, since pairing is the only
+    // thing to do there that is not already a button on a row.
+    const setPairOpen = (open) => {
+      pairOpen = open;
+      pairSecEl.hidden = !open;
+      pairBarEl.classList.toggle("open", open);
+      pairBarEl.setAttribute("aria-expanded", open ? "true" : "false");
+      pairBarEl.firstChild.textContent = open ? "▼" : "▶";
+      pairBarEl.title = open ? "hide pairing" : "show paired devices, and pair a new one";
+      if (open) nameEl.focus();
+    };
+
     openOverlay((ov) => {
       const m = document.createElement("div"); m.className = "modal pal conns";
+      // The header doubles as the Connections section's heading: a separate
+      // "connections" heading under a dialog already titled so would say it
+      // twice. Its chip counts the census.
       const h = document.createElement("header"); h.className = "conns-head";
       const title = document.createElement("span"); title.textContent = "connections";
       cntEl = document.createElement("span"); cntEl.className = "cnt";
       h.appendChild(title); h.appendChild(cntEl);
       m.appendChild(h);
-      const body = document.createElement("div"); body.className = "list";
+      listEl = document.createElement("div"); listEl.className = "list";
+      m.appendChild(listEl);
+
+      // The Pairing section: a full-width fold bar styled as a peer of the
+      // header above, then everything about grants and codes.
+      pairBarEl = document.createElement("button");
+      pairBarEl.type = "button"; pairBarEl.className = "pair-head";
+      const arrow = document.createElement("span"); arrow.className = "fold";
+      const ptitle = document.createElement("span"); ptitle.textContent = "pairing";
+      grantsCntEl = document.createElement("span"); grantsCntEl.className = "cnt";
+      grantsCntEl.title = "paired devices";
+      pairBarEl.appendChild(arrow); pairBarEl.appendChild(ptitle); pairBarEl.appendChild(grantsCntEl);
+      pairBarEl.addEventListener("click", () => setPairOpen(!pairOpen));
+      m.appendChild(pairBarEl);
+
+      pairSecEl = document.createElement("div"); pairSecEl.className = "pair-sec";
       const sec = (text) => {
-        const e = document.createElement("div"); e.className = "csec";
-        const t = document.createElement("span"); t.textContent = text;
-        const n = document.createElement("span"); n.className = "cnt";
-        e.appendChild(t); e.appendChild(n);
-        body.appendChild(e);
-        return e;
+        const e = document.createElement("div"); e.className = "csec"; e.textContent = text;
+        pairSecEl.appendChild(e);
       };
-      sec("connected now").lastChild.remove(); // the header chip already counts these
-      listEl = document.createElement("div"); body.appendChild(listEl);
-      grantsHeadEl = sec("paired devices");
-      grantsEl = document.createElement("div"); body.appendChild(grantsEl);
-      pairEl = document.createElement("div"); pairEl.className = "pairbox"; pairEl.hidden = true;
-      body.appendChild(pairEl);
-      m.appendChild(body);
-      const note = document.createElement("div"); note.className = "hint conns-note";
-      note.textContent = "A pairing code is single-use and lasts five minutes. The device it pairs keeps " +
-        "its own access, across restarts, until it is revoked here or the device forgets this desk.";
-      m.appendChild(note);
-      const btns = document.createElement("div"); btns.className = "btns";
+      sec("paired devices");
+      grantsEl = document.createElement("div"); grantsEl.className = "grants";
+      pairSecEl.appendChild(grantsEl);
+      // The name field and the pair button sit right under the list they add
+      // to, and the code they mint opens just below them.
+      const ctl = document.createElement("div"); ctl.className = "pctl";
       nameEl = document.createElement("input");
       nameEl.type = "text"; nameEl.className = "pname"; nameEl.placeholder = "name (optional)";
       nameEl.maxLength = 64;
@@ -616,16 +660,27 @@
       nameEl.addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); startPairing(); }
       });
-      btns.appendChild(nameEl);
-      btns.appendChild(mkModalBtn("close", "", closeModal));
+      ctl.appendChild(nameEl);
       pairBtn = mkModalBtn("pair a new device", "primary", startPairing);
-      btns.appendChild(pairBtn);
+      ctl.appendChild(pairBtn);
+      pairSecEl.appendChild(ctl);
+      pairEl = document.createElement("div"); pairEl.className = "pairbox"; pairEl.hidden = true;
+      pairSecEl.appendChild(pairEl);
+      const note = document.createElement("div"); note.className = "hint conns-note";
+      note.textContent = "A pairing code is single-use and lasts five minutes. The device it pairs keeps " +
+        "its own access, across restarts, until it is revoked here or the device forgets this desk.";
+      pairSecEl.appendChild(note);
+      m.appendChild(pairSecEl);
+
+      const btns = document.createElement("div"); btns.className = "btns";
+      btns.appendChild(mkModalBtn("close", "", closeModal));
       m.appendChild(btns);
       m.addEventListener("keydown", (e) => {
         e.stopPropagation();
         if (e.key === "Escape") { e.preventDefault(); closeModal(); }
       });
       ov.appendChild(m);
+      setPairOpen(false);
     });
     connsPaint = paint;
     grantsTimer = setInterval(pollGrants, GRANTS_POLL_MS);
