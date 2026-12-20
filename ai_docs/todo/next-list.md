@@ -432,11 +432,14 @@ and `raised`.
   closing the device's open socket (cats `6671c47`). Also the pairing panel
   retracting "✓ paired: <name>" once that grant is revoked (cats `5c2c060`,
   `2026-1219-1805-conns-paired-banner-retract`). Needs `make local` /
-  `make macapp` and a relaunched Cats.app (build badge `5c2c060` or later),
+  `make macapp` and a relaunched Cats.app (build badge `92e36e8` or later, so
+  every sub-check below is covered),
   and the Fold on cats-mobile. The first attempt, on 2026-12-19, ran on an app
   launched before either fix (badge `74937a0`, though `/Applications` already
   held `f3f3fbd`): the phone stayed connected and a revoked device lingered,
-  as expected for that build. With the dialog open in Cats.app:
+  as expected for that build. With the dialog open in Cats.app (since
+  `92e36e8` the paired devices sit in the folded **pairing** section, so
+  unfold it for the grant-row checks):
   - pair the Fold with `catctl pair device` from a terminal: its grant
     appears in the dialog within ~2s without reopening it;
   - revoke it from the dialog: the Fold's row leaves "connected now" at once
@@ -450,6 +453,15 @@ and `raised`.
     "Zfold" (the app's "cats-mobile · Android" leads the second line) and has
     its own **revoke…**, and its paired-devices row is tagged "connected now"
     and says "in use now". Arming either revoke button arms both.
+  - (cats `92e36e8`, `2026-1219-1859-conns-pairing-section-fold`) the dialog
+    in two sections, so the Fold is no longer shown twice at first sight. It
+    opens with the connections (header "connections 2", the Fold's row with
+    its revoke…), a folded "▶ pairing 1" bar, and only **close** in the
+    footer. Clicking the bar unfolds the paired devices, the name field
+    (focused) and **pair a new device**, and a minted QR fits the window with
+    **close** still visible. Reopening the dialog starts folded again. In the
+    WKWebView, also check that a trackpad click on the bar toggles it and
+    that Tab reaches it.
 
 ## Roadmap
 
