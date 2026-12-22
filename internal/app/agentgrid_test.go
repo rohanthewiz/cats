@@ -114,3 +114,45 @@ func TestAgentSlotsKeepTheFocusedTile(t *testing.T) {
 	}
 	wantPanes(t, &s)
 }
+
+// A phone has room for two. Folding a foldable shut lowers the cap with tiles
+// up: the ones that need the user stay, in the places they had.
+func TestAgentSlotsCap(t *testing.T) {
+	now := time.Now()
+	agents := gridAgents(1, 2, 3, 4, 5)
+	agents[4].State = "blocked"
+	s := AgentSlots{Max: 4}
+	s.Sync(agents, anyPane, 0, now)
+	wantPanes(t, &s, 1, 2, 3, 5)
+	if s.More != 1 {
+		t.Fatalf("more = %d, want 1", s.More)
+	}
+
+	agents[1].State, agents[1].Seen = "idle", false // 2 finished
+	s.Max = 2
+	if changed, _ := s.Sync(agents, anyPane, 0, now); !changed {
+		t.Fatal("lowering the cap reported no change")
+	}
+	wantPanes(t, &s, 2, 5)
+	if s.More != 3 || s.MoreBlocked {
+		t.Fatalf("more = %d blocked=%v, want the dropped tiles counted", s.More, s.MoreBlocked)
+	}
+
+	// Opened again: the two stay put and the room is filled after them.
+	s.Max = 4
+	s.Sync(agents, anyPane, 0, now)
+	wantPanes(t, &s, 2, 5, 1, 3)
+
+	// The tile being read is kept whatever its need, and one whose agent quit is
+	// the first to go.
+	s.Max = 2
+	s.Sync(gridAgents(1, 3, 5), anyPane, 3, now)
+	wantPanes(t, &s, 5, 3)
+
+	// Out of range is the server's own limit.
+	for _, m := range []int{-1, 0, 99} {
+		if got := (&AgentSlots{Max: m}).limit(); got != AgentGridMax {
+			t.Errorf("Max %d gives %d tiles, want %d", m, got, AgentGridMax)
+		}
+	}
+}

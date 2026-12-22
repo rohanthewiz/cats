@@ -919,13 +919,22 @@ live terminals. `{"on": true}` / `{"on": false}` say which, and no `on` toggles.
 `cols` / `rows` are optional and are the window's cell grid in the mode being
 switched to; a browser sends them so that each terminal is resized once, and
 anything else leaves them out. The reply is `{"on", "tiles", "more"}`, `more`
-being the running agents that did not get a tile. It fails when no agent is
-running, when no window is open, and from a viewer (a phone has no window of its
-own). It is not recorded into runbooks: it changes what one screen shows, not the
+being the running agents that did not get a tile. `max` caps the tiles below
+eight, for a small screen. It fails when no agent is running and when no window is
+open. It is not recorded into runbooks: it changes what one screen shows, not the
 session.
 
+A **viewer** (the phone) may send it too, to a server that advertises
+`viewer.grid`. Its grid only chooses which terminals it is streamed. Nothing is
+resized, no focus moves, and the workspace it follows stays as it was. It is not
+refused for want of agents and does not close when the last one quits: it stays
+on, empty if need be, until the viewer turns it off. Each call states the whole of
+it: `max`, and `pane`, the tile the viewer has opened to read (absent for none).
+The opened tile is the one whose agent counts as looked at when it finishes, and
+it stays while it is open even if its agent quits.
+
 While a window's grid is on, a few commands **sent by that window** mean
-something else:
+something else (a viewer's mean what they always do):
 
 | Command | On the grid |
 |---------|-------------|

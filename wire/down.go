@@ -35,11 +35,16 @@ const (
 	// opening a second window on another workspace fights the first, which is
 	// exactly the failure a client cannot detect after the fact.
 	CapWindow = "window"
+	// CapViewerGrid: agents.grid and Init.AgentGrid are honoured from a viewer,
+	// with AgentGridParams.Max and Pane. A server without it refuses the command
+	// and ignores the Init field in silence, so a phone needs to know before it
+	// offers the grid at all.
+	CapViewerGrid = "viewer.grid"
 )
 
 // serverCaps is what this server advertises. Unexported so a caller cannot
 // mutate the advertised set through the shared backing array.
-var serverCaps = []string{CapViewer, CapKeyPane, CapClients, CapChat, CapWindow}
+var serverCaps = []string{CapViewer, CapKeyPane, CapClients, CapChat, CapWindow, CapViewerGrid}
 
 // Welcome is the server's reply to Init. A version mismatch or rejection sets
 // Error and the server closes the socket; otherwise the server immediately
@@ -174,7 +179,8 @@ type AgentGridInfo struct {
 	// Cols/Rows is the cell grid the tiles were cut from. The grid's font size
 	// is the client's, so this is how it can tell that the server laid the tiles
 	// out for a different one (the grid was turned on by catctl) and that a
-	// resize is owed.
+	// resize is owed. Zero for a viewer, which has no cells to give: its tiles
+	// keep the size their terminals have, and it draws them as it likes.
 	Cols uint16 `json:"cols"`
 	Rows uint16 `json:"rows"`
 	// More counts the running agents that have no tile, and MoreBlocked says at

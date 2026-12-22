@@ -711,10 +711,24 @@ type SwapWithParams struct {
 // layout came back) would have every terminal resized twice per toggle. Zero
 // means "work it out": the server keeps the grid it already knows, and the
 // client's next resize corrects it.
+//
+// Max caps the tiles below the server's own eight, for a screen that has no room
+// for that many (a phone shows two). Zero is no cap of the client's own, or, with
+// the grid already on, no change to the one it has.
+//
+// A viewer's grid (CapViewerGrid) only chooses what the viewer is streamed. It
+// sizes nothing, moves no focus, and stays on until it is turned off, with no
+// tiles while no agent is running; so Cols and Rows are ignored from one. Pane is
+// for a viewer alone: the tile it has opened to read, 0 for none, stated on every
+// call. It is how an agent that finished counts as seen from a phone, and keeps
+// the tile for as long as it is open. A window says the same with pane.focus,
+// which from a viewer would move the focus at the desk.
 type AgentGridParams struct {
 	On   *bool  `json:"on,omitempty"`
 	Cols uint16 `json:"cols,omitempty"`
 	Rows uint16 `json:"rows,omitempty"`
+	Max  int    `json:"max,omitempty"`
+	Pane uint32 `json:"pane,omitempty"`
 }
 
 // AgentGridResult is CmdResult.Data for agents.grid: whether the grid is on now,

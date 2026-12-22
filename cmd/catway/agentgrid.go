@@ -37,6 +37,24 @@ import (
 // would, but the reverse does not hold: a script that splits a pane in that tab
 // moves the tab's focus to the new pane, and the user is still looking at, and
 // typing into, the tile.
+//
+// # A viewer's grid
+//
+// A phone can have a grid too (wire.CapViewerGrid), and of the four answers it
+// changes only the first: which panes it is streamed. It sizes nothing, since a
+// viewer owns no geometry, and draws each terminal at the size the desk gave it.
+// It moves nothing either. The workspace it follows, that workspace's tab and
+// focus, and every other window are as they were, so there is nothing to put
+// back when it closes:
+//
+//	                       a window's grid              a viewer's grid
+//	focus                  always some tile             the tile it has opened, or none
+//	last agent quits       closes                       stays, empty
+//	workspace.focus, …     leave it                     go on underneath it
+//	taken down by          the above, or agents.grid    agents.grid only
+//
+// Staying up when it is empty is what lets the phone treat the grid as its own
+// screen: on is on until it says otherwise, across a catway restart as well.
 
 // agentGrid is the state of one window's grid while it is on.
 type agentGrid struct {
@@ -46,7 +64,8 @@ type agentGrid struct {
 	area  layout.Rect
 	slots app.AgentSlots
 	// focus is the tile the window types into, 0 when there is none to offer
-	// (every tile's workspace is locked).
+	// (every tile's workspace is locked) and for a viewer that has not opened
+	// one.
 	focus uint32
 	// ws and pane are where the window was when the grid opened, which is where
 	// turning it off goes back to. moved records that focusing a tile changed
@@ -65,6 +84,7 @@ type agentGrid struct {
 // reconnects at once, and the agents are detected again over the next moments.
 type gridWant struct {
 	area  layout.Rect
+	max   int    // AgentSlots.Max
 	pane  uint32 // the tile to focus, 0 for no preference
 	until time.Time
 	armed bool
@@ -257,8 +277,8 @@ func (o *orch) gridAgents() []app.GridAgent {
 // reports that the set or order of tiles changed (sizes and frames follow),
 // info that only what the layout says about the rest did.
 //
-// The last agent leaving closes the grid: an empty one has nothing to show and
-// nowhere to type.
+// The last agent leaving closes a window's grid: an empty one has nothing to
+// show and nowhere to type.
 func (o *orch) syncAgentGrid(c *client) (tiles, info bool) {
 	g := c.view.grid
 	// The tile being typed into outlives its agent, but not its shell: an exited
@@ -278,7 +298,7 @@ func (o *orch) syncAgentGrid(c *client) (tiles, info bool) {
 		g.recheck.Stop()
 		g.recheck = nil
 	}
-	if len(g.slots.Panes()) == 0 {
+	if len(g.slots.Panes()) == 0 && !c.viewer {
 		// Only the window goes back. The tabs are left as they are, because
 		// nobody asked for this and somebody may be typing in one of them.
 		o.closeAgentGrid(c, false)
@@ -289,7 +309,11 @@ func (o *orch) syncAgentGrid(c *client) (tiles, info bool) {
 			o.post(func() { o.gridsDirty = true }) // flushed as this turn ends
 		})
 	}
-	if g.slots.Index(g.focus) < 0 {
+	switch {
+	case g.slots.Index(g.focus) >= 0:
+	case c.viewer:
+		g.focus = 0 // it opens tiles itself; nothing is opened for it
+	default:
 		o.pickGridFocus(c, at)
 	}
 	return tiles, more != g.slots.More || blocked != g.slots.MoreBlocked
@@ -372,7 +396,7 @@ func (o *orch) armGridWant(c *client) {
 				return
 			}
 			c.view.gridWant = nil
-			if o.openAgentGrid(c, w.area, w.pane) {
+			if o.openAgentGrid(c, w.area, w.max, w.pane) {
 				o.applyModel()
 			}
 		})
@@ -382,14 +406,24 @@ func (o *orch) armGridWant(c *client) {
 // --- on and off -------------------------------------------------------------------
 
 // openAgentGrid puts one window's grid on, reporting false when no agent is
-// running. focus is the tile to start on, for a window getting its grid back;
-// otherwise it is the agent the window was already typing to, or the first one.
-// The caller applies the model.
-func (o *orch) openAgentGrid(c *client, area layout.Rect, focus uint32) bool {
+// running. tiles caps how many there are (AgentSlots.Max). focus is the tile to
+// start on, for a window getting its grid back; otherwise it is the agent the
+// window was already typing to, or the first one. A viewer's opens with no agents
+// too, and on no tile unless it names one. The caller applies the model.
+func (o *orch) openAgentGrid(c *client, area layout.Rect, tiles int, focus uint32) bool {
 	wsID := o.viewWS(c)
 	pane, _ := o.session.FocusedPaneIn(wsID)
 	g := &agentGrid{area: area, ws: wsID, pane: pane}
+	g.slots.Max = tiles
 	g.slots.Sync(o.gridAgents(), func(uint32) bool { return true }, 0, time.Now())
+	if c.viewer {
+		g.area = layout.Rect{} // it declares no geometry, whatever it sent
+		if g.slots.Index(focus) >= 0 {
+			g.focus = focus
+		}
+		c.view.grid = g
+		return true
+	}
 	if len(g.slots.Panes()) == 0 {
 		return false
 	}
@@ -412,6 +446,9 @@ func (o *orch) openAgentGrid(c *client, area layout.Rect, focus uint32) bool {
 func (o *orch) closeAgentGrid(c *client, restore bool) {
 	g := c.view.grid
 	o.leaveAgentGrid(c)
+	if c.viewer {
+		return // it never went anywhere, and "" (follow the primary) must stay ""
+	}
 	c.view.ws = g.ws
 	if restore && g.moved {
 		if wsID, err := o.session.RevealPaneView(g.pane); err == nil {
@@ -480,13 +517,14 @@ func (o *orch) setAgentGrid(c *client, r app.Responder, p app.AgentGridParams) {
 		r.Fail("no window is open to show the agent grid in")
 		return
 	}
-	if c.viewer {
-		r.Fail("a viewer has no window of its own to show the agent grid in")
-		return
-	}
 	on := c.view.grid == nil
 	if p.On != nil {
 		on = *p.On
+	}
+	if c.viewer {
+		o.setViewerGrid(c, on, p)
+		r.OK(gridResult(c))
+		return
 	}
 	area := layout.Rect{Width: p.Cols, Height: p.Rows}
 	sized := area.Width > 0 && area.Height > 0
@@ -500,20 +538,55 @@ func (o *orch) setAgentGrid(c *client, r app.Responder, p app.AgentGridParams) {
 		o.closeAgentGrid(c, true)
 		o.applyModel()
 	case c.view.grid == nil:
-		if !o.openAgentGrid(c, area, 0) {
+		if !o.openAgentGrid(c, area, p.Max, 0) {
 			r.Fail("no agents are running")
 			return
 		}
 		o.applyModel()
-	case sized && area != c.view.grid.area:
-		c.view.grid.area = area
-		o.applyModel()
+	default:
+		g := c.view.grid
+		resized := sized && area != g.area
+		if resized {
+			g.area = area
+		}
+		capped := p.Max > 0 && p.Max != g.slots.Max
+		if capped {
+			g.slots.Max = p.Max
+		}
+		if resized || capped {
+			o.applyModel()
+		}
 	}
-	res := app.AgentGridResult{On: c.view.grid != nil}
-	if g := c.view.grid; g != nil {
-		res.Tiles, res.More = len(g.slots.Panes()), g.slots.More
+	r.OK(gridResult(c))
+}
+
+// setViewerGrid is agents.grid from a viewer. The call states the whole of what
+// the phone is showing (on, how many tiles, which one is open), so a phone that
+// was folded and then tapped twice in a row converges on the last of them.
+func (o *orch) setViewerGrid(c *client, on bool, p app.AgentGridParams) {
+	g := c.view.grid
+	switch {
+	case !on && g == nil:
+		return
+	case !on:
+		o.closeAgentGrid(c, false)
+	case g == nil:
+		o.openAgentGrid(c, layout.Rect{}, p.Max, p.Pane)
+	default:
+		if p.Max > 0 {
+			g.slots.Max = p.Max
+		}
+		g.focus = p.Pane // applyModel's sync drops it again if it has no tile
 	}
-	r.OK(res)
+	o.applyModel()
+}
+
+func gridResult(c *client) app.AgentGridResult {
+	g := c.view.grid
+	if g == nil {
+		return app.AgentGridResult{}
+	}
+	return app.AgentGridResult{On: true, Tiles: len(g.slots.Panes()), More: g.slots.More}
 }
 
 // --- commands issued while the grid is on ---------------------------------------------
@@ -560,8 +633,10 @@ func (o *orch) answer(r app.Responder, err error) {
 //
 // Params that do not decode are left to the table, which reports them in its own
 // words.
+//
+// A viewer's commands are never the grid's: they mean what they mean without one.
 func (o *orch) gridWindowCommand(c *client, name string, dec app.ParamDecoder, r app.Responder) bool {
-	if c == nil {
+	if c == nil || c.viewer {
 		return false
 	}
 	g := c.view.grid

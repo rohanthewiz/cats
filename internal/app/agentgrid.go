@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 )
@@ -55,6 +56,9 @@ func gridRank(a GridAgent) int {
 // takes a free slot at the end, and a slot that empties while others are
 // waiting is handed to one of them where it is.
 type AgentSlots struct {
+	// Max caps the tiles below AgentGridMax; zero is AgentGridMax. It may change
+	// between Syncs (a foldable phone opened or shut).
+	Max   int
 	slots []agentSlot
 	// More and MoreBlocked describe the agents left without a tile by the last
 	// Sync.
@@ -82,6 +86,42 @@ func (s *AgentSlots) Index(pane uint32) int {
 	return slices.IndexFunc(s.slots, func(sl agentSlot) bool { return sl.pane == pane })
 }
 
+// limit is how many tiles there may be.
+func (s *AgentSlots) limit() int {
+	if s.Max <= 0 || s.Max > AgentGridMax {
+		return AgentGridMax
+	}
+	return s.Max
+}
+
+// shrink drops tiles down to the limit, after Max was lowered. The ones to go
+// are those that need the user least, latest tile first among equals, and never
+// keep. A tile whose agent quit is the least of all. The rest stay in order.
+func (s *AgentSlots) shrink(agents []GridAgent, keep uint32) {
+	over := len(s.slots) - s.limit()
+	if over <= 0 {
+		return
+	}
+	rank := make(map[uint32]int, len(agents))
+	for _, a := range agents {
+		rank[a.Pane] = 1 + gridRank(a) // 0 is left to mean "not running"
+	}
+	need := func(sl agentSlot) int {
+		switch r := rank[sl.pane]; {
+		case sl.pane == keep:
+			return -1
+		case r == 0:
+			return math.MaxInt
+		default:
+			return r
+		}
+	}
+	order := slices.Clone(s.slots)
+	slices.SortStableFunc(order, func(a, b agentSlot) int { return cmp.Compare(need(a), need(b)) })
+	drop := order[len(order)-over:]
+	s.slots = slices.DeleteFunc(s.slots, func(sl agentSlot) bool { return slices.Contains(drop, sl) })
+}
+
 // Sync reconciles the slots with the agents running now.
 //
 // agents is every running agent, in session order (workspace, tab, layout).
@@ -96,6 +136,7 @@ func (s *AgentSlots) Index(pane uint32) int {
 // is being held (0 = nothing is waiting on time).
 func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uint32, now time.Time) (changed bool, recheck time.Duration) {
 	before := s.Panes()
+	s.shrink(agents, keep) // first, so that a dropped agent is counted as waiting
 	running := make(map[uint32]bool, len(agents))
 	for _, a := range agents {
 		running[a.Pane] = true
@@ -113,7 +154,7 @@ func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uin
 		return cmp.Or(cmp.Compare(gridRank(a), gridRank(b)), cmp.Compare(a.Since, b.Since))
 	})
 
-	kept := make([]agentSlot, 0, AgentGridMax)
+	kept := make([]agentSlot, 0, s.limit())
 	for _, sl := range s.slots {
 		if running[sl.pane] {
 			sl.goneAt = time.Time{}
@@ -142,7 +183,7 @@ func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uin
 			waiting = waiting[1:]
 		}
 	}
-	n := min(len(waiting), AgentGridMax-len(kept))
+	n := min(len(waiting), s.limit()-len(kept))
 	for _, a := range waiting[:n] {
 		kept = append(kept, agentSlot{pane: a.Pane})
 	}

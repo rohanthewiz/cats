@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -517,5 +518,169 @@ func TestAgentGridFromAScript(t *testing.T) {
 	run(browserproto.CmdWorkspaceFocus, browserproto.WorkspaceParams{ID: home})
 	if c.view.grid != nil {
 		t.Fatal("moving the window to a workspace left the grid up")
+	}
+}
+
+// openPhone registers a viewer that follows the primary view, as cats-mobile
+// does, with whatever grid its Init asks for.
+func openPhone(o *orch, grid *browserproto.AgentGridArea) *client {
+	c := &client{o: o, viewer: true, out: make(chan []byte, 256),
+		trans: map[uint32]*browserproto.FrameTranslator{}, view: view{visible: map[uint32]bool{}}}
+	o.registerConn(c, &browserproto.Init{Viewer: true, AgentGrid: grid})
+	return c
+}
+
+func phoneGrid(t *testing.T, o *orch, c *client, on bool, tiles int, pane uint32) {
+	t.Helper()
+	o.handleCmd(c, cmd(t, "", browserproto.CmdAgentGrid,
+		browserproto.AgentGridParams{On: &on, Max: tiles, Pane: pane, Cols: 40, Rows: 20}))
+}
+
+func focusedPanes(o *orch) map[string]layout.PaneID {
+	out := map[string]layout.PaneID{}
+	for _, ws := range o.session.Workspaces() {
+		out[ws.ID], _ = o.session.FocusedPaneIn(ws.ID)
+	}
+	return out
+}
+
+// The phone's grid is streamed to the phone and to nobody else, and the desk
+// cannot tell it is up: no terminal is resized (whatever cells the phone claims),
+// no focus moves, and the phone still follows the window it followed.
+func TestViewerGridLeavesTheDeskAlone(t *testing.T) {
+	o, home, _, agents := gridOrch(t, 4)
+	desk := openWindow(o, home, 200, 60)
+	phone := openPhone(o, nil)
+	drain(phone)
+	wasSizes, wasFocus, wasPrimary := sizes(o), focusedPanes(o), o.focusedPaneID()
+
+	unchanged := func(when string) {
+		t.Helper()
+		if got := sizes(o); !maps.Equal(got, wasSizes) {
+			t.Errorf("%s: terminals went from %v to %v", when, wasSizes, got)
+		}
+		if got := focusedPanes(o); !maps.Equal(got, wasFocus) || o.focusedPaneID() != wasPrimary {
+			t.Errorf("%s: the focus at the desk moved: %v, was %v", when, got, wasFocus)
+		}
+		if desk.view.grid != nil || o.viewWS(desk) != home || o.viewWS(phone) != home || phone.view.ws != "" {
+			t.Errorf("%s: desk on %s, phone on %s (pinned %q), want both on %s and no pin",
+				when, o.viewWS(desk), o.viewWS(phone), phone.view.ws, home)
+		}
+	}
+
+	phoneGrid(t, o, phone, true, 2, 0)
+	l := lastLayout(t, phone)
+	if l == nil || l.AgentGrid == nil || !slices.Equal(layoutPanes(l), agents[:2]) {
+		t.Fatalf("phone layout = %+v, want tiles %v", l, agents[:2])
+	}
+	if l.AgentGrid.More != 2 || l.AgentGrid.Cols != 0 {
+		t.Errorf("agent_grid = %+v, want 2 more and no cells", l.AgentGrid)
+	}
+	for _, pid := range agents[:2] {
+		if !phone.view.visible[pid] || desk.view.visible[pid] {
+			t.Errorf("tile %d: phone streams it %v, desk %v", pid, phone.view.visible[pid], desk.view.visible[pid])
+		}
+	}
+	unchanged("grid on")
+
+	phoneGrid(t, o, phone, true, 4, 0) // unfolded
+	if got := layoutPanes(lastLayout(t, phone)); !slices.Equal(got, agents) {
+		t.Errorf("unfolded: tiles %v, want %v", got, agents)
+	}
+	unchanged("unfolded")
+
+	phoneGrid(t, o, phone, true, 4, agents[2])
+	unchanged("a tile opened")
+
+	phoneGrid(t, o, phone, false, 0, 0)
+	if l := lastLayout(t, phone); l.AgentGrid != nil || phone.view.visible[agents[0]] {
+		t.Errorf("grid off: %+v, still streaming %v", l.AgentGrid, phone.view.visible)
+	}
+	unchanged("grid off")
+}
+
+// Only the tile the phone has opened is being looked at: it is the one whose
+// finish counts as seen, where an unaddressed key goes, and it outlives its agent.
+func TestViewerGridOpenedTile(t *testing.T) {
+	o, home, _, agents := gridOrch(t, 2)
+	openWindow(o, home, 200, 60)
+	phone := openPhone(o, nil)
+	phoneGrid(t, o, phone, true, 2, 0)
+	setAgent(o, agents[0], "claude", "idle")
+	if !o.panes[agents[0]].unseen {
+		t.Fatal("finishing on a tile nobody opened counted as seen")
+	}
+	if rt := o.inputTarget(phone, 0); rt != nil {
+		t.Fatalf("with no tile open a bare key goes to pane %d, want nowhere", rt.id)
+	}
+
+	phoneGrid(t, o, phone, true, 2, agents[0])
+	if o.panes[agents[0]].unseen {
+		t.Fatal("the opened tile is still unseen")
+	}
+	if rt := o.inputTarget(phone, 0); rt == nil || rt.id != agents[0] {
+		t.Fatalf("a bare key goes to %+v, want the opened tile", rt)
+	}
+	phone.view.grid.slots.Sync(nil, func(uint32) bool { return true }, agents[0], time.Now().Add(time.Hour))
+	if phone.view.grid.slots.Index(agents[0]) < 0 {
+		t.Fatal("the tile being read went away with its agent")
+	}
+
+	// A pane with no tile opens nothing.
+	phoneGrid(t, o, phone, true, 2, 9999)
+	if phone.view.grid.focus != 0 {
+		t.Fatalf("focus = %d, want none", phone.view.grid.focus)
+	}
+}
+
+// What the phone does to the window it follows happens underneath its grid.
+func TestViewerGridStaysUp(t *testing.T) {
+	o, home, workspaces, agents := gridOrch(t, 2)
+	openWindow(o, home, 200, 60)
+	phone := openPhone(o, nil)
+	phoneGrid(t, o, phone, true, 2, 0)
+
+	o.handleCmd(phone, cmd(t, "", browserproto.CmdWorkspaceFocus, browserproto.WorkspaceParams{ID: workspaces[0]}))
+	if phone.view.grid == nil || o.viewWS(phone) != workspaces[0] {
+		t.Fatalf("following a window: grid=%v on %s, want it up over %s", phone.view.grid, o.viewWS(phone), workspaces[0])
+	}
+	o.handleCmd(phone, cmd(t, "", browserproto.CmdPaneFocus, browserproto.PaneParams{Pane: agents[1]}))
+	if phone.view.grid == nil || phone.view.grid.focus != 0 {
+		t.Fatalf("revealing a pane at the desk: grid = %+v, want it up with nothing opened", phone.view.grid)
+	}
+
+	// Every agent gone, then one back.
+	for _, pid := range agents {
+		setAgent(o, pid, "", "")
+	}
+	// Past the hold a tile gets when its agent quits, without waiting for it.
+	phone.view.grid.slots.Sync(nil, func(uint32) bool { return true }, 0, time.Now().Add(time.Hour))
+	o.applyModel()
+	if l := lastLayout(t, phone); l.AgentGrid == nil || len(l.Panes) != 0 {
+		t.Fatalf("with no agents: %+v panes %v, want an empty grid", l.AgentGrid, l.Panes)
+	}
+	setAgent(o, agents[1], "claude", "working")
+	if got := layoutPanes(lastLayout(t, phone)); !slices.Equal(got, agents[1:]) {
+		t.Fatalf("an agent came back: tiles %v, want %v", got, agents[1:])
+	}
+}
+
+// A dropped socket comes back on the same tiles, and before any agent is known
+// (a catway restart) on an empty grid rather than on the desk's window.
+func TestViewerGridSurvivesAReconnect(t *testing.T) {
+	o, home, _, agents := gridOrch(t, 3)
+	openWindow(o, home, 200, 60)
+	phone := openPhone(o, &browserproto.AgentGridArea{Cols: 40, Rows: 20, Max: 2, Pane: agents[1]})
+	if l := lastLayout(t, phone); l.AgentGrid == nil || !slices.Equal(layoutPanes(l), agents[:2]) {
+		t.Fatalf("the grid did not come back: %+v", l)
+	}
+	if g := phone.view.grid; g.focus != agents[1] || g.area.Width != 0 {
+		t.Fatalf("grid = %+v, want tile %d open and no cells", g, agents[1])
+	}
+
+	none, _, _, _ := gridOrch(t, 0)
+	early := openPhone(none, &browserproto.AgentGridArea{Max: 2})
+	if l := lastLayout(t, early); l.AgentGrid == nil || len(l.Panes) != 0 {
+		t.Fatalf("before any agent is known: %+v, want an empty grid", l)
 	}
 }

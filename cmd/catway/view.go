@@ -223,8 +223,11 @@ func (o *orch) setViewWorkspace(c *client, wsID string) {
 		return
 	}
 	// Whoever sent it, a window being moved to a workspace is one that should
-	// now show it.
-	o.leaveAgentGrid(c)
+	// now show it. A viewer's grid lies over whatever workspace it follows, and
+	// only the viewer takes it down.
+	if !c.viewer {
+		o.leaveAgentGrid(c)
+	}
 	c.view.ws = wsID
 	o.noteViewArea(c)
 	o.connsDirty = true // the Clients census carries each view's workspace

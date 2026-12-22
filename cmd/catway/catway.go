@@ -3413,11 +3413,12 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 	}
 	// A page that lost its socket with the agent grid up asks for it back. The
 	// agents may not be known yet (a catway restart), in which case the window
-	// opens on its workspace and the grid follows.
-	if a := init.AgentGrid; a != nil && !c.viewer {
+	// opens on its workspace and the grid follows. A viewer's opens regardless,
+	// and fills as the agents turn up.
+	if a := init.AgentGrid; a != nil {
 		area := layout.Rect{Width: a.Cols, Height: a.Rows}
-		if !o.openAgentGrid(c, area, a.Pane) {
-			c.view.gridWant = &gridWant{area: area, pane: a.Pane, until: time.Now().Add(gridWantFor)}
+		if !o.openAgentGrid(c, area, a.Max, a.Pane) {
+			c.view.gridWant = &gridWant{area: area, max: a.Max, pane: a.Pane, until: time.Now().Add(gridWantFor)}
 		}
 	}
 	o.syncPrimaryActive()

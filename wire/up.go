@@ -64,6 +64,8 @@ type AgentGridArea struct {
 	// Pane is the focused tile, 0 for none. A socket can drop in the middle of a
 	// sentence, and the rest of it has to reach the same agent.
 	Pane uint32 `json:"pane,omitempty"`
+	// Max is AgentGridParams.Max.
+	Max int `json:"max,omitempty"`
 }
 
 // Client features, listed in Init.Features.

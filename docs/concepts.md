@@ -167,6 +167,11 @@ means focused, since being on screen among seven others is not being looked at.
 It is a mode of one window: other windows are not affected, nothing about it is
 saved, and it can stay up on a second monitor.
 
+The phone app has a grid of its own, two tiles on a phone and four on an unfolded
+foldable or a tablet. It is for looking: the desk's terminals keep their size and
+its focus stays put, so opening it at the bus stop changes nothing on the screen
+at home. Tap a tile to open that agent and reply to it.
+
 ## Agents
 
 A pane is an agent pane when detection or a hook says a coding agent (claude,
