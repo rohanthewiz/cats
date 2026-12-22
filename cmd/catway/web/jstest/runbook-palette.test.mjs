@@ -117,6 +117,7 @@ const { paletteCommands, fuzzyScore } = loadFns({
     // No layout: the pane, tab and workspace sections drop out and what is left
     // is the command list this test is about.
     layoutMsg: null,
+    agentGrid: null,
     focusedPaneId: () => null,
     activeTab: () => null,
     activeWorkspace: () => null,
@@ -130,6 +131,7 @@ const { paletteCommands, fuzzyScore } = loadFns({
     previewRunbook: (rb) => previewed.push(rb.name),
   },
   stubs: [
+    "toggleAgentGrid",
     "newWorkspace", "openNewWorktreeDialog", "openWorktreeOpenDialog", "openPluginsDialog",
     "startRecording", "openStopRecordingDialog", "confirmCancelRecording", "openSettings",
     "openHelp", "confirmStopServer", "setSidebarHidden", "sendCmd", "renamePane",

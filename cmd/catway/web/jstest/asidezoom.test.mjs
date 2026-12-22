@@ -13,7 +13,7 @@ import { loadFns, eq, ok, report } from "./testutil.mjs";
 function world(o = {}) {
   const props = {};
   const stored = {};
-  const calls = { font: [], persisted: [], resized: 0, toasts: [] };
+  const calls = { font: [], gridFont: [], persisted: [], resized: 0, toasts: [] };
   const activeInChat = !!o.focusInChat;
   const asideZooms = {
     sidebar: { pct: o.sbPct || 100, key: "cats.sidebar_zoom", pref: "sidebar_zoom", cssVar: "--sb-zoom" },
@@ -21,6 +21,9 @@ function world(o = {}) {
   };
   const env = {
     FONT_PX: 14,
+    agentGrid: o.agentGrid || null,
+    gridFontPx: 10,
+    setGridFontSize: (px) => calls.gridFont.push(px),
     zoomHover: o.hover || "",
     asideZooms,
     document: {
@@ -38,8 +41,8 @@ function world(o = {}) {
   };
   const f = loadFns({
     files: ["01-bootstrap.js", "20-keys.js"],
-    names: ["zoomTarget", "zoomStep", "setAsideZoom", "applyAsideZoom", "zoomChord"],
-    consts: ["FONT_DEFAULT", "ASIDE_ZOOM_DEFAULT"],
+    names: ["zoomTarget", "zoomStep", "zoomFont", "setAsideZoom", "applyAsideZoom", "zoomChord"],
+    consts: ["FONT_DEFAULT", "GRID_FONT_DEFAULT", "ASIDE_ZOOM_DEFAULT"],
     env,
     lets: ["zoomHover"],
   });
@@ -67,6 +70,13 @@ eq(world({ hover: "chat", chatOpen: false, focusInChat: true }).f.zoomTarget(), 
   eq(calls.font, [15], "no column under the pointer: ⌘+ is one font px, as before");
   f.zoomStep(0);
   eq(calls.font, [15, 14], "and ⌘0 is the default font");
+}
+{
+  const { f, calls } = world({ agentGrid: { cols: 1, rows: 1 } });
+  f.zoomStep(1);
+  f.zoomStep(0);
+  eq([calls.gridFont, calls.font], [[11, 10], []],
+    "with the agent grid on it is the grid's size that moves, and the workspace's stays");
 }
 {
   const { f, calls, asideZooms, props, stored } = world({ hover: "chat" });

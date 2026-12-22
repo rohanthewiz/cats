@@ -138,6 +138,7 @@
   function beginPaneSwapDrag(ev, srcId) {
     if (ev.button !== 0) return;
     ev.preventDefault(); // no text selection under the drag (see beginReorderDrag)
+    if (agentGrid) return; // tiles are not layout slots, so there is nothing to swap
     const sx = ev.clientX, sy = ev.clientY;
     let dragging = false, target = null;
     const clearTarget = () => { if (target) { target.el.classList.remove("droptarget"); target = null; } };

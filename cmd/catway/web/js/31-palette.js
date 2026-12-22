@@ -18,9 +18,16 @@
     const items = [
       { label: "new tab", fn: () => sendCmd("tab.create", {}) },
       { label: "new workspace", fn: newWorkspace },
-      { label: "split left/right", fn: () => sendCmd("pane.split", { direction: "h" }) },
-      { label: "split top/bottom", fn: () => sendCmd("pane.split", { direction: "v" }) },
-      { label: "toggle zoom", fn: () => sendCmd("pane.zoom", {}) },
+      { label: agentGrid ? "close agent grid" : "agent grid", fn: toggleAgentGrid },
+      // A tile is not in a split, so the grid offers the way to its workspace
+      // where the split commands would be.
+      ...(agentGrid ? [
+        { label: "open agent in its workspace", fn: () => sendCmd("pane.zoom", {}) },
+      ] : [
+        { label: "split left/right", fn: () => sendCmd("pane.split", { direction: "h" }) },
+        { label: "split top/bottom", fn: () => sendCmd("pane.split", { direction: "v" }) },
+        { label: "toggle zoom", fn: () => sendCmd("pane.zoom", {}) },
+      ]),
       { label: "close pane", fn: () => sendCmd("pane.close", {}) },
       { label: "new worktree", fn: openNewWorktreeDialog },
       { label: "open worktree", fn: openWorktreeOpenDialog },
@@ -177,13 +184,13 @@
       for (const w of layoutMsg.workspaces) {
         // A sleeping workspace is listed like any other; focusing it wakes it.
         items.push({ kind: "ws", label: w.name + " (" + w.id + ")", meta: w.active ? "active" : w.asleep ? "asleep" : "",
-          fn: () => { if (!w.active) sendCmd("workspace.focus", { id: w.id }); } });
+          fn: () => { if (!w.active || agentGrid) sendCmd("workspace.focus", { id: w.id }); } });
         items.push({ kind: "ws", label: "open " + w.name + " in new window", meta: w.id,
           fn: () => openWindow(w.id) });
       }
       for (const t of layoutMsg.tabs) {
         items.push({ kind: "tab", label: t.name, meta: t.active ? "active" : "",
-          fn: () => { if (!t.active) sendCmd("tab.focus", { num: t.num }); } });
+          fn: () => { if (!t.active || agentGrid) sendCmd("tab.focus", { num: t.num }); } });
       }
     }
     items = items.concat(paletteCommands());

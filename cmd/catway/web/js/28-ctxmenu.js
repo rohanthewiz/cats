@@ -225,14 +225,18 @@
     const items = wsPathItems(paneWsFor(id));
     if (onCanvas) items.push({ label: "paste", fn: pasteText }, "-");
     if (!onScreen) items.push({ label: "reveal pane", fn: () => sendCmd("agent.focus", { pane: id }) }, "-");
-    items.push(
+    // With the agent grid on there is no split on screen to add to, for a tile or
+    // for a sidebar row: the server refuses, so the menu does not offer it.
+    if (agentGrid) {
+      if (onScreen) items.push({ label: "open in its workspace", fn: () => openTile(id) });
+    } else items.push(
       { label: "split left/right", fn: () => sendCmd("pane.split", { pane: id, direction: "h" }) },
       { label: "split top/bottom", fn: () => sendCmd("pane.split", { pane: id, direction: "v" }) },
     );
     // Where the pane lands is a second question, and only worth asking when the
     // session actually spans machines — so it is a submenu rather than two more
     // top-level rows, and it is absent entirely in the single-host case.
-    if (multiHost()) {
+    if (multiHost() && !agentGrid) {
       items.push(
         { label: "split left/right on…", sub: hostChoices((h) => sendCmd("pane.split", { pane: id, direction: "h", host: h })) },
         { label: "split top/bottom on…", sub: hostChoices((h) => sendCmd("pane.split", { pane: id, direction: "v", host: h })) },
@@ -245,8 +249,8 @@
     // a loaded submenu rather than a "right"/"below" pair: the roster needs a
     // plugin.list round trip either way, and two rows would add a second
     // always-visible line to a menu that most right-clicks use for paste.
-    items.push({ label: "run plugin…", sub: (done) => pluginSplitMenu(id, done) });
-    if (onScreen) items.push({ label: "toggle zoom", fn: () => sendCmd("pane.zoom", { pane: id }) });
+    if (!agentGrid) items.push({ label: "run plugin…", sub: (done) => pluginSplitMenu(id, done) });
+    if (onScreen && !agentGrid) items.push({ label: "toggle zoom", fn: () => sendCmd("pane.zoom", { pane: id }) });
     items.push("-");
     if (onScreen) items.push({ label: "copy mode", fn: () => enterCopyMode(id) });
     items.push({ label: "copy scrollback", fn: () => copyScrollback(id) });

@@ -438,6 +438,17 @@ func (d *Dispatcher) viewWorkspace() *workspace.Workspace {
 // command scoped by it cannot land in a workspace that no longer exists.
 func (d *Dispatcher) viewWorkspaceID() string { return d.viewWorkspace().ID }
 
+// target resolves a command's optional pane id: the pane it names, else the one
+// this window's keyboard goes to when that is not its workspace's focused pane
+// (View.Pane), else nil, which every …In form reads as the workspace's focus.
+func (d *Dispatcher) target(p *uint32) *layout.PaneID {
+	if p == nil && d.view.Pane != 0 {
+		id := d.view.Pane
+		return &id
+	}
+	return optPaneID(p)
+}
+
 // Dispatch runs one §7 command. Loop-goroutine only (it shares the session with
 // the backend). Model-mutating commands call a Session method then reconcile via
 // ApplyModel; pure focus/rename rebroadcast the layout; scroll passes through;
@@ -463,6 +474,13 @@ func (d *Dispatcher) Dispatch(name string, dec ParamDecoder, r Responder) {
 func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 	// bad reports a malformed-params failure in the historical wording.
 	bad := func(err error) { r.Fail("bad params: " + err.Error()) }
+
+	// A window whose agent grid is on answers some of these itself (see
+	// agentGridBackend). Inside dispatch rather than in front of it, so an
+	// armed recorder still sees the command.
+	if gb, ok := d.backend.(agentGridBackend); ok && gb.AgentGridCommand(name, dec, r) {
+		return
+	}
 
 	switch name {
 	case CmdPaneFocus:
@@ -562,7 +580,7 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			bad(err)
 			return
 		}
-		if _, err := d.session.ToggleZoomIn(d.ws(), optPaneID(p.Pane)); err != nil {
+		if _, err := d.session.ToggleZoomIn(d.ws(), d.target(p.Pane)); err != nil {
 			r.Fail(err.Error())
 			return
 		}
@@ -681,8 +699,8 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		// user is already doing. Scoped to the host the new pane will run on —
 		// with no host param that is the split pane's own machine, which is what
 		// SplitPane fills in below.
-		inherited := d.inheritedSplitCwd(optPaneID(sp.Pane), sp.Host)
-		np, err := d.session.SplitPaneOnIn(d.ws(), optPaneID(sp.Pane), dir, sp.Host)
+		inherited := d.inheritedSplitCwd(d.target(sp.Pane), sp.Host)
+		np, err := d.session.SplitPaneOnIn(d.ws(), d.target(sp.Pane), dir, sp.Host)
 		if err != nil {
 			r.Fail(err.Error())
 			return
@@ -706,7 +724,7 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			bad(err)
 			return
 		}
-		if _, err := d.session.ClosePaneIn(d.ws(), optPaneID(cp.Pane)); err != nil {
+		if _, err := d.session.ClosePaneIn(d.ws(), d.target(cp.Pane)); err != nil {
 			r.Fail(err.Error())
 			return
 		}
@@ -722,7 +740,7 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		// Resolved through the session like any pane-addressed command, so an
 		// omitted pane means the focused one and an unknown id fails here rather
 		// than in the backend.
-		id, err := d.session.ResolvePaneTargetIn(d.ws(), optPaneID(kp.Pane))
+		id, err := d.session.ResolvePaneTargetIn(d.ws(), d.target(kp.Pane))
 		if err != nil {
 			r.Fail(err.Error())
 			return
@@ -1306,6 +1324,14 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 	case CmdNavForward:
 		d.navigate(false, r)
 
+	case CmdAgentGrid:
+		var p AgentGridParams
+		if err := decodeOptional(dec, &p); err != nil {
+			bad(err)
+			return
+		}
+		d.setAgentGrid(p, r)
+
 	case CmdAgentFocus:
 		var p PaneParams
 		if err := dec.Decode(&p); err != nil {
@@ -1661,7 +1687,7 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		// Resolved through the session like pane.get, so an omitted pane means
 		// the focused one and an unknown id fails here rather than as an empty
 		// history the caller would read as "nothing was asked".
-		id, err := d.session.ResolvePaneTargetIn(d.ws(), optPaneID(pp.Pane))
+		id, err := d.session.ResolvePaneTargetIn(d.ws(), d.target(pp.Pane))
 		if err != nil {
 			r.Fail(err.Error())
 			return
@@ -1762,7 +1788,7 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			bad(err)
 			return
 		}
-		info, ok := d.session.PaneInfoForIn(d.ws(), optPaneID(p.Pane))
+		info, ok := d.session.PaneInfoForIn(d.ws(), d.target(p.Pane))
 		if !ok {
 			r.Fail("no such pane")
 			return
@@ -2014,7 +2040,7 @@ func (d *Dispatcher) openFile(r Responder, p OpenFileParams) {
 		r.Fail("path is required")
 		return
 	}
-	anchor, err := d.session.ResolvePaneTargetIn(d.ws(), optPaneID(p.Pane))
+	anchor, err := d.session.ResolvePaneTargetIn(d.ws(), d.target(p.Pane))
 	if err != nil {
 		r.Fail(err.Error())
 		return

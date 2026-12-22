@@ -47,6 +47,11 @@ Rectangular (rather than line-flowed) selection needs the raw form:
 
     catctl read --params '{"pane":1,"anchor":[0,0],"cursor":[0,5],"rect":true}'`,
 
+	"agent-grid": `Tiles up to eight running agents, from every workspace, over the pane
+area of the window you touched last, as live terminals. With no agent running
+it fails. The tiles are resized to fit, so each agent redraws when the grid
+opens and again when it closes.`,
+
 	"wait": `The pattern is a plain substring, and the command blocks until it appears
 in the pane's output or the timeout elapses (fractional seconds are fine).
 The round-trip deadline is widened to cover the wait, so --timeout rarely
@@ -243,6 +248,8 @@ func argHints(sc subcommand) string {
 			what = "the named flag kinds"
 		case argWsSetting:
 			what = "the workspace setting names"
+		case argOnOff:
+			what = "on|off"
 		default:
 			continue
 		}

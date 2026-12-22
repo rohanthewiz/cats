@@ -295,14 +295,14 @@
   // 2 and 3). Rebuilt only when the font size changes.
   let cellFontsPx = 0, cellFontsTab = null;
   function cellFonts() {
-    if (cellFontsPx !== FONT_PX || !cellFontsTab) {
-      const f = (pre) => `${pre}${FONT_PX}px ui-monospace, Menlo, monospace`;
+    if (cellFontsPx !== termFontPx() || !cellFontsTab) {
+      const f = (pre) => `${pre}${termFontPx()}px ui-monospace, Menlo, monospace`;
       cellFontsTab = [];
       cellFontsTab[0] = f("");
       cellFontsTab[M_BOLD] = f("bold ");
       cellFontsTab[M_ITALIC] = f("italic ");
       cellFontsTab[M_BOLD | M_ITALIC] = f("bold italic ");
-      cellFontsPx = FONT_PX;
+      cellFontsPx = termFontPx();
     }
     return cellFontsTab;
   }

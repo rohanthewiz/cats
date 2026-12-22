@@ -186,6 +186,7 @@ func TestArgKindsMatchSynopsis(t *testing.T) {
 		argRecordAction: {"start|stop|cancel|status"},
 		argFlagKind:     {"kind"},
 		argWsSetting:    {"setting"},
+		argOnOff:        {"on|off"},
 	}
 	for _, sc := range subcommands {
 		// Operands in the synopsis, in order: <x> and [x] alike.

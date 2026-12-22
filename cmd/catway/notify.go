@@ -94,7 +94,7 @@ func (o *orch) publishAgent(rt *paneRuntime) {
 	if state != "idle" {
 		rt.unseen = false
 	} else if kind == "finished" {
-		rt.unseen = !o.visible[rt.id]
+		rt.unseen = !o.paneWatched(rt.id)
 	}
 
 	// Per view: the windows showing this pane get the chrome, the ones showing
@@ -102,6 +102,7 @@ func (o *orch) publishAgent(rt *paneRuntime) {
 	// window looking is enough to have seen a completion (decision 6).
 	o.sendVisible(rt.id, o.paneAgentMsg(rt, agent, state, !rt.unseen))
 	o.broadcast(o.agentsMsg())
+	o.gridsDirty = true // an agent grid may gain, lose or re-count a tile
 	o.refreshTabNames() // an agent appearing/leaving moves its tab's auto-name rung
 	o.emitEvent(app.EventPaneAgent, rt.id, app.PaneAgentEvent{Pane: rt.id, Agent: agent, State: state})
 

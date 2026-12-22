@@ -23,8 +23,15 @@
       // pane_shift is a pane_diff that scrolls the grid before its cells land
       // (see the pane_diff handler), which is what keeps scrolling output
       // from costing a full frame per tick.
-      sendMsg({ t: "init", v: PV, cols, rows, dpr,
-        cell_w_px: Math.round(cellW * dpr), cell_h_px: Math.round(cellH * dpr),
+      // A page that had the agent grid up asks for it back, since the server
+      // forgets a view with its socket. cols/rows/cell_* are the workspace's
+      // either way; the grid's own cells go beside them.
+      const area = agentGrid ? cellsAt(FONT_PX) : { cols, rows };
+      const [cw, ch] = cellSizeAt(FONT_PX);
+      workspaceArea = area;
+      sendMsg({ t: "init", v: PV, cols: area.cols, rows: area.rows, dpr,
+        cell_w_px: Math.round(cw * dpr), cell_h_px: Math.round(ch * dpr),
+        agent_grid: agentGrid ? { cols, rows, pane: focusedPaneId() || 0 } : undefined,
         workspace: urlWorkspace(), features: ["pane_shift"],
         // How the other windows' connections lists name this one (43-conns.js).
         client: myClientLabel() });

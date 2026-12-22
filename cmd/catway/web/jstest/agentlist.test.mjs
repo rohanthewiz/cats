@@ -76,6 +76,7 @@ function world(over = {}) {
       focusedPaneId: () => null,
       agentAttentionSweep: () => {},
       refreshPaneList: () => {},
+      renderTiles: () => {}, // the agent grid's headers, agentgrid.test.mjs
       stClass: (st) => "st-" + st,
       markerState: (it) => it.state,
       modelLabel: (m) => (m || "").replace("claude-", "").replace("-", " "),

@@ -483,6 +483,8 @@ func argCandidates(kind argKind, words []string) []candidate {
 		// Static for the flag kinds' reason: the setting names are compiled
 		// into the builder, and the descriptions say what each one changes.
 		return wsSettingKeys
+	case argOnOff:
+		return []candidate{{"on", "show it"}, {"off", "back to the workspace"}}
 	case argRecordAction:
 		return []candidate{
 			{app.RecordStart, "start recording what you do"},

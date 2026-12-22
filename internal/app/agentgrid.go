@@ -1,0 +1,189 @@
+package app
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// The agent grid: which agents are on it, and in which tile.
+//
+// This file is the part of the grid that is a policy rather than a screen: it
+// knows agents and slots, and nothing about windows, rects or terminals. The
+// window half is cmd/catway/agentgrid.go, and the geometry is layout.Tiles.
+//
+//	agents rollup ──► AgentSlots.Sync ──► []pane, in tile order
+//	                                         │
+//	                       layout.Tiles ◄────┘──► rects, PTY sizes, frames
+
+// AgentGridMax is how many agents a grid holds. Eight is where a tile on a
+// laptop screen stops being wide enough to read a conversation in.
+const AgentGridMax = 8
+
+// AgentGridHold is how long a tile outlives its agent. Quitting an agent and
+// starting it again is one act to the person doing it, and closing the tile in
+// between would resize every other terminal on the screen twice.
+const AgentGridHold = 3 * time.Second
+
+// GridAgent is one running agent as the slot policy sees it.
+type GridAgent struct {
+	Pane  uint32
+	State string // the rollup's state: "blocked", "working", "idle", …
+	Seen  bool   // false: it finished and nobody has looked yet
+	Since time.Duration
+}
+
+// gridRank orders agents by how much they need the user, most first. Only used
+// to decide WHO gets a tile when there are more agents than tiles, never where
+// the tile goes: a grid that re-sorted itself on every state change would move
+// the terminal somebody is reading.
+func gridRank(a GridAgent) int {
+	switch {
+	case a.State == "blocked":
+		return 0
+	case a.State == "idle" && !a.Seen:
+		return 1
+	case a.State == "working":
+		return 2
+	}
+	return 3
+}
+
+// AgentSlots is a grid's tiles in order. The zero value is an empty grid.
+//
+// Tiles are stable. An agent keeps its slot for as long as it runs, a new agent
+// takes a free slot at the end, and a slot that empties while others are
+// waiting is handed to one of them where it is.
+type AgentSlots struct {
+	slots []agentSlot
+	// More and MoreBlocked describe the agents left without a tile by the last
+	// Sync.
+	More        int
+	MoreBlocked bool
+}
+
+type agentSlot struct {
+	pane uint32
+	// goneAt is when the pane stopped running an agent, zero while it runs one.
+	goneAt time.Time
+}
+
+// Panes is the tiles' panes in slot order.
+func (s *AgentSlots) Panes() []uint32 {
+	out := make([]uint32, len(s.slots))
+	for i, sl := range s.slots {
+		out[i] = sl.pane
+	}
+	return out
+}
+
+// Index is the slot a pane has, -1 for none.
+func (s *AgentSlots) Index(pane uint32) int {
+	return slices.IndexFunc(s.slots, func(sl agentSlot) bool { return sl.pane == pane })
+}
+
+// Sync reconciles the slots with the agents running now.
+//
+// agents is every running agent, in session order (workspace, tab, layout).
+// exists reports whether a pane is still there at all: a tile whose agent quit
+// is held for AgentGridHold, but a tile whose pane closed has nothing to show
+// and goes at once. keep is the pane being typed into, 0 for none; its tile is
+// held for as long as that is true. An agent that quits leaves a shell prompt
+// behind, and taking the tile away from under somebody typing at it would hand
+// their keystrokes to whichever agent got the focus next.
+//
+// It reports whether the tiles changed, and when to call again for a tile that
+// is being held (0 = nothing is waiting on time).
+func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uint32, now time.Time) (changed bool, recheck time.Duration) {
+	before := s.Panes()
+	running := make(map[uint32]bool, len(agents))
+	for _, a := range agents {
+		running[a.Pane] = true
+	}
+
+	// Who is waiting for a tile, neediest first. Among equals the one whose
+	// state moved most recently, then session order (the sort is stable).
+	var waiting []GridAgent
+	for _, a := range agents {
+		if s.Index(a.Pane) < 0 {
+			waiting = append(waiting, a)
+		}
+	}
+	slices.SortStableFunc(waiting, func(a, b GridAgent) int {
+		return cmp.Or(cmp.Compare(gridRank(a), gridRank(b)), cmp.Compare(a.Since, b.Since))
+	})
+
+	kept := make([]agentSlot, 0, AgentGridMax)
+	for _, sl := range s.slots {
+		if running[sl.pane] {
+			sl.goneAt = time.Time{}
+			kept = append(kept, sl)
+			continue
+		}
+		if exists(sl.pane) {
+			if sl.goneAt.IsZero() {
+				sl.goneAt = now
+			}
+			left := AgentGridHold - now.Sub(sl.goneAt)
+			if left > 0 || sl.pane == keep {
+				kept = append(kept, sl)
+				// A kept tile is not waiting on time: it goes when the focus
+				// does, and moving the focus syncs the grid.
+				if left > 0 && (recheck == 0 || left < recheck) {
+					recheck = left
+				}
+				continue
+			}
+		}
+		// The slot is free. Handing it to a waiting agent where it is keeps
+		// every other tile in place.
+		if len(waiting) > 0 {
+			kept = append(kept, agentSlot{pane: waiting[0].Pane})
+			waiting = waiting[1:]
+		}
+	}
+	n := min(len(waiting), AgentGridMax-len(kept))
+	for _, a := range waiting[:n] {
+		kept = append(kept, agentSlot{pane: a.Pane})
+	}
+	waiting = waiting[n:]
+
+	// A grid that is just opening has no places to keep yet, so it opens in
+	// session order: the same order the sidebar lists the agents in.
+	if len(before) == 0 {
+		order := make(map[uint32]int, len(agents))
+		for i, a := range agents {
+			order[a.Pane] = i
+		}
+		slices.SortFunc(kept, func(a, b agentSlot) int { return order[a.pane] - order[b.pane] })
+	}
+
+	s.slots = kept
+	s.More = len(waiting)
+	s.MoreBlocked = slices.ContainsFunc(waiting, func(a GridAgent) bool { return a.State == "blocked" })
+	return !slices.Equal(before, s.Panes()), recheck
+}
+
+// agentGridBackend is the optional half of the Backend seam for the agent grid,
+// on the navHistoryBackend pattern: the grid belongs to a window, so only a
+// backend that has windows implements it.
+type agentGridBackend interface {
+	// SetAgentGrid turns the issuing window's grid on or off (agents.grid).
+	SetAgentGrid(r Responder, p AgentGridParams)
+	// AgentGridCommand offers a command to the issuing window's grid before the
+	// command table sees it, and reports whether the grid answered it. The
+	// focus and layout commands are defined over a workspace's active tab,
+	// which is not what a window with its grid on is showing: "focus the pane
+	// to the left" means the tile to the left there.
+	AgentGridCommand(name string, dec ParamDecoder, r Responder) bool
+}
+
+// setAgentGrid runs agents.grid. A backend with no windows has nowhere to show
+// one, and says so rather than acknowledging a call that did nothing.
+func (d *Dispatcher) setAgentGrid(p AgentGridParams, r Responder) {
+	if gb, ok := d.backend.(agentGridBackend); ok {
+		gb.SetAgentGrid(r, p)
+		return
+	}
+	r.Fail("the agent grid needs a window to show it in")
+}

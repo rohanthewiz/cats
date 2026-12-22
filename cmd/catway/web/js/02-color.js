@@ -49,7 +49,7 @@
     // ⊟ = horizontal divider (stacked).
     ctl.appendChild(mkBtn("◫", "split left/right", "", () => sendCmd("pane.split", { pane: id, direction: "h" })));
     ctl.appendChild(mkBtn("⊟", "split top/bottom", "", () => sendCmd("pane.split", { pane: id, direction: "v" })));
-    ctl.appendChild(mkBtn("⤢", "toggle zoom", "", () => sendCmd("pane.zoom", { pane: id })));
+    ctl.appendChild(mkBtn("⤢", "toggle zoom", "openbtn", () => sendCmd("pane.zoom", { pane: id })));
     ctl.appendChild(mkBtn("⬚", "copy mode (keyboard select)", "", () => enterCopyMode(id)));
     ctl.appendChild(mkBtn("⧉", "copy scrollback to clipboard", "", () => copyScrollback(id)));
     ctl.appendChild(mkBtn("✎", "rename pane", "", () => renamePane(id)));
@@ -88,10 +88,10 @@
     // rows keep the same affordances — the header is also the escape hatch on
     // mouse-capturing apps, where right-clicking the canvas goes to the app.
     chrome.addEventListener("mousedown", (e) => {
-      if (p.info && !p.info.focused) sendCmd("pane.focus", { pane: id });
+      if (!focusPane(p) || agentGrid) return; // tiles have no slots to swap
       beginPaneSwapDrag(e, id);
     });
-    chrome.addEventListener("dblclick", () => renamePane(id));
+    chrome.addEventListener("dblclick", () => { if (agentGrid) openTile(id); else renamePane(id); });
     chrome.addEventListener("contextmenu", (e) => { e.preventDefault(); openCtx(e.clientX, e.clientY, paneMenuItems(id)); });
     attachMouse(p);
     attachDrop(p);

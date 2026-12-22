@@ -122,7 +122,7 @@
   function attachMouse(p) {
     p.canvas.addEventListener("mousedown", (ev) => {
       if (copyModePane) exitCopyMode(); // a mouse drag supersedes keyboard copy-mode
-      if (p.info && !p.info.focused) sendCmd("pane.focus", { pane: p.id });
+      if (!focusPane(p)) return;
       // The scrollbar strip owns left-drags whenever it is drawn.
       if (ev.button === 0 && hasScrollbar(p)) {
         // The strip is drawn in grid space (drawScrollbar), so compare there.
@@ -219,7 +219,7 @@
       // pinch arrives as a ctrl-modified wheel too, so it zooms as well.
       if (ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         const step = fontWheelStep(p, ev.deltaY, ev.deltaMode === 1 ? cellH : 1);
-        if (step) setFontSize(FONT_PX + step);
+        if (step) zoomFont(step);
         return;
       }
       // Horizontal wheel (a trackpad's sideways swipe, a tilt wheel, or

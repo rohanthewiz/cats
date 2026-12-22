@@ -87,8 +87,15 @@ const (
 	// history (nav.go): back to where focus was before, forward again. Temporal
 	// navigation, where pane.focus_direction is spatial and pane.last is a
 	// single-slot toggle.
-	CmdNavBack            = "nav.back"
-	CmdNavForward         = "nav.forward"
+	CmdNavBack    = "nav.back"
+	CmdNavForward = "nav.forward"
+	// CmdAgentGrid turns the issuing window's agent grid on or off
+	// (AgentGridParams): up to eight running agents, from every workspace,
+	// tiled over the pane area as live terminals. A command rather than
+	// browser-local state because the tiles are real terminals at the tile's
+	// size, and the server is what sizes a PTY and decides which panes a
+	// window is streamed.
+	CmdAgentGrid          = "agents.grid"
 	CmdServerReloadConfig = "server.reload_config"
 	CmdServerStop         = "server.stop"
 
@@ -444,6 +451,9 @@ var commandSpecs = []CommandSpec{
 	{Name: CmdAgentFocus, Params: PaneParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdNavBack, Recorded: true},
 	{Name: CmdNavForward, Recorded: true},
+	// Not Recorded: it changes what one window displays and nothing about the
+	// session, so a replay would do nothing but take over somebody's screen.
+	{Name: CmdAgentGrid, Params: AgentGridParams{}, Result: AgentGridResult{}},
 	{Name: CmdServerReloadConfig, Recorded: true},
 	{Name: CmdServerStop},
 
@@ -690,6 +700,29 @@ type DirParams struct {
 type SwapWithParams struct {
 	Pane   uint32 `json:"pane" cats:"handle=pane"`
 	Target uint32 `json:"target" cats:"handle=pane"`
+}
+
+// AgentGridParams: agents.grid. On nil toggles; that is what a key or a button
+// wants, while a script says which it means.
+//
+// Cols/Rows are the window's cell grid in the mode being switched TO. The grid
+// has a font size of its own, so the same pixels hold a different number of
+// cells, and a client that reported them separately (with a resize, after the
+// layout came back) would have every terminal resized twice per toggle. Zero
+// means "work it out": the server keeps the grid it already knows, and the
+// client's next resize corrects it.
+type AgentGridParams struct {
+	On   *bool  `json:"on,omitempty"`
+	Cols uint16 `json:"cols,omitempty"`
+	Rows uint16 `json:"rows,omitempty"`
+}
+
+// AgentGridResult is CmdResult.Data for agents.grid: whether the grid is on now,
+// how many agents have a tile, and how many are running without one.
+type AgentGridResult struct {
+	On    bool `json:"on"`
+	Tiles int  `json:"tiles"`
+	More  int  `json:"more,omitempty"`
 }
 
 // CycleParams: pane.cycle.

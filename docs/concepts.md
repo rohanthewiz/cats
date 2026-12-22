@@ -127,6 +127,46 @@ and viewers such as the phone resolve through the **primary view**: the desktop
 window you touched last. The session's persisted "active workspace" tracks it,
 so a cold start opens where you were.
 
+### The agent grid
+
+A window can show agents instead of a workspace. The **agent grid** (⌘J, the
+toolbar's **▦ grid**, or `catctl agent-grid`) divides the pane area evenly among
+up to eight running agents, whichever workspace and tab they are in. Every tile
+has the same area, and no slot is left empty:
+
+```
+ 3 agents            5 agents              8 agents
+┌────┬────┬────┐    ┌────┬────┬────┐      ┌───┬───┬───┬───┐
+│    │    │    │    │    │    │    │      │   │   │   │   │
+│    │    │    │    ├────┴─┬──┴────┤      ├───┼───┼───┼───┤
+│    │    │    │    │      │       │      │   │   │   │   │
+└────┴────┴────┘    └──────┴───────┘      └───┴───┴───┴───┘
+```
+
+A tile is the agent's real terminal at the tile's size: click it and type. It
+focuses the pane in its own workspace too, as clicking its AGENTS row does. The
+header names the workspace, the agent and its state, and turns red for a blocked
+agent and blue for one that finished and has not been looked at. On the grid that
+means focused, since being on screen among seven others is not being looked at.
+
+* **Who is on it.** Every running agent, idle ones included. Past eight, blocked
+  agents come first, then finished ones, working ones and idle ones, and the
+  toolbar counts the rest (`+3 more`, amber when one of them is blocked). Tiles
+  do not move once placed. A tile whose agent quits stays about three seconds, so
+  a restart does not resize the others, and stays for as long as it is the one
+  being typed into.
+* **Getting out.** ⌘J again returns the window to where it was. Double-clicking a
+  tile's header, or its ⤢, opens that agent in its workspace, and choosing any
+  workspace, tab or other pane in the sidebar goes there.
+* **Size.** The grid has a font size of its own, 10 px to start with, and ⌘+ / ⌘-
+  change it while the grid is up. A terminal has one size, so when another window
+  shows the same agent, the window used last sets it and the grid draws it scaled
+  to fit.
+* **Locked workspaces** can be watched and scrolled but not typed into.
+
+It is a mode of one window: other windows are not affected, nothing about it is
+saved, and it can stay up on a second monitor.
+
 ## Agents
 
 A pane is an agent pane when detection or a hook says a coding agent (claude,

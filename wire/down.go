@@ -161,6 +161,26 @@ type Layout struct {
 	Tabs       []TabInfo       `json:"tabs"`  // active workspace's tabs
 	Panes      []PaneRectInfo  `json:"panes"` // active tab only
 	Borders    []BorderInfo    `json:"borders"`
+	// AgentGrid is present while this window's agent grid is on (agents.grid).
+	// Panes are then the grid's tiles, which come from any tab of any workspace,
+	// and there are no Borders. Workspaces and Tabs still describe the workspace
+	// of the focused tile. A client that does not know the field draws the same
+	// panes at the same rects.
+	AgentGrid *AgentGridInfo `json:"agent_grid,omitempty"`
+}
+
+// AgentGridInfo is what a client needs to draw an agent grid beyond its tiles.
+type AgentGridInfo struct {
+	// Cols/Rows is the cell grid the tiles were cut from. The grid's font size
+	// is the client's, so this is how it can tell that the server laid the tiles
+	// out for a different one (the grid was turned on by catctl) and that a
+	// resize is owed.
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+	// More counts the running agents that have no tile, and MoreBlocked says at
+	// least one of them is waiting on the user.
+	More        int  `json:"more,omitempty"`
+	MoreBlocked bool `json:"more_blocked,omitempty"`
 }
 
 // WorkspaceInfo is one sidebar entry, in display order.

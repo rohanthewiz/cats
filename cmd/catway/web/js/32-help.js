@@ -28,6 +28,7 @@
         // The keyboard pair yields to an editor pane, where it walks that
         // editor's own file history instead; the mouse buttons below never
         // do, so cats' history is always one gesture away.
+        ["agent grid: up to eight running agents at once", ["⌘J", "Ctrl+Alt+J"]],
         ["back / forward (pane & workspace history)", ["⌘[", "⌘]", "Ctrl+Alt+[ / ]"]],
         ["…over an editor pane, the editor's own back / forward", ["⌘[", "⌘]"]],
         ["paste", ["⌘V", "Ctrl+Shift+V*"]],
@@ -65,6 +66,7 @@
         ["… every workspace's at once", ["Alt+click the ▶"]],
         ["reorder tabs / workspaces", ["drag"]],
         ["rename pane / tab / workspace", ["double-click its title"]],
+        ["open an agent-grid tile in its workspace", ["double-click its header", "⤢"]],
         ["scrollback", ["wheel", "drag the scrollbar"]],
         ["bigger / smaller font", ["Ctrl+wheel", "pinch"]],
         // zoomTarget (01-bootstrap.js): the gesture over a side column

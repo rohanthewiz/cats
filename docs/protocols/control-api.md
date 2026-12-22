@@ -908,9 +908,37 @@ workspace's `host`, it names a path on that workspace's machine.
 | `runbook.list` / `runbook.run` | `runbooks` / `runbook <name> [key=value ...]` |
 | `runbook.record` | `record <start\|stop\|cancel\|status> [name] [overwrite]` |
 | `agent.focus` | `agent <pane>` |
+| `agents.grid` | `agent-grid [on\|off]` |
 | `usage.refresh` | — |
 | `server.reload_config` | `reload` |
 | `server.stop` | `stop` |
+
+`agents.grid` puts a **window** into its [agent grid](../concepts.md#the-agent-grid):
+up to eight running agents, from every workspace, tiled over the pane area as
+live terminals. `{"on": true}` / `{"on": false}` say which, and no `on` toggles.
+`cols` / `rows` are optional and are the window's cell grid in the mode being
+switched to; a browser sends them so that each terminal is resized once, and
+anything else leaves them out. The reply is `{"on", "tiles", "more"}`, `more`
+being the running agents that did not get a tile. It fails when no agent is
+running, when no window is open, and from a viewer (a phone has no window of its
+own). It is not recorded into runbooks: it changes what one screen shows, not the
+session.
+
+While a window's grid is on, a few commands **sent by that window** mean
+something else:
+
+| Command | On the grid |
+|---------|-------------|
+| `pane.focus`, `agent.focus` | focus the tile, or leave the grid when the pane has none |
+| `pane.focus_direction`, `pane.cycle` | move among the tiles |
+| `pane.zoom` | leave the grid for that agent's workspace |
+| `workspace.focus`, `tab.focus`, `workspace.create`, `tab.create`, `worktree.create`, `worktree.open` | leave the grid, then as usual |
+| `nav.back` | close the grid |
+| `pane.split`, `pane.swap`, `pane.swap_with`, `pane.resize_border` | refused |
+
+Scripts are not affected: from `catctl`, a hook or a runbook step the same
+commands act on the session as they always do, and only focusing a pane that is a
+tile moves the grid's focus.
 
 `usage.refresh` takes a rate-limit reading now instead of at the poller's next
 tick (the sidebar's refresh control). It acks the *ask*, not the answer: the

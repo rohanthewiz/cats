@@ -28,7 +28,16 @@ func (o *orch) handleCmd(c *client, m *browserproto.Cmd) {
 	// for the session. A catctl or runbook caller has no window and goes
 	// through plain NewDispatcher, which resolves to the primary view.
 	d := app.NewDispatcherFor(o.session, viewBackend{orch: o, c: c}, o.viewOf(c))
+	hadGrid, layouts := c.view.grid != nil, o.layoutsSent
 	d.Dispatch(m.Name, app.JSONParamDecoder{Raw: m.Params}, browserResponder{o: o, c: c, id: m.ID})
+	// A command that leaves the agent grid normally ends in the layout of what it
+	// was asked for. One that failed, or that answers later (a worktree, a
+	// clone), sent none, and the window would keep drawing a grid it is no longer
+	// on.
+	if hadGrid && c.view.grid == nil && o.layoutsSent == layouts {
+		o.noteViewArea(c)
+		o.applyModel()
+	}
 	// Whatever the command did to focus, record where this window is now — the
 	// generic half of cats-level navigation (see noteNav for why post-dispatch
 	// snapshot rather than instrumenting the focus commands one by one).

@@ -1040,7 +1040,7 @@
           el: li, container: wsListEl, itemSel: "li.ws", horizontal: false,
           onDrop: (gap) => sendCmd("workspace.move", { id: w.id, index: wsDropIndex(gap) }),
           onClick: () => {
-            if (w.active) return;
+            if (w.active && !agentGrid) return; // on the agent grid it is not what is showing
             if (w.locked) { toast((w.name || w.id) + " is locked — unlock it to switch"); return; }
             // A sleeping row takes the click: workspace.focus wakes the
             // workspace before it switches, and the click is the everyday

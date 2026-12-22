@@ -98,7 +98,7 @@ func TestMarkupCarriesTheIdsTheFrontEndResolves(t *testing.T) {
 		"sec-plugins", "plug-hctl", "plugin-list",
 		"sec-runbooks", "rb-hctl", "rb-list",
 		"sec-history", "hist-hctl", "hist-list",
-		"statusbar", "palhint", "pluginsbtn", "chatbtn", "recbtn", "gear",
+		"statusbar", "palhint", "gridbtn", "pluginsbtn", "chatbtn", "recbtn", "gear",
 		"chat", "chat-head", "chat-title", "chat-status", "chat-log",
 		"chat-compose", "chat-input", "chat-ctl", "chat-stop", "chat-clear",
 		"banner", "toasts",

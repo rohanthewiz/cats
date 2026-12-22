@@ -32,9 +32,11 @@
         break;
       case "pane_frame": {
         const p = pane(msg.pane);
+        const resized = p.W !== msg.w || p.H !== msg.h;
         p.W = msg.w; p.H = msg.h; p.cells = msg.cells; p.links = msg.links || [];
         p.cur = msg.cur || null; p.defFg = msg.def_fg; p.defBg = msg.def_bg;
         p.scroll = msg.scroll || null;
+        if (resized && agentGrid && p.boxW) setInset(p, p.boxW, p.boxH); // a tile fits its frame
         scheduleDraw(p); break;
       }
       case "pane_diff": {

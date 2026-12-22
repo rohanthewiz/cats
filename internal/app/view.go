@@ -47,6 +47,13 @@ type View struct {
 	// WorkspaceID is the public workspace id ("w2") this window shows, or ""
 	// for "whatever the session's active workspace is".
 	WorkspaceID string
+	// Pane is the pane this window types into when that is not simply its
+	// workspace's focused pane, and 0 when it is. Only a window with its agent
+	// grid on sets it: its focus is a tile, and another client can move the
+	// focus inside that tile's tab without the user looking away from it. A
+	// command that names no pane must still mean the tile, or "close pane"
+	// would close one that is not on screen.
+	Pane layout.PaneID
 }
 
 // --- workspace resolution -----------------------------------------------------

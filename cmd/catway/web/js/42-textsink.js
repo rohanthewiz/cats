@@ -117,7 +117,7 @@
   function showPreedit(on) {
     if (!on) { textSinkEl.style.cssText = SINK_HIDDEN_STYLE; placeTextSink(); return; }
     const { left, top } = textSinkEl.style;
-    const px = FONT_PX * preeditScale;
+    const px = termFontPx() * preeditScale;
     textSinkEl.style.cssText = SINK_HIDDEN_STYLE +
       `left:${left};top:${top};opacity:1;z-index:50;height:${Math.ceil(cellH * preeditScale)}px;` +
       `font:${px}px ui-monospace, Menlo, monospace;line-height:${Math.ceil(cellH * preeditScale)}px;` +
@@ -126,7 +126,7 @@
     sizePreedit();
   }
   function sizePreedit() {
-    measureCtx.font = `${FONT_PX * preeditScale}px ui-monospace, Menlo, monospace`;
+    measureCtx.font = `${termFontPx() * preeditScale}px ui-monospace, Menlo, monospace`;
     const w = measureCtx.measureText(textSinkEl.value || "").width;
     textSinkEl.style.width = Math.ceil(Math.max(cellW * preeditScale, w + cellW * preeditScale)) + "px";
   }

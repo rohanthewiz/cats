@@ -48,6 +48,22 @@ type Init struct {
 	// claim any label. Additive: an older client omits it and its census row
 	// falls back to describing it by role (viewer or window).
 	Client string `json:"client,omitempty"`
+	// AgentGrid asks for the agent grid to be on from the start, and gives the
+	// cell grid for it (Cols/Rows above stay the ordinary one). It is how the
+	// grid survives a dropped socket: a view lives as long as its connection, so
+	// the page has to say what it was showing. Nil, or an older server, opens on
+	// the workspace.
+	AgentGrid *AgentGridArea `json:"agent_grid,omitempty"`
+}
+
+// AgentGridArea is a cell grid measured at the agent grid's font size, and the
+// tile that had the focus.
+type AgentGridArea struct {
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+	// Pane is the focused tile, 0 for none. A socket can drop in the middle of a
+	// sentence, and the rest of it has to reach the same agent.
+	Pane uint32 `json:"pane,omitempty"`
 }
 
 // Client features, listed in Init.Features.

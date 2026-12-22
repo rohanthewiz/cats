@@ -65,6 +65,15 @@ func (o *orch) noteNav(c *client, cmdName string) {
 	if h == nil || o.session == nil {
 		return
 	}
+	// A tile is not a place a window went: it is still on the agent grid, and
+	// the way back from there is out of it (gridWindowCommand's nav.back).
+	w := c
+	if w == nil {
+		w = o.primaryView()
+	}
+	if w != nil && w.view.grid != nil {
+		return
+	}
 	wsID := o.viewWS(c)
 	pid, ok := o.session.FocusedPaneIn(wsID)
 	if !ok {

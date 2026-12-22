@@ -81,10 +81,13 @@
 
   function applyLayout(msg) {
     layoutMsg = msg;
-    syncWindowURL(msg);
+    syncAgentGrid(msg); // first: it sets the cell size everything below places by
+    // Under the agent grid the "active" workspace is only the focused tile's, so
+    // the URL keeps naming the one the window goes back to.
+    if (!agentGrid) syncWindowURL(msg);
     // Zoom is tab state but renders as pane state: a zoomed tab sends only its
     // focused pane, whose header carries the ZOOM chip (see renderChrome).
-    tabZoomed = msg.tabs.some((t) => t.active && t.zoomed);
+    tabZoomed = !agentGrid && msg.tabs.some((t) => t.active && t.zoomed);
     const seen = new Set();
     for (const pr of msg.panes) {
       const p = pane(pr.pane);
@@ -134,12 +137,25 @@
   // device resolution, so nothing is resampled: only the glyph em size changes.
   const PAD_X = 6, PAD_Y = 4; // px of breathing room per side, best effort
   const MIN_INSET_SCALE = 0.92;
+  //
+  // A tile of the agent grid can be handed a terminal that is bigger than it is:
+  // a pane has one size, and when another window shows it and was used last, that
+  // window sets it. The grid inside the canvas is then scaled down to fit as a
+  // whole, past the floor, since half a screen of an agent is no use to anybody.
+  // Everywhere else a frame that does not match its pane is one that is about to
+  // be replaced (a resize in flight) and is drawn as it always was.
   function setInset(p, boxW, boxH) {
-    const s = Math.max(MIN_INSET_SCALE,
+    let s = Math.max(MIN_INSET_SCALE,
       Math.min(1, boxW > 0 ? 1 - (2 * PAD_X) / boxW : 1, boxH > 0 ? 1 - (2 * PAD_Y) / boxH : 1));
+    let gridW = boxW, gridH = boxH;
+    if (agentGrid && p.W && p.H && (p.W * cellW > boxW + 1 || p.H * cellH > boxH + 1)) {
+      gridW = p.W * cellW; gridH = p.H * cellH;
+      s *= Math.min(boxW / gridW, boxH / gridH);
+    }
+    p.boxW = boxW; p.boxH = boxH; // a frame of another size refits (pane_frame)
     p.gs = s;
-    p.ox = (boxW * (1 - s)) / 2;
-    p.oy = (boxH * (1 - s)) / 2;
+    p.ox = (boxW - gridW * s) / 2;
+    p.oy = (boxH - gridH * s) / 2;
   }
 
   // Canvas CSS px → grid user-space px (the coordinate system draw() renders

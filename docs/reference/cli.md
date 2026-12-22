@@ -239,6 +239,15 @@ setting (`set-ws <id> idle-agents park`); `leave` spells out the default for a
 workspace whose setting is park. See the [control API](../protocols/control-api.md#clean-sleep-and-wake)
 for the exact rules.
 
+`agent-grid` tiles the running agents (up to eight, from every workspace) over
+the window you touched last, as live terminals; `agent-grid off` puts the window
+back. In the browser it is ⌘J or the toolbar's **▦ grid**. See
+[the agent grid](../concepts.md#the-agent-grid).
+
+```bash
+catctl agent-grid [on | off]        # toggles by default
+```
+
 `flag` pins a persistent, annotated mark to a pane or a workspace — the thing
 you set so you can find it again tomorrow:
 

@@ -262,6 +262,12 @@
         ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.altKey))) {
       e.preventDefault(); setSidebarHidden(!sidebarHidden()); return;
     }
+    // ⌘J (or Ctrl+Alt+J) turns the agent grid on and off. No pane can want it:
+    // it is not in CMD_TO_PANE, so no program has ever been sent it.
+    if (e.type === "keydown" && e.code === "KeyJ" && !e.repeat &&
+        ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.altKey))) {
+      e.preventDefault(); toggleAgentGrid(); return;
+    }
     // ⌘[ / ⌘] (mac) — Ctrl+Alt+[ / ] elsewhere: cats-level back/forward
     // through this window's focus-location history (nav.back / nav.forward),
     // reaching across panes, tabs and workspaces. The server owns the stack;

@@ -1,0 +1,33 @@
+  /* ---- Agent grid (agents.grid, js/43-agentgrid.js) ----
+     body.agentgrid is on exactly while the panes are tiles. The tiles are
+     ordinary .pane boxes; this only adds what telling eight of them apart needs.
+
+     The rule between neighbours is an overlay rather than a border: .pane's
+     children are placed from its padding edge, so a border would push the canvas
+     a pixel off the cell grid the server sized the terminal to. */
+  body.agentgrid .pane::before { content:""; position:absolute; inset:0; z-index:1;
+    pointer-events:none; box-shadow:inset 1px 0 0 var(--line); }
+  body.agentgrid .pane.focused::before { box-shadow:inset 0 0 0 1px var(--accent); }
+
+  /* What each agent needs, readable from across the room: the header takes the
+     state's colour for the two states that are waiting on the user. A working or
+     idle tile keeps the plain header, so a wall of busy agents stays quiet. */
+  body.agentgrid .pane[data-tile="blocked"] .chrome { background:color-mix(in srgb, var(--err) 26%, var(--chrome)); color:var(--fg); }
+  body.agentgrid .pane[data-tile="done"] .chrome { background:color-mix(in srgb, var(--done) 22%, var(--chrome)); color:var(--fg); }
+  body.agentgrid .pane .chrome { font-size:11px; }
+  body.agentgrid .pane .chrome .info .pub { color:var(--fg-strong); font-weight:700; }
+  body.agentgrid .pane .chrome .info .adot { font-size:9px; padding-right:6px; }
+
+  /* A tile's header keeps one button, the way out to the agent's workspace. The
+     splits have nothing to split here, and the rest are a right-click away. */
+  body.agentgrid .pane .chrome .ctl button:not(.openbtn) { display:none; }
+  body.agentgrid .pane .chrome .ctl button.openbtn { font-size:13px; }
+
+  /* The tab bar still lists the focused tile's workspace, but none of those tabs
+     is what is on screen. */
+  body.agentgrid #tabbar .tab.active { color:var(--muted); border-bottom-color:transparent; }
+
+  #gridbtn.on { background:color-mix(in srgb, var(--accent) 14%, transparent); color:var(--fg-bright); }
+  #gridbtn .n { color:var(--muted); font-variant-numeric:tabular-nums; }
+  #gridbtn .n:empty { display:none; } /* an empty item still claims the row's gap */
+  #gridbtn.blocked .n { color:var(--warn-fg); font-weight:700; }

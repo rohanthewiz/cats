@@ -63,6 +63,16 @@ func buildErr(t *testing.T, verb string, args []string) {
 
 func u32(v uint32) *uint32 { return &v }
 
+// agent-grid: no argument toggles, which is an absent `on` and not a false one.
+func TestBuildAgentGrid(t *testing.T) {
+	on, off := true, false
+	buildOK(t, "agent-grid", nil, app.AgentGridParams{})
+	buildOK(t, "agent-grid", []string{"on"}, app.AgentGridParams{On: &on})
+	buildOK(t, "agent-grid", []string{"off"}, app.AgentGridParams{On: &off})
+	buildErr(t, "agent-grid", []string{"toggle"})
+	buildErr(t, "agent-grid", []string{"on", "off"})
+}
+
 // Split: direction defaults to h, an optional pane becomes a pointer, bad
 // direction and extra args are rejected.
 func TestBuildSplit(t *testing.T) {

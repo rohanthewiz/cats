@@ -255,6 +255,16 @@ type orch struct {
 	// With no connection at all it stands in as the session default's viewport,
 	// so a headless catway behaves exactly as it did before views existed.
 	visible map[uint32]bool
+	// watched is the part of visible that counts as somebody looking (see
+	// paneWatched), as of the last refreshViewport, which diffs against it.
+	watched map[uint32]bool
+	// layoutsSent counts broadcastLayouts calls, so a caller can tell whether
+	// the work it just ran already told the windows (handleCmd).
+	layoutsSent uint64
+	// gridsDirty says the agent grids may be stale: an agent started, stopped or
+	// changed state. Set where that is published; cleared only by
+	// flushAgentGrids between mailbox closures, like connsDirty.
+	gridsDirty bool
 	// pendingReqs holds in-flight daemon round-trip commands (read, capture,
 	// directory listing, worktree) awaiting their reply, FIFO per key. The
 	// pane-addressed replies carry no command id, so the kind picks the queue and
@@ -829,6 +839,9 @@ func (o *orch) installHosts(hosts []config.Host) error {
 func (o *orch) run() {
 	for fn := range o.mailbox {
 		fn()
+		// Before the census, which reports the workspace each window is on: a
+		// grid losing its last agent sends its window back to one.
+		o.flushAgentGrids()
 		// The one place the connection set is provably settled: no broadcast is
 		// in progress and no map is being ranged. Coalescing here also means a
 		// closure that drops three connections sends one census, not three.
@@ -873,6 +886,9 @@ func (o *orch) viewportLayoutFor(c *client) browserproto.Layout {
 	wsID := o.viewWS(c)
 	idx, area := o.workspaceIndexOf(wsID), o.areaFor(wsID)
 	msg := browserproto.BuildLayout(o.session.Workspaces(), idx, area)
+	if c != nil && c.view.grid != nil {
+		o.gridLayout(c, &msg)
+	}
 	for i := range msg.Panes {
 		cols, rows := innerGrid(msg.Panes[i].Rect)
 		msg.Panes[i].Inner = browserproto.Rect{msg.Panes[i].Rect[0], msg.Panes[i].Rect[1] + chromeRows, cols, rows}
@@ -925,6 +941,7 @@ func (o *orch) workspaceByID(wsID string) *workspace.Workspace {
 // windows on two workspaces there is no one layout to send, and sending either
 // of them to both is the bug this whole slice exists to remove.
 func (o *orch) broadcastLayouts() {
+	o.layoutsSent++
 	for c := range o.conns {
 		o.send(c, o.viewportLayoutFor(c))
 	}
@@ -1051,6 +1068,7 @@ func (o *orch) desiredGrids() map[uint32][2]uint16 {
 			}
 		}
 	}
+	o.sizeGridTiles(grids)
 	return grids
 }
 
@@ -1564,9 +1582,10 @@ func (o *orch) paneCwd(pid uint32) string {
 // them, and reports what became newly visible — twice over, because the two
 // consumers ask different questions:
 //
-//   - added: panes newly visible to ANYBODY. A pane entering some window's
-//     viewport has its completions marked seen, once, no matter how many
-//     windows it entered.
+//   - added: panes newly WATCHED by anybody (paneWatched: visible, except that
+//     a tile of an agent grid counts only while it is focused). A pane that
+//     comes to be watched has its completions marked seen, once, no matter how
+//     many windows it entered.
 //   - perClient: panes newly visible to EACH window. Only those windows need a
 //     chrome resend and a reset translator; a window that was already showing
 //     the pane must not be handed a redundant full frame.
@@ -1576,6 +1595,7 @@ func (o *orch) paneCwd(pid uint32) string {
 func (o *orch) refreshViewport() (added []uint32, perClient map[*client][]uint32) {
 	perClient = make(map[*client][]uint32)
 	union := make(map[uint32]bool)
+	watched := make(map[uint32]bool)
 	for c := range o.conns {
 		// A view whose workspace was closed out from under it falls back to the
 		// primary's; write that back so the census and the next layout agree
@@ -1585,10 +1605,13 @@ func (o *orch) refreshViewport() (added []uint32, perClient map[*client][]uint32
 			o.connsDirty = true
 		}
 		next := make(map[uint32]bool)
-		for _, id := range o.session.VisiblePaneIDsIn(o.viewWS(c)) {
+		for _, id := range o.viewPanes(c) {
 			pid := uint32(id)
 			next[pid] = true
 			union[pid] = true
+			if c.view.grid == nil || c.view.grid.focus == pid {
+				watched[pid] = true
+			}
 			if !c.view.visible[pid] {
 				perClient[c] = append(perClient[c], pid)
 			}
@@ -1598,13 +1621,15 @@ func (o *orch) refreshViewport() (added []uint32, perClient map[*client][]uint32
 	if len(o.conns) == 0 {
 		for _, id := range o.session.VisiblePaneIDs() {
 			union[uint32(id)] = true
+			watched[uint32(id)] = true
 		}
 	}
-	for pid := range union {
-		if !o.visible[pid] {
+	for pid := range watched {
+		if !o.watched[pid] {
 			added = append(added, pid)
 		}
 	}
+	o.watched = watched
 	slices.Sort(added) // map iteration order must not leak into the effects below
 	prev := o.visible
 	o.visible = union
@@ -1619,6 +1644,14 @@ func (o *orch) refreshViewport() (added []uint32, perClient map[*client][]uint32
 // newly-visible panes (chrome + full frame), emit any structural events, and
 // arm the debounced session save.
 func (o *orch) applyModel() {
+	// Agent grids first: a pane this mutation closed must not still be a tile
+	// when the terminals are sized and the layouts built, and a grid that loses
+	// its last tile moves its window, which everything below resolves through.
+	for c := range o.conns {
+		if c.view.grid != nil {
+			o.syncAgentGrid(c)
+		}
+	}
 	// The session default follows the primary view, so `active` keeps meaning
 	// "where you were" for persistence and for every caller with no window.
 	// First, because everything below resolves views through it.
@@ -2292,7 +2325,7 @@ func (o *orch) seedStructure() {
 // open; a non-primary window moving its focus is a window-local fact until that
 // window becomes primary, at which point the event fires.
 func (o *orch) focusedPaneID() uint32 {
-	if id, ok := o.session.FocusedPaneIn(o.viewWS(o.primaryView())); ok {
+	if id, ok := o.focusedFor(nil); ok {
 		return uint32(id)
 	}
 	return 0
@@ -2399,7 +2432,7 @@ func (o *orch) paneSeen(pid uint32) bool {
 		if !c.focused {
 			continue
 		}
-		if id, ok := o.session.FocusedPaneIn(o.viewWS(c)); ok && uint32(id) == pid {
+		if id, ok := o.focusedFor(c); ok && uint32(id) == pid {
 			return true
 		}
 	}
@@ -2764,7 +2797,7 @@ func (o *orch) appTitle() string { return o.titleFor(nil) }
 // apart.
 func (o *orch) titleFor(c *client) string {
 	wsID := o.viewWS(c)
-	if id, ok := o.session.FocusedPaneIn(wsID); ok {
+	if id, ok := o.focusedFor(c); ok {
 		if t := o.effectiveTitle(uint32(id)); t != "" {
 			return t
 		}
@@ -2824,7 +2857,10 @@ func (o *orch) sendPaneChrome(c *client, pid uint32) {
 		out(browserproto.NewPaneBranch(pid, rt.branch))
 	}
 	if agent, state := rt.effectiveAgent(); agent != "" {
-		out(o.paneAgentMsg(rt, agent, state, true))
+		// Seen, because the window that gained the pane is looking at it. The
+		// tiles of an agent grid are the exception (paneWatched).
+		seen := c == nil || c.view.grid == nil || !rt.unseen
+		out(o.paneAgentMsg(rt, agent, state, seen))
 	}
 	if rt.exited != nil {
 		// With whatever is LEFT of the auto-close countdown, not a fresh one: a
@@ -3375,6 +3411,15 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 			o.cellW, o.cellH = init.CellWPx, init.CellHPx
 		}
 	}
+	// A page that lost its socket with the agent grid up asks for it back. The
+	// agents may not be known yet (a catway restart), in which case the window
+	// opens on its workspace and the grid follows.
+	if a := init.AgentGrid; a != nil && !c.viewer {
+		area := layout.Rect{Width: a.Cols, Height: a.Rows}
+		if !o.openAgentGrid(c, area, a.Pane) {
+			c.view.gridWant = &gridWant{area: area, pane: a.Pane, until: time.Now().Add(gridWantFor)}
+		}
+	}
 	o.syncPrimaryActive()
 	// Seed the window's focus-location history: entry zero is "where the
 	// window opened", so the first jump elsewhere has somewhere to go back to.
@@ -3390,7 +3435,7 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 	o.send(c, o.viewportLayoutFor(c))
 	// This window's panes, not the session's: a connection that opened on w2
 	// gets w2's chrome and frames, and hears nothing about w1.
-	for _, id := range o.session.VisiblePaneIDsIn(o.viewWS(c)) {
+	for _, id := range o.viewPanes(c) {
 		pid := uint32(id)
 		rt := o.panes[pid]
 		if rt == nil {
@@ -3487,7 +3532,7 @@ func (o *orch) inputTarget(c *client, pane uint32) *paneRuntime {
 		// The focused pane OF THE WINDOW THAT TYPED, not of the session. This
 		// is the whole point of a view for input: window B's keystrokes go
 		// where window B's cursor is, however window A has moved on.
-		id, ok := o.session.FocusedPaneIn(o.viewWS(c))
+		id, ok := o.focusedFor(c)
 		if !ok {
 			return nil
 		}
@@ -3527,6 +3572,11 @@ func (o *orch) handleUp(c *client, up any) {
 	case *browserproto.Mouse:
 		rt := o.panes[m.Pane]
 		if rt == nil || rt.exited != nil || !o.viewSees(c, m.Pane) {
+			return
+		}
+		// A click goes to the program as well as to the focus, so a tile that
+		// refuses the focus has to refuse the click. It still scrolls.
+		if c != nil && c.view.grid != nil && m.Kind != browserproto.MouseWheel && o.focusableTile(c, m.Pane) != nil {
 			return
 		}
 		b, err := rt.enc.Mouse(*m)
@@ -3569,8 +3619,10 @@ func (o *orch) handleUp(c *client, up any) {
 		// while already in front, or an older page that only reports focus-in)
 		// would otherwise be unable to claim the primary at all, and the whole
 		// session would keep resolving through a window the user has left.
+		cameForward := false
 		if m.Focused {
 			if o.primaryView() != c {
+				cameForward = true
 				o.noteFocusOrder(c)
 				o.syncPrimaryActive()
 				o.connsDirty = true // the census carries the primary flag
@@ -3583,6 +3635,12 @@ func (o *orch) handleUp(c *client, up any) {
 			o.noteViewArea(c)
 		}
 		if c.focused == m.Focused {
+			// Recency alone decides who sizes a pane that is a tile in one window
+			// and a split in another (sizeGridTiles), so a window that came
+			// forward without its focus bit moving still has to be reconciled.
+			if cameForward && o.gridContested(c) {
+				o.applyModel()
+			}
 			return
 		}
 		c.focused = m.Focused
@@ -3592,13 +3650,13 @@ func (o *orch) handleUp(c *client, up any) {
 		// Reconciled only in that case: a focus report is otherwise pure
 		// bookkeeping, and reflowing every pane on every alt-tab would be a
 		// resize storm for a session that has one window, which is most of them.
-		if o.sharedSizerWorkspace(o.viewWS(c)) {
+		if o.sharedSizerWorkspace(o.viewWS(c)) || o.gridContested(c) {
 			o.applyModel()
 		}
 		o.syncAppFocus()
 
 	case *browserproto.Raw:
-		id, ok := o.session.FocusedPaneIn(o.viewWS(c))
+		id, ok := o.focusedFor(c)
 		// The exited check is inputTarget's, which Key/Mouse/Paste go through
 		// and Raw does not; bytes for a dead pane would come back as a daemon
 		// "no such pane".
@@ -3621,8 +3679,15 @@ func (o *orch) handleUp(c *client, up any) {
 		// two workspaces no longer reflow each other; two windows on one still
 		// do, last reporter winning, which is the documented mirroring case
 		// (decision 5).
-		c.view.area = layout.Rect{Width: m.Cols, Height: m.Rows}
-		o.noteViewArea(c)
+		//
+		// With the agent grid on, the report is of the grid's cells: it has its
+		// own font size, and the workspace underneath keeps the area it had.
+		if g := c.view.grid; g != nil {
+			g.area = layout.Rect{Width: m.Cols, Height: m.Rows}
+		} else {
+			c.view.area = layout.Rect{Width: m.Cols, Height: m.Rows}
+			o.noteViewArea(c)
+		}
 		o.connsDirty = true // Clients carries the grid; it just changed
 		o.applyModel()
 

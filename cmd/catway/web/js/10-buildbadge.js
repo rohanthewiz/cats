@@ -51,7 +51,8 @@
         beginReorderDrag(e, {
           el, container: tabbarEl, itemSel: ".tab:not(.add)", horizontal: true,
           onDrop: (gap) => sendCmd("tab.move", { num: t.num, index: gap }),
-          onClick: () => { if (!t.active) sendCmd("tab.focus", { num: t.num }); },
+          // On the agent grid no tab is on screen, the active one included.
+          onClick: () => { if (!t.active || agentGrid) sendCmd("tab.focus", { num: t.num }); },
         });
       });
       if (t.pinned) {

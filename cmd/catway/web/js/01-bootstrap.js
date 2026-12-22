@@ -19,6 +19,18 @@
     const filePx = (window.__catsUI || {}).font_px;
     if (filePx >= FONT_MIN && filePx <= FONT_MAX) FONT_PX = filePx;
   }
+  // The agent grid (43-agentgrid.js) has a type size of its own, because eight
+  // terminals at the size one is comfortable at are about forty columns each.
+  // agentGrid is the last layout's agent_grid, null while the grid is off, and
+  // termFontPx is what everything that draws or measures terminal text asks:
+  // FONT_PX itself stays the workspace's size, and with it the sidebar's zoom.
+  const GRID_FONT_DEFAULT = 10, GRID_FONT_MIN = 7, GRID_FONT_KEY = "cats.grid_font_px";
+  let gridFontPx = GRID_FONT_DEFAULT, agentGrid = null;
+  try {
+    const stored = parseInt(localStorage.getItem(GRID_FONT_KEY), 10);
+    if (stored >= GRID_FONT_MIN && stored <= FONT_MAX) gridFontPx = stored;
+  } catch (e) { /* storage disabled — keep the default */ }
+  function termFontPx() { return agentGrid ? gridFontPx : FONT_PX; }
 
   // ---- Per-aside zoom ----
   // The two side columns — the left sidebar (#sidebar) and the right chat
@@ -109,6 +121,7 @@
   const palHintEl = document.getElementById("palhint");
   const pluginsBtnEl = document.getElementById("pluginsbtn");
   const recBtnEl = document.getElementById("recbtn");
+  const gridBtnEl = document.getElementById("gridbtn");
   const gearEl = document.getElementById("gear");
   const bannerEl = document.getElementById("banner");
   const splitterEl = document.getElementById("splitter");
@@ -291,20 +304,24 @@
     try { localStorage.setItem(SECT_KEY, JSON.stringify([...sectCollapsed])); } catch (e) { /* not persisted */ }
   }
 
-  function measure() {
-    measureCtx.font = `${FONT_PX}px ui-monospace, Menlo, monospace`;
-    cellW = Math.max(1, Math.round(measureCtx.measureText("M").width * 100) / 100);
-    cellH = Math.ceil(FONT_PX * LINE);
+  function cellSizeAt(px) {
+    measureCtx.font = `${px}px ui-monospace, Menlo, monospace`;
+    return [Math.max(1, Math.round(measureCtx.measureText("M").width * 100) / 100), Math.ceil(px * LINE)];
+  }
+  function measure() { [cellW, cellH] = cellSizeAt(termFontPx()); }
+
+  // cellsAt is the grid the pane area holds at a type size, in use or not: the
+  // agent grid is asked for in its own cells before the page has switched to them.
+  function cellsAt(px) {
+    const [cw, ch] = cellSizeAt(px);
+    const w = panesEl.clientWidth || window.innerWidth;
+    const h = panesEl.clientHeight || window.innerHeight;
+    return { cols: Math.max(20, Math.floor(w / cw)), rows: Math.max(6, Math.floor(h / ch)) };
   }
 
   // The grid is the size of the #panes container (chrome is real HTML around
   // it), so the server's layout rects map straight onto it.
-  function gridSize() {
-    const w = panesEl.clientWidth || window.innerWidth;
-    const h = panesEl.clientHeight || window.innerHeight;
-    cols = Math.max(20, Math.floor(w / cellW));
-    rows = Math.max(6, Math.floor(h / cellH));
-  }
+  function gridSize() { ({ cols, rows } = cellsAt(termFontPx())); }
 
   // setFontSize rescales the terminal type. cellW/cellH are read live by both
   // the layout math and draw(), so re-measuring, re-deriving the grid, and
@@ -328,6 +345,13 @@
     sendMsg({ t: "resize", cols, rows });
     if (layoutMsg) applyLayout(layoutMsg);
     toast(`font ${px}px`);
+  }
+
+  // zoomFont steps the terminal type that is on screen, the agent grid's while
+  // that is on and the workspace's otherwise. 0 resets it.
+  function zoomFont(delta) {
+    if (agentGrid) setGridFontSize(delta ? gridFontPx + delta : GRID_FONT_DEFAULT);
+    else setFontSize(delta ? FONT_PX + delta : FONT_DEFAULT);
   }
 
   // fontWheelStep turns a Ctrl+wheel delta into a whole font-size step, or 0
@@ -465,7 +489,7 @@
   // ASIDE_ZOOM_STEP percent. `at` is passed through to zoomTarget.
   function zoomStep(delta, at) {
     const t = zoomTarget(at);
-    if (!t) { setFontSize(delta ? FONT_PX + delta : FONT_DEFAULT); return; }
+    if (!t) { zoomFont(delta); return; }
     setAsideZoom(t, delta ? asideZooms[t].pct + delta * ASIDE_ZOOM_STEP : ASIDE_ZOOM_DEFAULT);
   }
 

@@ -47,7 +47,8 @@ type view struct {
 	// which declares no geometry and renders whatever the sizers settled on.
 	area layout.Rect
 	// visible is the pane set this window streams: its workspace's active tab's
-	// leaves, or just the focused pane when that tab is zoomed. The orch's
+	// leaves, or just the focused pane when that tab is zoomed, or the tiles of
+	// its agent grid when that is on. The orch's
 	// o.visible is the union of these (decision 6) — "is anyone looking".
 	visible map[uint32]bool
 	// title is the browser-tab title last sent to this window. The title is a
@@ -60,6 +61,13 @@ type view struct {
 	// have their own trail of places they have been, and walking one must not
 	// move the other. Lazily allocated by navHistoryFor; never persisted.
 	nav *app.NavHistory
+	// grid is the window's agent grid, nil unless it is on (agentgrid.go). The
+	// fields above keep describing the workspace underneath: ws is the focused
+	// tile's, and area is the ordinary grid the window goes back to.
+	grid *agentGrid
+	// gridWant is a grid this connection asked to open with, while no agent is
+	// known to put on it.
+	gridWant *gridWant
 }
 
 // --- resolving a view ---------------------------------------------------------
@@ -103,7 +111,11 @@ func (o *orch) viewOf(c *client) app.View {
 	if c == nil {
 		return app.View{}
 	}
-	return app.View{WorkspaceID: o.viewWS(c)}
+	v := app.View{WorkspaceID: o.viewWS(c)}
+	if c.view.grid != nil {
+		v.Pane = layout.PaneID(c.view.grid.focus)
+	}
+	return v
 }
 
 // primaryView is the most recently OS-focused sizer connection, falling back to
@@ -210,6 +222,9 @@ func (o *orch) setViewWorkspace(c *client, wsID string) {
 		_ = o.session.FocusWorkspace(wsID)
 		return
 	}
+	// Whoever sent it, a window being moved to a workspace is one that should
+	// now show it.
+	o.leaveAgentGrid(c)
 	c.view.ws = wsID
 	o.noteViewArea(c)
 	o.connsDirty = true // the Clients census carries each view's workspace
@@ -232,6 +247,11 @@ func (o *orch) setViewWorkspace(c *client, wsID string) {
 // zero area would collapse every pane in the workspace to nothing.
 func (o *orch) noteViewArea(c *client) {
 	if c == nil || c.viewer || c.view.area.Width == 0 || c.view.area.Height == 0 {
+		return
+	}
+	// A window with its agent grid on is showing tiles, not the workspace of the
+	// focused one, so it has nothing to say about that workspace's size.
+	if c.view.grid != nil {
 		return
 	}
 	o.wsArea[o.viewWS(c)] = c.view.area
@@ -258,8 +278,8 @@ func (o *orch) areaFor(wsID string) layout.Rect {
 	// focusOrder is most-recently-focused first, so the first match is the
 	// front-most window showing this workspace.
 	for _, c := range o.focusOrder {
-		if _, ok := o.conns[c]; !ok || c.viewer || !c.focused {
-			continue
+		if _, ok := o.conns[c]; !ok || c.viewer || !c.focused || c.view.grid != nil {
+			continue // a window on its agent grid is not showing the workspace
 		}
 		if c.view.area.Width == 0 || c.view.area.Height == 0 || o.viewWS(c) != wsID {
 			continue
@@ -283,7 +303,7 @@ func (o *orch) sharedSizerWorkspace(wsID string) bool {
 	var first layout.Rect
 	seen := false
 	for c := range o.conns {
-		if c.viewer || o.viewWS(c) != wsID {
+		if c.viewer || c.view.grid != nil || o.viewWS(c) != wsID {
 			continue
 		}
 		a := c.view.area

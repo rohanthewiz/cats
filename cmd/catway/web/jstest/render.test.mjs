@@ -101,7 +101,7 @@ const raf = (fn) => { frames.push(fn); };
 const flush = () => { while (frames.length) frames.shift()(); };
 
 const env = {
-  dpr: 1, cellW: CELL_W, cellH: CELL_H, FONT_PX: 13,
+  dpr: 1, cellW: CELL_W, cellH: CELL_H, agentGrid: null, termFontPx: () => 13,
   THEME_FG: 0xd6ddd6, THEME_BG: 0x1f2420,
   SEL_FILL: "rgba(88,204,140,0.30)", CM_CURSOR: "rgba(122,220,170,0.95)",
   SCROLL_THUMB: "rgba(122,220,170,0.6)", SCROLL_THUMB_IDLE: "rgba(255,255,255,0.25)",

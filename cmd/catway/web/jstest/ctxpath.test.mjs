@@ -29,7 +29,7 @@ const fns = loadFns({
   names: ["wsPathItems", "paneWsFor", "wsOf", "activeWorkspaceID", "tabMenuItems",
     "paneMenuItems", "wsMenuItems", "flagRowLabel", "flagMenuItems", "otherWorkspaces"],
   env: {
-    layoutMsg, panes, agentItems, paneInv,
+    layoutMsg, panes, agentItems, paneInv, agentGrid: null,
     multiHost: () => false,
     windowsOnWorkspace: () => 0,
     branchCopyText: () => "",

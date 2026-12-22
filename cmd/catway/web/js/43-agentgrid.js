@@ -1,0 +1,138 @@
+  // ---- Agent grid: up to eight running agents, tiled over the pane area ----
+  //
+  // The server decides which agents are on it, where each tile goes and how big
+  // its terminal is (cmd/catway/agentgrid.go). What reaches this page is an
+  // ordinary layout message whose panes happen to be the tiles, marked by its
+  // agent_grid field, so the panes are placed, painted, typed into and scrolled
+  // by the same code as ever. This part holds what is different:
+  //
+  //   the type size     the grid has its own, so eight terminals stay readable
+  //   the headers       workspace · agent · state, instead of path and branch
+  //   the toolbar item  on/off, and how many agents have no tile
+  //
+  // agentGrid (01-bootstrap.js) is the last layout's agent_grid, null when off.
+  // It changes only here, and only when a layout says so: pressing ⌘J asks, and
+  // the server's answer is what turns the grid on. That way catctl, a click on a
+  // workspace row and the last agent quitting all switch the page over by the one
+  // route.
+
+  // workspaceArea is the ordinary cell grid the server last heard from this
+  // window. While the agent grid is on, cols/rows are the grid's own, so this is
+  // what tells syncAgentGrid whether the window was resized in the meantime and
+  // the server needs to hear about it on the way out.
+  let workspaceArea = null;
+
+  // toggleAgentGrid asks for the grid to go on or off, and sends the cells of
+  // the mode it is switching to along with it. The two modes use different type
+  // sizes, so the same pixels are a different number of cells in each; reporting
+  // them with a resize after the layout came back would resize every terminal
+  // twice per press.
+  function toggleAgentGrid() {
+    const on = !agentGrid;
+    const area = cellsAt(on ? gridFontPx : FONT_PX);
+    if (!on) workspaceArea = area;
+    sendCmdAwait("agents.grid", { on, cols: area.cols, rows: area.rows }, (res) => {
+      if (!res.ok) toast(res.error || "the agent grid did not open", { ms: FAIL_TOAST_MS });
+    });
+  }
+
+  // syncAgentGrid takes a layout's word for whether the grid is on, before the
+  // layout is applied: placing the panes needs the right cell size.
+  function syncAgentGrid(msg) {
+    const was = agentGrid;
+    agentGrid = msg.agent_grid || null;
+    renderGridButton();
+    if (!was === !agentGrid) return;
+    if (copyModePane) exitCopyMode(); // its pane is about to change size, or go
+    document.body.classList.toggle("agentgrid", !!agentGrid);
+    if (agentGrid) workspaceArea = { cols, rows };
+    measure();
+    gridSize();
+    // What the server laid out against, versus what this window holds. They
+    // differ when the grid came on from somewhere that does not know this
+    // window's type size (catctl), or went off after the window was resized.
+    const theirs = agentGrid || workspaceArea;
+    if (theirs && (theirs.cols !== cols || theirs.rows !== rows)) sendMsg({ t: "resize", cols, rows });
+  }
+
+  // setGridFontSize is setFontSize for the grid. The size is remembered by this
+  // browser only: it is a fit of eight terminals to this screen, and would be the
+  // wrong one to carry to another.
+  function setGridFontSize(px) {
+    px = Math.min(FONT_MAX, Math.max(GRID_FONT_MIN, Math.round(px)));
+    if (px === gridFontPx) return;
+    gridFontPx = px;
+    try { localStorage.setItem(GRID_FONT_KEY, String(px)); } catch (e) { /* not persisted */ }
+    measure();
+    gridSize();
+    sendMsg({ t: "resize", cols, rows });
+    if (layoutMsg) refitLayout();
+    toast(`agent grid font ${px}px`);
+  }
+
+  // focusPane focuses a pane that is on screen, for the presses that do it on
+  // the way to something else. It returns false when the press should go no
+  // further: a tile whose workspace is locked can be watched and scrolled but
+  // not used, the same refusal its sidebar row gives.
+  function focusPane(p) {
+    if (!p.info || p.info.focused) return true;
+    if (agentGrid && wsLocked(wsOf(p.pub))) {
+      toast(wsName(wsOf(p.pub)) + " is locked — unlock it to reach this agent");
+      return false;
+    }
+    sendCmd("pane.focus", { pane: p.id });
+    return true;
+  }
+
+  // openTile leaves the grid for the agent's own workspace. The server reads
+  // zoom that way for a tile: the whole area it can have is its workspace.
+  function openTile(id) { sendCmd("pane.zoom", { pane: id }); }
+
+  // renderTileChrome fills a tile's header:
+  //
+  //   ● cats · claude opus 5 · blocked · Fix the flaky reaper test
+  //
+  // Which workspace, who, and what they need, in that order, since a tile is
+  // found by its project and visited for its state. The state comes from the
+  // agents rollup because that is where "done" (finished, not yet looked at) is
+  // known; the pane's own copy of the state only says idle. The path and branch
+  // are left to the hover of the workspace name: a tile is a quarter of the
+  // window wide, and the title is worth more of it.
+  function renderTileChrome(p, seg) {
+    const it = agentItems.find((a) => a.pane === p.id);
+    const st = it ? markerState(it) : "";
+    p.el.dataset.tile = st || "none"; // the header's tint, see 32-agentgrid.css
+    const dot = seg("adot " + stClass(st), "●");
+    if (dot) dot.title = st;
+    const id = wsOf(p.pub);
+    const ws = seg("pub", wsName(id) + (wsLocked(id) ? " 🔒" : ""), true);
+    if (ws) ws.title = [paneRef(p.pub, p.id), shortPath(p.cwd), p.branch].filter(Boolean).join(" · ");
+    const pflag = flagOf(p.info);
+    if (pflag) { const f = seg("pflag " + (FLAG_BY_KIND.has(pflag.kind) ? "fk-" + pflag.kind : "fk-custom"), flagGlyph(pflag)); f.title = flagTitle(pflag); }
+    if (p.exited !== null && p.exited !== undefined) seg("exited", "exited (" + p.exited + ")");
+    else if (it) {
+      seg("agent", agentLabel(it.agent, it.model));
+      seg("astate " + stClass(st), st === "blank" ? it.blank : st);
+    } else seg("astate st-unknown", "agent gone"); // held for a moment, or because it is being typed into
+    seg("ttl", p.title);
+  }
+
+  // renderTiles redraws every tile's header, for a rollup that moved a state.
+  function renderTiles() {
+    if (agentGrid) for (const p of panes.values()) renderChrome(p);
+  }
+
+  // renderGridButton shows the mode and, while it is on, the agents that did not
+  // get a tile. Amber means one of those is waiting on the user, which is the one
+  // thing about them that cannot wait for a tile to free up.
+  function renderGridButton() {
+    const more = agentGrid ? agentGrid.more || 0 : 0;
+    gridBtnEl.classList.toggle("on", !!agentGrid);
+    gridBtnEl.classList.toggle("blocked", !!(agentGrid && agentGrid.more_blocked));
+    gridBtnEl.querySelector(".n").textContent = more ? `+${more} more` : "";
+    gridBtnEl.title = (agentGrid ? "close the agent grid" : "agent grid — up to eight running agents at once") +
+      " (⌘J / Ctrl+Alt+J)" + (more ? ` — ${nOf(more, "more agent")} without a tile` +
+        (agentGrid.more_blocked ? ", at least one of them blocked" : "") + "; the sidebar lists them all" : "");
+  }
+
+  gridBtnEl.addEventListener("click", toggleAgentGrid);

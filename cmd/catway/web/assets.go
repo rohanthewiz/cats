@@ -83,6 +83,7 @@ var cssFiles = []string{
 	"29-runbooks.css",   // RUNBOOKS rows and the heading's re-read control
 	"30-peers.css",      // peers roster, the sync dialog, the sync report
 	"31-conns.css",      // the connections dialog behind the brand row's "n conns" link
+	"32-agentgrid.css",  // the agent grid's tiles and its toolbar item
 }
 
 // jsFiles is the front-end, in evaluation order. Order matters twice: `const`
@@ -134,6 +135,7 @@ var jsFiles = []string{
 	"40-record.js",     // the macro recorder's toolbar indicator and its dialogs
 	"41-runbooks.js",   // RUNBOOKS: the runbook.list section, its run gate and menu
 	"42-textsink.js",   // hidden textarea: dictation / IME / emoji text -> the focused pane
+	"43-agentgrid.js",  // the agent grid: its type size, tile headers and toolbar item
 	"43-conns.js",      // the brand row's "n conns" link and its connections dialog (census + pairing)
 	"43-peers.js",      // peers: the roster, the sync dialog and its report (peer.*)
 	"44-boot.js",       // toolbar wiring, then the three calls that start the app

@@ -55,6 +55,7 @@ const (
 	argRecordAction                // the four verbs runbook.record takes
 	argFlagKind                    // the named flag kinds, from internal/flags
 	argWsSetting                   // the workspace setting names set-ws takes (wsSettingKeys)
+	argOnOff                       // on|off
 )
 
 // usageErr reports malformed subcommand arguments; its message is the verb's
@@ -187,6 +188,7 @@ var subcommands = []subcommand{
 
 	// Misc.
 	{"agent", app.CmdAgentFocus, "agent <pane>", []argKind{argPane}, "reveal an agent's pane", buildPane},
+	{"agent-grid", app.CmdAgentGrid, "agent-grid [on|off]", []argKind{argOnOff}, "show the running agents tiled in the primary window (toggles by default)", buildAgentGrid},
 	{"themes", app.CmdThemeList, "themes", nil, "list available UI themes", noParams},
 	{"theme", app.CmdConfigSet, "theme <name>", []argKind{argTheme}, "switch the UI theme (clears color overrides)", buildTheme},
 	{"reload", app.CmdServerReloadConfig, "reload", nil, "reload server config", noParams},
@@ -869,6 +871,20 @@ func buildRecord(args []string) (json.RawMessage, error) {
 		return nil, usageErr{use}
 	}
 	return marshal(p)
+}
+
+// buildAgentGrid: agent-grid [on|off]. The cell grid the command can carry is
+// left out: it depends on the window's font, which only the window knows, and it
+// reports it once the grid is up.
+func buildAgentGrid(args []string) (json.RawMessage, error) {
+	if len(args) == 0 {
+		return marshal(app.AgentGridParams{})
+	}
+	if len(args) > 1 || (args[0] != "on" && args[0] != "off") {
+		return nil, usageErr{"agent-grid [on|off]"}
+	}
+	on := args[0] == "on"
+	return marshal(app.AgentGridParams{On: &on})
 }
 
 // buildWorkspace: ws <id>.

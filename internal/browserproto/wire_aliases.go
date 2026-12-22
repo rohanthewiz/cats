@@ -93,6 +93,10 @@ type (
 	OpenFileParams           = wire.OpenFileParams
 	OpenFileResult           = wire.OpenFileResult
 	OptPaneParams            = wire.OptPaneParams
+	AgentGridArea            = wire.AgentGridArea
+	AgentGridInfo            = wire.AgentGridInfo
+	AgentGridParams          = wire.AgentGridParams
+	AgentGridResult          = wire.AgentGridResult
 	OptTabParams             = wire.OptTabParams
 	PaneAgent                = wire.PaneAgent
 	PaneBranch               = wire.PaneBranch
@@ -229,6 +233,7 @@ const (
 	CmdLedgerOutput       = wire.CmdLedgerOutput
 	CmdNavBack            = wire.CmdNavBack
 	CmdNavForward         = wire.CmdNavForward
+	CmdAgentGrid          = wire.CmdAgentGrid
 	CmdPaneClose          = wire.CmdPaneClose
 	CmdPaneKeep           = wire.CmdPaneKeep
 	CmdPaneCycle          = wire.CmdPaneCycle

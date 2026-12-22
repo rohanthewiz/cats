@@ -63,6 +63,7 @@
     pluginSecEl.hidden = !toolPlugs.length;
     appendPluginBlocks(pluginListEl, toolPlugs, false, foc);
     refreshPaneList(); // pane rows take agent identity + state from the rollup
+    renderTiles();     // …and so do the agent grid's headers
   }
 
   // isAgentPlugin reports whether a plugin pane belongs in AGENTS. It must

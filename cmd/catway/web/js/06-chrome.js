@@ -23,11 +23,21 @@
     // keeps a pane with no title (or no repo, or no agent) from showing a run of
     // orphaned dots. Empty text drops the field and its separator together.
     let placed = 0;
-    const seg = (cls, text) => {
+    const seg = (cls, text, joined) => {
       if (!text) return null;
-      if (placed++) add("sep", "·");
+      if (placed++ && !joined) add("sep", "·"); // joined: continues the field before it
       return add(cls, text);
     };
+    const open = p.chrome.querySelector(".openbtn");
+    if (open) open.title = agentGrid ? "open in its workspace" : "toggle zoom";
+    if (agentGrid && !p.cm) {
+      // The ZOOM chip belongs to a zoomed tab, and a pane can come here from one.
+      const z = p.chrome.querySelector(".zoom");
+      if (z) z.remove();
+      renderTileChrome(p, seg);
+      return;
+    }
+    delete p.el.dataset.tile;
     seg("pub", paneRef(p.pub, p.id));
     // The user's flag, immediately after the handle and before anything the
     // terminal reports. It is the one field in this row nobody but the user put
