@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-096
+**Next ID:** N-099
 
 ## Open
 
@@ -51,6 +51,15 @@ window were dated by grepping every session doc.
   keeps the stored credential, or the desk advertising a stable name
   (mDNS/hostname) in the pairing link instead of an IP. Lives in
   `~/projs/go/cats-mobile`.
+
+- **N-098** · raised `2026-1222-0047-agent-grid` · value medium
+  Clicking a HISTORY row for a pane in another workspace looks like it does
+  not show that pane. `LedgerJump` (`cmd/catway/ledger.go`) calls
+  `Session.RevealPane`, which moves the session's active workspace, and
+  `applyModel` then points that back at the primary window's own workspace.
+  Nothing moves the window (`setViewWorkspace`). Found by reading the code,
+  so reproduce it first, with a window that has switched workspace at least
+  once.
 
 ## Validate
 
@@ -488,6 +497,18 @@ and `raised`.
   build at `08bee62` or later, the Fold's row should read in full,
   wrapping after a "·" if it needs to.
 
+- **N-096** · raised `2026-1222-0047-agent-grid` · value medium
+  Agent grid (cats `5783c68`) by hand, in a rebuilt Cats.app and in Chrome.
+  It has been checked in headless Chrome only, with stand-in agents:
+  - ⌘J reaches the page in Cats.app and in the user's Chrome (a chord the
+    host keeps is silent, as ⌘E was). Ctrl+Alt+J is the fallback;
+  - real agents (Claude Code, codex) at about 60 columns: readable, and
+    their scrollback is still sensible after the grid opens and closes;
+  - 10px is a good starting size on the user's screen, and ⌘+ / ⌘- from the
+    View menu changes the grid's font, not the workspace's;
+  - a grid left up on a second monitor while working in another window;
+  - the phone following a window whose grid is on.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -515,6 +536,11 @@ unchanged.
   documents it: `~/.gemini/tmp/<project>/chats/session-*.jsonl`, with
   `"type":"gemini"` records carrying `model` and `tokens`. A gemini entry would
   read the last such record for the pane's project.
+
+- **N-097** · raised `2026-1222-0047-agent-grid` · value low
+  Agent grid, left out of the first version on purpose: dragging tiles to
+  reorder them, choosing which agents are on it (past eight, the choice is by
+  need), and a grid on the phone.
 
 ## Non-goals
 
