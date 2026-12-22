@@ -7,6 +7,7 @@
   // by the same code as ever. This part holds what is different:
   //
   //   the type size     the grid has its own, so eight terminals stay readable
+  //   the frame         a yellow border: this is not the workspace's own content
   //   the headers       workspace · agent · state, instead of path and branch
   //   the toolbar item  on/off, and how many agents have no tile
   //
@@ -24,12 +25,12 @@
 
   // toggleAgentGrid asks for the grid to go on or off, and sends the cells of
   // the mode it is switching to along with it. The two modes use different type
-  // sizes, so the same pixels are a different number of cells in each; reporting
-  // them with a resize after the layout came back would resize every terminal
-  // twice per press.
+  // sizes, and the grid gives up a few pixels to its frame, so the same window is
+  // a different number of cells in each; reporting them with a resize after the
+  // layout came back would resize every terminal twice per press.
   function toggleAgentGrid() {
     const on = !agentGrid;
-    const area = cellsAt(on ? gridFontPx : FONT_PX);
+    const area = cellsAt(on ? gridFontPx : FONT_PX, on);
     if (!on) workspaceArea = area;
     sendCmdAwait("agents.grid", { on, cols: area.cols, rows: area.rows }, (res) => {
       if (!res.ok) toast(res.error || "the agent grid did not open", { ms: FAIL_TOAST_MS });

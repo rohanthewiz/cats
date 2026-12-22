@@ -1,8 +1,21 @@
   /* ---- Agent grid (agents.grid, js/43-agentgrid.js) ----
      body.agentgrid is on exactly while the panes are tiles. The tiles are
-     ordinary .pane boxes; this only adds what telling eight of them apart needs.
+     ordinary .pane boxes; this only adds what telling eight of them apart needs,
+     and what telling the grid apart from a workspace needs.
 
-     The rule between neighbours is an overlay rather than a border: .pane's
+     The frame is the second of those. The sidebar and the tab bar go on showing
+     a workspace while the grid is up, so without it a tile from another project
+     looks like a pane of that one. It goes round the pane area as a whole, since
+     it is the whole of it that is dropped in, and it is --warn (each theme's
+     amber or yellow) because the accent already means "focused" in here.
+
+     It is a real border, unlike the rule between tiles below. The tiles are
+     placed from #panes' padding edge, so they all start inside it and nothing is
+     covered: an overlay would sit on the top row's headers. What it costs is a
+     few pixels of terminal, which cellsAt (01-bootstrap.js) takes off the area. */
+  body.agentgrid #panes { border:var(--grid-frame, 4px) solid var(--warn, #e0b64e); }
+
+  /* The rule between neighbours is an overlay rather than a border: .pane's
      children are placed from its padding edge, so a border would push the canvas
      a pixel off the cell grid the server sized the terminal to. */
   body.agentgrid .pane::before { content:""; position:absolute; inset:0; z-index:1;

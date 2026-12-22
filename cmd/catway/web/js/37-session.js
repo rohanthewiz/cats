@@ -26,7 +26,7 @@
       // A page that had the agent grid up asks for it back, since the server
       // forgets a view with its socket. cols/rows/cell_* are the workspace's
       // either way; the grid's own cells go beside them.
-      const area = agentGrid ? cellsAt(FONT_PX) : { cols, rows };
+      const area = agentGrid ? cellsAt(FONT_PX, false) : { cols, rows };
       const [cw, ch] = cellSizeAt(FONT_PX);
       workspaceArea = area;
       sendMsg({ t: "init", v: PV, cols: area.cols, rows: area.rows, dpr,

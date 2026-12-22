@@ -143,6 +143,10 @@ has the same area, and no slot is left empty:
 └────┴────┴────┘    └──────┴───────┘      └───┴───┴───┴───┘
 ```
 
+A thick yellow border runs round the whole grid while it is up. The sidebar and
+the tab bar still show a workspace, and the border says that what is inside it is
+not that workspace's own panes.
+
 A tile is the agent's real terminal at the tile's size: click it and type. It
 focuses the pane in its own workspace too, as clicking its AGENTS row does. The
 header names the workspace, the agent and its state, and turns red for a blocked

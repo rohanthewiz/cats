@@ -2,15 +2,20 @@
 //
 // What is pinned is the part a mistake in would be quiet: who decides that the
 // grid is on (the layout, never the key press), that a toggle reports the cells
-// of the mode it is switching TO, that a resize is sent exactly when the server
+// of the mode it is switching TO (its type size, and the frame the grid wears and
+// a workspace does not), that a resize is sent exactly when the server
 // laid out for a different grid than this window has, and that a terminal bigger
 // than its tile is shrunk to fit rather than cut off.
 
 import { loadFns, eq, ok, has, lacks, report } from "./testutil.mjs";
 
 // The pane area: 1200x600 px, with a font whose cells are px*0.6 by px*1.25.
-const FONT = 14, GRID = 10;
-const cells = (px) => ({ cols: Math.floor(1200 / (px * 0.6)), rows: Math.floor(600 / Math.ceil(px * 1.25)) });
+// The grid's frame takes FRAME px off each side of it, a workspace has none. At
+// this width the frame costs at least a column at either type size, so leaving it
+// out of the grid's cells, or taking it off a workspace's, shows up as a mismatch.
+const FONT = 14, GRID = 10, FRAME = 4;
+const cells = (px, edges = px === GRID ? 2 * FRAME : 0) =>
+  ({ cols: Math.floor((1200 - edges) / (px * 0.6)), rows: Math.floor((600 - edges) / Math.ceil(px * 1.25)) });
 
 function world(o = {}) {
   const sent = [], cmds = [], toasts = [], classes = new Set();
@@ -18,11 +23,11 @@ function world(o = {}) {
   const cls = (set) => ({ toggle: (c, on) => { if (on) set.add(c); else set.delete(c); } });
   const env = {
     agentGrid: o.agentGrid || null, workspaceArea: null, copyModePane: null,
-    gridFontPx: GRID, FONT_PX: FONT, FAIL_TOAST_MS: 1,
+    gridFontPx: GRID, FONT_PX: FONT, GRID_FRAME: FRAME, FAIL_TOAST_MS: 1,
     cols: cells(FONT).cols, rows: cells(FONT).rows, cellW: 0, cellH: 0,
     LINE: 1.25,
     measureCtx: { set font(f) { this.px = parseInt(f, 10); }, measureText() { return { width: this.px * 0.6 }; } },
-    panesEl: { clientWidth: 1200, clientHeight: 600 }, window: {},
+    panesEl: { offsetWidth: 1200, offsetHeight: 600 }, window: {},
     document: { body: { classList: cls(classes) } },
     gridBtnEl: { classList: cls(btnClasses), querySelector: () => count, title: "" },
     sendMsg: (m) => sent.push(m),
@@ -68,6 +73,19 @@ function world(o = {}) {
   eq(toasts, ["no agents are running"], "a refusal is shown in the server's words");
 }
 
+// ---- the frame ----------------------------------------------------------------
+
+{
+  // Each mode is measured from the other one: a toggle and a reconnect both do.
+  const { f } = world();
+  const unframed = cells(GRID, 0), framed = cells(GRID);
+  ok(framed.cols < unframed.cols, "the frame costs the grid at least a column here");
+  eq(f.cellsAt(GRID, true), framed, "the grid's cells leave room for a frame that is not up yet");
+  f.syncAgentGrid({ agent_grid: { ...framed } });
+  eq(f.cellsAt(GRID), framed, "and are the same once it is");
+  eq(f.cellsAt(FONT, false), cells(FONT), "a workspace's cells are the whole area, even from the grid");
+}
+
 // ---- on and off from elsewhere ---------------------------------------------------
 
 {
@@ -88,7 +106,7 @@ function world(o = {}) {
   f.syncAgentGrid({});
   eq(sent, [], "left without a resize in between: nothing to report");
   f.syncAgentGrid({ agent_grid: { ...cells(GRID) } });
-  env.panesEl.clientWidth = 900; // the window was narrowed while the grid was up
+  env.panesEl.offsetWidth = 900; // the window was narrowed while the grid was up
   f.syncAgentGrid({});
   eq(sent, [{ t: "resize", cols: Math.floor(900 / (FONT * 0.6)), rows: cells(FONT).rows }],
     "resized in between: the workspace's new cells are reported on the way out");

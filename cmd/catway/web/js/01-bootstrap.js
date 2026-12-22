@@ -31,6 +31,12 @@
     if (stored >= GRID_FONT_MIN && stored <= FONT_MAX) gridFontPx = stored;
   } catch (e) { /* storage disabled — keep the default */ }
   function termFontPx() { return agentGrid ? gridFontPx : FONT_PX; }
+  // GRID_FRAME is the thickness, in px a side, of the yellow border the pane
+  // area wears while the grid is on (32-agentgrid.css). It lives here and is
+  // handed to the stylesheet, not the other way round, because it takes room
+  // from the terminals: cellsAt has to subtract it for a grid that is not up yet.
+  const GRID_FRAME = 4;
+  document.documentElement.style.setProperty("--grid-frame", GRID_FRAME + "px");
 
   // ---- Per-aside zoom ----
   // The two side columns — the left sidebar (#sidebar) and the right chat
@@ -312,10 +318,23 @@
 
   // cellsAt is the grid the pane area holds at a type size, in use or not: the
   // agent grid is asked for in its own cells before the page has switched to them.
-  function cellsAt(px) {
+  //
+  // framed says which mode the answer is for, and defaults to the one on screen.
+  // It is an argument because the grid's border narrows the area:
+  //
+  //   offsetWidth  ├──────────────────────────┤  the same in both modes
+  //   workspace    │ cells                    │  all of it
+  //   agent grid   ▌▌ cells                 ▐▐  less GRID_FRAME a side
+  //
+  // clientWidth would leave the border out by itself, but only the border that is
+  // there now. A toggle measures for the mode it is going to, so it would come
+  // out a column or a row wrong each way, and the correction would resize every
+  // terminal a second time.
+  function cellsAt(px, framed = !!agentGrid) {
     const [cw, ch] = cellSizeAt(px);
-    const w = panesEl.clientWidth || window.innerWidth;
-    const h = panesEl.clientHeight || window.innerHeight;
+    const edges = framed ? 2 * GRID_FRAME : 0;
+    const w = (panesEl.offsetWidth || window.innerWidth) - edges;
+    const h = (panesEl.offsetHeight || window.innerHeight) - edges;
     return { cols: Math.max(20, Math.floor(w / cw)), rows: Math.max(6, Math.floor(h / ch)) };
   }
 
