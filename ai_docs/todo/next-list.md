@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-099
+**Next ID:** N-103
 
 ## Open
 
@@ -60,6 +60,22 @@ window were dated by grepping every session doc.
   Nothing moves the window (`setViewWorkspace`). Found by reading the code,
   so reproduce it first, with a window that has switched workspace at least
   once.
+
+- **N-100** · raised `2026-1222-1108-phone-agent-grid` · value medium
+  On the phone, an agent opened from the roster shows "This pane is not on
+  screen at the desk" unless its tab is the one on screen there, and the way
+  round it is to follow its window from the Windows tab. A viewer's agent grid
+  (cats `c8c170a`) can stream any agent's pane without touching the desk, so
+  opening one could ask for it. The server picks a grid's tiles by need, so it
+  would need a way to be given the pane: today `Pane` naming one without a tile
+  is ignored. Lives in cats and `~/projs/go/cats-mobile`.
+
+- **N-101** · raised `2026-1222-1108-phone-agent-grid` · value low
+  In cats-mobile's unfolded layout in the browser, the empty detail side's
+  "Pick an agent or a plugin to watch its pane here." runs off the right edge
+  instead of wrapping (seen at 707×823, `detailPlaceholder` in
+  `app/layout.go`). Not looked at on a device. Lives in
+  `~/projs/go/cats-mobile`.
 
 ## Validate
 
@@ -509,6 +525,32 @@ and `raised`.
   - a grid left up on a second monitor while working in another window;
   - the phone following a window whose grid is on.
 
+- **N-099** · raised `2026-1222-1108-phone-agent-grid` · value medium
+  The phone's agent grid (cats-mobile `1b66a54`, cats `c8c170a`) on real
+  devices, with the desk and the app both rebuilt. Only headless Chrome has
+  drawn it:
+  - a tap anywhere on a tile opens that agent, the terminal text included
+    (it sits in two nested scrolls, which a native shell may let keep the
+    tap), and a sideways pan does not;
+  - the last lines of a tile are not cut off, at the default system text size
+    and at a large one, where they should be a short scroll away;
+  - 8 points is readable on the phone and on the Fold's cover screen;
+  - folding and unfolding goes between two and four tiles and keeps an open
+    agent and its half-typed reply; tabletop puts the rows either side of the
+    hinge;
+  - system back: opened agent, grid, roster, one step at a time;
+  - four busy agents do not make the phone sluggish or warm;
+  - a screen reader reads each tile as one button naming the agent and state.
+
+- **N-102** · raised `2026-1222-1108-phone-agent-grid` · value low
+  Four tests fail when the machine is busy and pass alone:
+  `TestSuperviseCathostGivesUpWhenTheBudgetIsSpent`,
+  `TestSuperviseGivesUpThenRestartsOnRequest` and
+  `TestStopEscalatesToSIGKILL` (`cmd/catapp`), and `TestLoginPATH`
+  (`internal/shellenv`). Seen with the untagged, race and jstest suites
+  running at once. They look timing-dependent, which has not been traced; if
+  so, make them wait on the event rather than a short delay.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -539,8 +581,10 @@ unchanged.
 
 - **N-097** · raised `2026-1222-0047-agent-grid` · value low
   Agent grid, left out of the first version on purpose: dragging tiles to
-  reorder them, choosing which agents are on it (past eight, the choice is by
-  need), and a grid on the phone.
+  reorder them, and choosing which agents are on it. The choice is by need once
+  there are more than fit, which is past eight at the desk but past two on a
+  phone, where there is no paging to the others either. The grid on the phone,
+  listed here at first, was built in `2026-1222-1108-phone-agent-grid`.
 
 ## Non-goals
 
