@@ -149,9 +149,12 @@ function world(o = {}) {
     { pane: 1, workspace: "w1", agent: "claude", model: "opus 5", state: "idle", seen: false },
     { pane: 2, workspace: "w2", agent: "codex", model: "", state: "blocked", seen: true },
   ];
+  const asked = [];
   const { renderTileChrome } = loadFns({
     files: ["43-agentgrid.js"], names: ["renderTileChrome"],
     env: {
+      // The shared control (06-chrome.js, prompts.test.mjs); here, only where it goes.
+      promptsSeg: (id, agent, seg) => { asked.push([id, agent]); seg("prompts", "prompts ▾"); },
       agentItems: items,
       markerState: (it) => it.state === "idle" && !it.seen ? "done" : it.state,
       stClass: (s) => "st-" + s, agentLabel: (a, m) => m ? a + " " + m : a,
@@ -167,10 +170,13 @@ function world(o = {}) {
     return [p.el.dataset.tile, out.join(" · ")];
   };
   eq(header({ id: 1, pub: "w1:p1", title: "Fix the reaper test" }),
-    ["done", "● · cats · claude opus 5 · done · Fix the reaper test"],
-    "workspace, agent, state, title; finished and unseen reads done");
-  eq(header({ id: 2, pub: "w2:p4" }), ["blocked", "● · ced 🔒 · codex · blocked"], "a locked workspace is marked");
+    ["done", "● · cats · claude opus 5 · done · prompts ▾ · Fix the reaper test"],
+    "workspace, agent, state, prompts, title; finished and unseen reads done");
+  eq(header({ id: 2, pub: "w2:p4" }), ["blocked", "● · ced 🔒 · codex · blocked · prompts ▾"],
+    "a locked workspace is marked, and its agent's prompts can still be read");
   eq(header({ id: 3, pub: "w1:p9", title: "zsh" })[1], "● · cats · agent gone · zsh", "a held tile says its agent left");
+  eq(header({ id: 1, pub: "w1:p1", exited: 0 })[1], "● · cats · exited (0)", "and an exited one that it exited");
+  eq(asked, [[1, "claude"], [2, "codex"]], "neither with an agent whose prompts could be listed");
 }
 
 // ---- a terminal bigger than its tile ----------------------------------------------------

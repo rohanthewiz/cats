@@ -56,4 +56,49 @@ eq(promptsMenuItems({ ok: true, data: { prompts: [] } }), [{ note: "no prompts y
 eq(promptsMenuItems({ ok: false, error: "unknown pane 9" }), [{ note: "could not read prompts: unknown pane 9" }], "a failure");
 eq(promptsMenuItems(null), [{ note: "could not read prompts: no answer" }], "no answer");
 
+// ---- the control itself, on a pane's header and on an agent grid tile's ------
+
+{
+  const sent = [], opened = [];
+  let answer;
+  const panes = new Map();
+  const { promptsSeg } = loadFns({
+    files: ["06-chrome.js"],
+    names: ["promptsSeg", "openPromptsMenu", "promptsMenuItems", "promptRowLabel"],
+    consts: ["PROMPTS_SHOWN", "PROMPT_ROW_CHARS"],
+    env: { panes, openCtx: (x, y, items) => opened.push([x, y, items]),
+      sendCmdAwait: (cmd, params, cb) => { sent.push([cmd, params]); answer = cb; } },
+  });
+  // draw rebuilds the header the way renderChrome does: every span is new, and
+  // the one before it is gone from the row.
+  const draw = (left) => {
+    const on = {};
+    const span = { on, addEventListener: (t, fn) => { on[t] = fn; },
+      getBoundingClientRect: () => ({ left, bottom: 20 }) };
+    promptsSeg(7, "claude", (cls, text) => { span.cls = cls; span.text = text; return span; });
+    panes.set(7, { chromeInfo: { querySelector: (sel) => (sel === "." + span.cls ? span : null) } });
+    return span;
+  };
+  const fire = (span, type, button = 0) => { let stopped = false; span.on[type]({ button, stopPropagation: () => { stopped = true; } }); return stopped; };
+  const reply = { ok: true, data: { prompts: [], note: "none" } };
+
+  const first = draw(100);
+  eq([first.text, first.title], ["prompts ▾", "recent prompts sent to claude"], "the control names its agent");
+  ok(fire(first, "dblclick"), "a double-click on it is not one on the header (rename; on a tile, leave the grid)");
+  fire(first, "mousedown", 2);
+  eq(sent, [], "a right-click is left to the pane's menu");
+  ok(fire(first, "mousedown"), "nor is a press on it one on the header (focus, drag)");
+  eq(sent, [["pane.prompts", { pane: 7, limit: 5 }]], "the press alone asks for that pane's prompts: a rebuilt header gets no click");
+  eq(opened, [], "and opens nothing until they arrive");
+
+  draw(140); // another agent's state moved while the read was out
+  answer(reply);
+  eq(opened, [[140, 22, [{ note: "none" }]]], "the menu opens under the control as it is now, not the one pressed");
+
+  fire(draw(100), "mousedown");
+  panes.delete(7);
+  answer(reply);
+  eq(opened.length, 1, "a pane that left the screen meanwhile opens nothing");
+}
+
 report("prompts");

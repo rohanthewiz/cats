@@ -152,6 +152,8 @@ focuses the pane in its own workspace too, as clicking its AGENTS row does. The
 header names the workspace, the agent and its state, and turns red for a blocked
 agent and blue for one that finished and has not been looked at. On the grid that
 means focused, since being on screen among seven others is not being looked at.
+**prompts ▾** in the header lists what that agent was last asked, as it does on
+any agent pane, without focusing the tile.
 
 * **Who is on it.** Every running agent, idle ones included. Past eight, blocked
   agents come first, then finished ones, working ones and idle ones, and the

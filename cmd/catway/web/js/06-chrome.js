@@ -120,23 +120,7 @@
         const ow = blank ? "" : originWord(p.agentOrigin);
         const os = seg("aorigin", ow);
         if (os) fillOrigin(os, ow, p.agentOriginAt);
-        // The agent's recent prompts, one click away (see openPromptsMenu).
-        // Drawn on every agent pane rather than only on the agents the server
-        // can read, because which agents those are is the server's table
-        // (modelResolvers) — an agent it cannot read answers with a note
-        // saying so, which is more use than a control that silently isn't
-        // there.
-        const ps = seg("prompts", "prompts ▾");
-        if (ps) {
-          ps.title = "recent prompts sent to " + p.agent;
-          // Same press discipline as the flag: the header's mousedown starts
-          // a focus + swap drag, which must not begin under an opening menu.
-          ps.addEventListener("mousedown", (e) => e.stopPropagation());
-          ps.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openPromptsMenu(p.id, ps);
-          });
-        }
+        promptsSeg(p.id, p.agent, seg);
       }
       if (p.exited !== null) {
         seg("exited", "exited (" + p.exited + ")");
@@ -183,12 +167,52 @@
   const PROMPTS_SHOWN = 5;
   const PROMPT_ROW_CHARS = 72;
 
-  function openPromptsMenu(id, anchor) {
+  // promptsSeg places the control in a header. Both headers draw it through
+  // here, a pane's own (renderChrome) and an agent grid tile's
+  // (renderTileChrome, 43-agentgrid.js), so the two cannot drift apart; seg is
+  // the caller's, which is what puts the separator in front of it.
+  //
+  // It is drawn for every agent rather than only for the agents the server can
+  // read, because which agents those are is the server's table (modelResolvers)
+  // — an agent it cannot read answers with a note saying so, which is more use
+  // than a control that silently isn't there.
+  function promptsSeg(id, agent, seg) {
+    const ps = seg("prompts", "prompts ▾");
+    if (!ps) return;
+    ps.title = "recent prompts sent to " + agent;
+    // It opens on the press, as a native dropdown does, and not on the click.
+    // A working agent retitles itself all the time and each title rebuilds the
+    // header; when that falls between press and release, the span that took the
+    // press is gone and the browser sends no click at all:
+    //
+    //   mousedown ──── header rebuilt ──── mouseup      (no click: a dead press)
+    //
+    // A press is a tenth of a second, so that is one in ten on an agent that
+    // retitles every second, and worse on a grid of eight.
+    //
+    // As with the flag, the press stops here: the header's own mousedown starts
+    // a focus + swap drag, which must not begin under an opening menu. The
+    // double-click is held back too, or a quick second press would also mean what
+    // it means on the header: rename the pane, or on a tile leave the grid.
+    ps.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+      if (e.button === 0) openPromptsMenu(id); // the right button has its own menu
+    });
+    ps.addEventListener("dblclick", (e) => e.stopPropagation());
+  }
+
+  function openPromptsMenu(id) {
     sendCmdAwait("pane.prompts", { pane: id, limit: PROMPTS_SHOWN }, (res) => {
-      // The answer is asynchronous: the pane may have closed, or the header
-      // been re-rendered, while the read was out. A detached anchor has no
-      // position worth opening at.
-      if (!anchor.isConnected) return;
+      // The answer is asynchronous, so the control is looked up now rather than
+      // held on to from the press. A header is rebuilt whole by every title or
+      // state change, and on the agent grid by every rollup, which any of the
+      // eight agents can cause: a held span is often detached by the time the
+      // read is back, and the menu would then not open, for no visible reason.
+      // No control to be found means the pane closed, or left the screen, and
+      // there is nowhere to open at.
+      const p = panes.get(id);
+      const anchor = p && p.chromeInfo.querySelector(".prompts");
+      if (!anchor) return;
       const r = anchor.getBoundingClientRect();
       openCtx(r.left, r.bottom + 2, promptsMenuItems(res));
     });
