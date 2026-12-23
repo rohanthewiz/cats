@@ -42,13 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-101** · raised `2026-1222-1108-phone-agent-grid` · value low
-  In cats-mobile's unfolded layout in the browser, the empty detail side's
-  "Pick an agent or a plugin to watch its pane here." runs off the right edge
-  instead of wrapping (seen at 707×823, `detailPlaceholder` in
-  `app/layout.go`). Not looked at on a device. Lives in
-  `~/projs/go/cats-mobile`.
-
 ## Validate
 
 Items whose remaining work is purely testing: hand checks in a real terminal
@@ -582,6 +575,17 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-101** · raised `2026-1222-1108-phone-agent-grid` ·
+  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  Two causes, both in cats-mobile. `emptyNote` was 100% wide with padding on
+  the same node, which in a browser is 48px wider than its parent; the padding
+  is on a box inside now, for every empty note. And the preview page drew the
+  app in a 390px phone frame while the app laid out for the whole window, so
+  the unfolded layout was squeezed into a phone; it has the window now.
+  Measured in headless Chrome at 369, 707 and 1280 wide: the text wraps and is
+  centred in its side. A test walks three screens for the pattern. Not looked
+  at on a device, where the note is nested one box deeper.
 
 - **N-100** · raised `2026-1222-1108-phone-agent-grid` ·
   closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
