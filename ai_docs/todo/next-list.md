@@ -577,7 +577,7 @@ Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
 
 - **N-101** · raised `2026-1222-1108-phone-agent-grid` ·
-  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`.
   Two causes, both in cats-mobile. `emptyNote` was 100% wide with padding on
   the same node, which in a browser is 48px wider than its parent; the padding
   is on a box inside now, for every empty note. And the preview page drew the
@@ -588,7 +588,7 @@ so they are not carried.
   at on a device, where the note is nested one box deeper.
 
 - **N-100** · raised `2026-1222-1108-phone-agent-grid` ·
-  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`.
   A pane opened on the phone is streamed wherever it is, agent or not. On the
   wire it is the viewer's own grid, asked for one tile and naming the pane:
   `Pane` from a viewer is now given a tile when it has none (the least needed
@@ -602,7 +602,7 @@ so they are not carried.
   phone itself is part of N-099.
 
 - **N-102** · raised `2026-1222-1108-phone-agent-grid` ·
-  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`.
   They were timing-dependent. The two supervisor tests took "still running
   150ms after it started" for "up", which a script about to `exit 3` also is
   on a busy machine. `TestStopEscalatesToSIGKILL` gave a trap 200ms to
@@ -614,7 +614,7 @@ so they are not carried.
   suites now pass when run at once.
 
 - **N-098** · raised `2026-1222-0047-agent-grid` ·
-  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`.
   Reproduced first: from a window that had switched workspace, clicking a
   HISTORY row for a pane in another one was acknowledged and changed nothing.
   `ledgerJump` now moves the window the row was clicked in, as `agent.focus`
@@ -625,7 +625,7 @@ so they are not carried.
   the same clicks in headless Chrome on a build without it and one with it.
 
 - **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` ·
-  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`
+  closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`
   (cats-mobile `bd0837d`). Of the two options, the "edit address" one: More
   has an **Edit address** row for the active desk, which keeps the credential
   and the certificate pin and dials the new address at once. Another machine
