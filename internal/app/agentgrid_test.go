@@ -156,3 +156,51 @@ func TestAgentSlotsCap(t *testing.T) {
 		}
 	}
 }
+
+// A pane asked for by name has a tile, agent or not, for exactly as long as it
+// is asked for.
+func TestAgentSlotsGiveANamedPaneATile(t *testing.T) {
+	now := time.Now()
+	agents := gridAgents(1, 2, 3)
+	agents[2].State = "blocked"
+
+	// Alone: it is chosen over the agent that needs the user most.
+	s := AgentSlots{Max: 1}
+	s.Sync(agents, anyPane, 2, now)
+	wantPanes(t, &s, 2)
+	if s.More != 2 || !s.MoreBlocked {
+		t.Fatalf("more = %d blocked=%v, want the other two counted", s.More, s.MoreBlocked)
+	}
+	s.Sync(agents, anyPane, 1, now)
+	wantPanes(t, &s, 1)
+
+	// Pane 9 runs no agent. It is not waiting on a restart, so nothing is timed.
+	changed, recheck := s.Sync(agents, anyPane, 9, now)
+	if !changed || recheck != 0 {
+		t.Fatalf("changed=%v recheck=%v, want a tile with no timer", changed, recheck)
+	}
+	wantPanes(t, &s, 9)
+	s.Sync(agents, anyPane, 0, now)
+	wantPanes(t, &s, 3) // let go: at once, and to the neediest
+
+	// On a full grid it takes the least needed place, and leaves the others.
+	s = AgentSlots{Max: 2}
+	s.Sync(agents, anyPane, 0, now)
+	wantPanes(t, &s, 1, 3)
+	s.Sync(agents, anyPane, 2, now)
+	wantPanes(t, &s, 3, 2)
+
+	// A grid that opens with one is in session order all the same, with a pane
+	// that has no place in that order last.
+	s = AgentSlots{}
+	s.Sync(agents, anyPane, 2, now)
+	wantPanes(t, &s, 1, 2, 3)
+	s = AgentSlots{}
+	s.Sync(agents, anyPane, 9, now)
+	wantPanes(t, &s, 1, 2, 3, 9)
+
+	// A pane that is not there gets nothing.
+	s = AgentSlots{Max: 1}
+	s.Sync(nil, func(uint32) bool { return false }, 9, now)
+	wantPanes(t, &s)
+}

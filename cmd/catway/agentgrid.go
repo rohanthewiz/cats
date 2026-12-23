@@ -55,6 +55,10 @@ import (
 //
 // Staying up when it is empty is what lets the phone treat the grid as its own
 // screen: on is on until it says otherwise, across a catway restart as well.
+//
+// The tile a viewer opens need not have been on its grid, or run an agent at
+// all (wire.CapViewerPane). Naming a pane gives it a tile, so a grid of one tile
+// that names its pane is how a phone reads a pane the desk is not showing.
 
 // agentGrid is the state of one window's grid while it is on.
 type agentGrid struct {
@@ -273,6 +277,14 @@ func (o *orch) gridAgents() []app.GridAgent {
 	return out
 }
 
+// paneTileable reports whether a pane can be on a grid at all: it is still in
+// the session, in a workspace that is awake. A sleeping workspace's panes have no
+// terminal behind them.
+func (o *orch) paneTileable(pid uint32) bool {
+	ws := o.session.PaneWorkspace(layout.PaneID(pid))
+	return ws != nil && !ws.Asleep
+}
+
 // syncAgentGrid reconciles one window's grid with the running agents. tiles
 // reports that the set or order of tiles changed (sizes and frames follow),
 // info that only what the layout says about the rest did.
@@ -282,17 +294,16 @@ func (o *orch) gridAgents() []app.GridAgent {
 func (o *orch) syncAgentGrid(c *client) (tiles, info bool) {
 	g := c.view.grid
 	// The tile being typed into outlives its agent, but not its shell: an exited
-	// pane takes no input, so there is nobody to take it away from.
+	// pane takes no input, so there is nobody to take it away from. A viewer has
+	// its tile open to read, and the last screen of a program that exited is
+	// often what it came for, so there only the pane going away ends it.
 	keep := g.focus
-	if rt := o.panes[keep]; rt == nil || rt.exited != nil {
+	if rt := o.panes[keep]; !c.viewer && (rt == nil || rt.exited != nil) {
 		keep = 0
 	}
 	more, blocked := g.slots.More, g.slots.MoreBlocked
 	at := g.slots.Index(g.focus)
-	tiles, wait := g.slots.Sync(o.gridAgents(), func(pid uint32) bool {
-		ws := o.session.PaneWorkspace(layout.PaneID(pid))
-		return ws != nil && !ws.Asleep
-	}, keep, time.Now())
+	tiles, wait := g.slots.Sync(o.gridAgents(), o.paneTileable, keep, time.Now())
 
 	if g.recheck != nil {
 		g.recheck.Stop()
@@ -409,13 +420,18 @@ func (o *orch) armGridWant(c *client) {
 // running. tiles caps how many there are (AgentSlots.Max). focus is the tile to
 // start on, for a window getting its grid back; otherwise it is the agent the
 // window was already typing to, or the first one. A viewer's opens with no agents
-// too, and on no tile unless it names one. The caller applies the model.
+// too, and on no tile unless it names a pane, which then has one. The caller
+// applies the model.
 func (o *orch) openAgentGrid(c *client, area layout.Rect, tiles int, focus uint32) bool {
 	wsID := o.viewWS(c)
 	pane, _ := o.session.FocusedPaneIn(wsID)
 	g := &agentGrid{area: area, ws: wsID, pane: pane}
 	g.slots.Max = tiles
-	g.slots.Sync(o.gridAgents(), func(uint32) bool { return true }, 0, time.Now())
+	named := uint32(0)
+	if c.viewer {
+		named = focus // a window's focus is only a preference among the agents
+	}
+	g.slots.Sync(o.gridAgents(), o.paneTileable, named, time.Now())
 	if c.viewer {
 		g.area = layout.Rect{} // it declares no geometry, whatever it sent
 		if g.slots.Index(focus) >= 0 {
@@ -563,6 +579,10 @@ func (o *orch) setAgentGrid(c *client, r app.Responder, p app.AgentGridParams) {
 // setViewerGrid is agents.grid from a viewer. The call states the whole of what
 // the phone is showing (on, how many tiles, which one is open), so a phone that
 // was folded and then tapped twice in a row converges on the last of them.
+//
+// The pane it has open is given a tile by applyModel's sync if it has none. One
+// that is not there to be shown leaves nothing open, and is not an error: the
+// phone's roster is always a moment behind the session.
 func (o *orch) setViewerGrid(c *client, on bool, p app.AgentGridParams) {
 	g := c.view.grid
 	switch {
@@ -573,10 +593,17 @@ func (o *orch) setViewerGrid(c *client, on bool, p app.AgentGridParams) {
 	case g == nil:
 		o.openAgentGrid(c, layout.Rect{}, p.Max, p.Pane)
 	default:
+		if p.Max > 1 && g.slots.Max == 1 {
+			// The phone was reading one pane and now wants the agents side by
+			// side. Tiles keep their places once they have them, but a lone tile
+			// never had one, so this grid opens in session order like any other
+			// and not with that pane first.
+			g.slots = app.AgentSlots{}
+		}
 		if p.Max > 0 {
 			g.slots.Max = p.Max
 		}
-		g.focus = p.Pane // applyModel's sync drops it again if it has no tile
+		g.focus = p.Pane
 	}
 	o.applyModel()
 }

@@ -54,7 +54,9 @@ func gridRank(a GridAgent) int {
 //
 // Tiles are stable. An agent keeps its slot for as long as it runs, a new agent
 // takes a free slot at the end, and a slot that empties while others are
-// waiting is handed to one of them where it is.
+// waiting is handed to one of them where it is. The one exception is a pane the
+// user asks for by name (Sync's keep), which takes the least needed tile when
+// none is free.
 type AgentSlots struct {
 	// Max caps the tiles below AgentGridMax; zero is AgentGridMax. It may change
 	// between Syncs (a foldable phone opened or shut).
@@ -122,6 +124,20 @@ func (s *AgentSlots) shrink(agents []GridAgent, keep uint32) {
 	s.slots = slices.DeleteFunc(s.slots, func(sl agentSlot) bool { return slices.Contains(drop, sl) })
 }
 
+// admit gives a pane that was asked for by name a tile, if it has none. It may
+// put the grid one over its limit, which shrink then settles by the rule it
+// always uses, so the caller runs that next.
+//
+// The pane need not run an agent: a plugin's pane can be read from a phone like
+// any other. The hold is spent from the start, because the hold is for an agent
+// that has just quit, and this one may never have had one. Such a tile is there
+// for as long as it is asked for and not three seconds longer.
+func (s *AgentSlots) admit(pane uint32, now time.Time) {
+	if s.Index(pane) < 0 {
+		s.slots = append(s.slots, agentSlot{pane: pane, goneAt: now.Add(-AgentGridHold)})
+	}
+}
+
 // Sync reconciles the slots with the agents running now.
 //
 // agents is every running agent, in session order (workspace, tab, layout).
@@ -130,13 +146,18 @@ func (s *AgentSlots) shrink(agents []GridAgent, keep uint32) {
 // and goes at once. keep is the pane being typed into, 0 for none; its tile is
 // held for as long as that is true. An agent that quits leaves a shell prompt
 // behind, and taking the tile away from under somebody typing at it would hand
-// their keystrokes to whichever agent got the focus next.
+// their keystrokes to whichever agent got the focus next. A keep with no tile is
+// given one. In a window the focus is always on a tile, so that is only ever a
+// viewer naming the pane it has opened.
 //
 // It reports whether the tiles changed, and when to call again for a tile that
 // is being held (0 = nothing is waiting on time).
 func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uint32, now time.Time) (changed bool, recheck time.Duration) {
 	before := s.Panes()
-	s.shrink(agents, keep) // first, so that a dropped agent is counted as waiting
+	if keep != 0 && exists(keep) {
+		s.admit(keep, now)
+	}
+	s.shrink(agents, keep) // before the count, so that a dropped agent is in it
 	running := make(map[uint32]bool, len(agents))
 	for _, a := range agents {
 		running[a.Pane] = true
@@ -190,13 +211,20 @@ func (s *AgentSlots) Sync(agents []GridAgent, exists func(uint32) bool, keep uin
 	waiting = waiting[n:]
 
 	// A grid that is just opening has no places to keep yet, so it opens in
-	// session order: the same order the sidebar lists the agents in.
+	// session order: the same order the sidebar lists the agents in. A pane that
+	// was asked for and runs no agent has no place in that order, and goes last.
 	if len(before) == 0 {
 		order := make(map[uint32]int, len(agents))
 		for i, a := range agents {
 			order[a.Pane] = i
 		}
-		slices.SortFunc(kept, func(a, b agentSlot) int { return order[a.pane] - order[b.pane] })
+		at := func(sl agentSlot) int {
+			if i, ok := order[sl.pane]; ok {
+				return i
+			}
+			return len(agents)
+		}
+		slices.SortStableFunc(kept, func(a, b agentSlot) int { return at(a) - at(b) })
 	}
 
 	s.slots = kept

@@ -719,10 +719,12 @@ type SwapWithParams struct {
 // A viewer's grid (CapViewerGrid) only chooses what the viewer is streamed. It
 // sizes nothing, moves no focus, and stays on until it is turned off, with no
 // tiles while no agent is running; so Cols and Rows are ignored from one. Pane is
-// for a viewer alone: the tile it has opened to read, 0 for none, stated on every
+// for a viewer alone: the pane it has opened to read, 0 for none, stated on every
 // call. It is how an agent that finished counts as seen from a phone, and keeps
 // the tile for as long as it is open. A window says the same with pane.focus,
-// which from a viewer would move the focus at the desk.
+// which from a viewer would move the focus at the desk. On a server with
+// CapViewerPane it may be any pane, agent or not: one without a tile is given
+// one, in place of the agent that needs the user least when there is no room.
 type AgentGridParams struct {
 	On   *bool  `json:"on,omitempty"`
 	Cols uint16 `json:"cols,omitempty"`

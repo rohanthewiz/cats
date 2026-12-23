@@ -929,9 +929,16 @@ A **viewer** (the phone) may send it too, to a server that advertises
 resized, no focus moves, and the workspace it follows stays as it was. It is not
 refused for want of agents and does not close when the last one quits: it stays
 on, empty if need be, until the viewer turns it off. Each call states the whole of
-it: `max`, and `pane`, the tile the viewer has opened to read (absent for none).
+it: `max`, and `pane`, the pane the viewer has opened to read (absent for none).
 The opened tile is the one whose agent counts as looked at when it finishes, and
 it stays while it is open even if its agent quits.
+
+With `viewer.pane` advertised as well, `pane` may name any pane in the session,
+whether or not it runs an agent, and it is given a tile if it has none. So
+`{"on": true, "max": 1, "pane": 12}` streams a viewer pane 12 and nothing else,
+though no window at the desk is showing it. A pane that is closed, or in a
+sleeping workspace, is ignored. A server without `viewer.pane` ignores one that
+is not a tile already.
 
 While a window's grid is on, a few commands **sent by that window** mean
 something else (a viewer's mean what they always do):

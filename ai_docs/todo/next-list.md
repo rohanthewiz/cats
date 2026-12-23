@@ -42,15 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-100** · raised `2026-1222-1108-phone-agent-grid` · value medium
-  On the phone, an agent opened from the roster shows "This pane is not on
-  screen at the desk" unless its tab is the one on screen there, and the way
-  round it is to follow its window from the Windows tab. A viewer's agent grid
-  (cats `c8c170a`) can stream any agent's pane without touching the desk, so
-  opening one could ask for it. The server picks a grid's tiles by need, so it
-  would need a way to be given the pane: today `Pane` naming one without a tile
-  is ignored. Lives in cats and `~/projs/go/cats-mobile`.
-
 - **N-101** · raised `2026-1222-1108-phone-agent-grid` · value low
   In cats-mobile's unfolded layout in the browser, the empty detail side's
   "Pick an agent or a plugin to watch its pane here." runs off the right edge
@@ -525,6 +516,8 @@ and `raised`.
   - (N-094, cats-mobile `bd0837d`) More → **Edit address**: the URL keyboard
     comes up without covering the field or **Save and connect**, and with the
     desk on a new IP, typing just the IP reconnects without pairing.
+  - (N-100) an agent opened from the roster is live with the desk on another
+    workspace, the desk does not move, and a reply reaches it.
 
 ## Roadmap
 
@@ -589,6 +582,20 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-100** · raised `2026-1222-1108-phone-agent-grid` ·
+  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  A pane opened on the phone is streamed wherever it is, agent or not. On the
+  wire it is the viewer's own grid, asked for one tile and naming the pane:
+  `Pane` from a viewer is now given a tile when it has none (the least needed
+  agent's, if all are taken), and a server says it does this with the new
+  capability `viewer.pane`. The phone does not ask an older desk, which would
+  answer with an agent of its own choosing. The desk's terminals, focus and
+  title stay as they were. Tests on both sides, each failing without its half.
+  Checked live with a scratch desk and the browser build: two agents in
+  workspaces no window showed ticked on the phone while `catctl panes` and the
+  desk's page stayed the same, and a pane closed under the reader said so. The
+  phone itself is part of N-099.
 
 - **N-102** · raised `2026-1222-1108-phone-agent-grid` ·
   closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.

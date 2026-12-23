@@ -40,11 +40,17 @@ const (
 	// and ignores the Init field in silence, so a phone needs to know before it
 	// offers the grid at all.
 	CapViewerGrid = "viewer.grid"
+	// CapViewerPane: AgentGridParams.Pane from a viewer may name any pane in the
+	// session, and it is given a tile if it has none. With Max 1 that is a
+	// viewer reading one pane, wherever it is, with nothing changed at the desk.
+	// A server without it ignores a pane that is not a tile already, and a grid
+	// of one is then the neediest agent instead of the pane that was asked for.
+	CapViewerPane = "viewer.pane"
 )
 
 // serverCaps is what this server advertises. Unexported so a caller cannot
 // mutate the advertised set through the shared backing array.
-var serverCaps = []string{CapViewer, CapKeyPane, CapClients, CapChat, CapWindow, CapViewerGrid}
+var serverCaps = []string{CapViewer, CapKeyPane, CapClients, CapChat, CapWindow, CapViewerGrid, CapViewerPane}
 
 // Welcome is the server's reply to Init. A version mismatch or rejection sets
 // Error and the server closes the socket; otherwise the server immediately

@@ -2795,9 +2795,17 @@ func (o *orch) appTitle() string { return o.titleFor(nil) }
 // single shared title is wrong in both of them — and the browser tab strip (or
 // the Mac window's title bar) is precisely where you look to tell two windows
 // apart.
+//
+// A viewer is told the title of the window it looks through, whatever it has
+// open itself. It uses this one to say which desk window that is, and the panes
+// it opens each come with a title of their own.
 func (o *orch) titleFor(c *client) string {
 	wsID := o.viewWS(c)
-	if id, ok := o.focusedFor(c); ok {
+	id, ok := o.focusedFor(c)
+	if c != nil && c.viewer {
+		id, ok = o.session.FocusedPaneIn(wsID)
+	}
+	if ok {
 		if t := o.effectiveTitle(uint32(id)); t != "" {
 			return t
 		}

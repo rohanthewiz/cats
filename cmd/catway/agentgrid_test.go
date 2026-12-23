@@ -50,6 +50,13 @@ func gridOrch(t *testing.T, n int) (o *orch, home string, workspaces []string, a
 	for _, pid := range agents {
 		setAgent(o, pid, "claude", "working")
 	}
+	// Agents in equal need are ranked by whose state changed last, in
+	// milliseconds. These start together, whatever the machine is doing, so that
+	// the session's order decides and a test can name the tiles it expects.
+	started := time.Now()
+	for _, pid := range agents {
+		o.panes[pid].stateAt = started
+	}
 	return o, home, workspaces, agents
 }
 
@@ -626,10 +633,96 @@ func TestViewerGridOpenedTile(t *testing.T) {
 		t.Fatal("the tile being read went away with its agent")
 	}
 
-	// A pane with no tile opens nothing.
+	// A pane that does not exist opens nothing.
 	phoneGrid(t, o, phone, true, 2, 9999)
 	if phone.view.grid.focus != 0 {
 		t.Fatalf("focus = %d, want none", phone.view.grid.focus)
+	}
+}
+
+// A phone reads a pane the desk is not showing by asking for a grid of just that
+// one. It need not run an agent, and the desk cannot tell.
+func TestViewerReadsAnyPane(t *testing.T) {
+	o, home, workspaces, agents := gridOrch(t, 3)
+	for pid, rt := range o.panes {
+		rt.title = fmt.Sprintf("pane %d", pid)
+	}
+	desk := openWindow(o, home, 200, 60)
+	phone := openPhone(o, nil)
+	drain(phone)
+	wasSizes, wasFocus, wasTitle := sizes(o), focusedPanes(o), phone.view.title
+
+	only := func(when string, pane uint32) {
+		t.Helper()
+		l := lastLayout(t, phone)
+		if l == nil || !slices.Equal(layoutPanes(l), []uint32{pane}) || len(phone.view.visible) != 1 || !phone.view.visible[pane] {
+			t.Fatalf("%s: phone has %+v and streams %v, want pane %d alone", when, l, phone.view.visible, pane)
+		}
+		if phone.view.grid.focus != pane {
+			t.Errorf("%s: open pane = %d, want %d", when, phone.view.grid.focus, pane)
+		}
+		if desk.view.visible[pane] || !maps.Equal(sizes(o), wasSizes) || !maps.Equal(focusedPanes(o), wasFocus) {
+			t.Errorf("%s: the desk changed: visible %v, sizes %v, focus %v", when, desk.view.visible, sizes(o), focusedPanes(o))
+		}
+		// The title says which desk window the phone looks through, still.
+		if phone.view.title != wasTitle {
+			t.Errorf("%s: phone title %q, was %q", when, phone.view.title, wasTitle)
+		}
+	}
+
+	// The last agent, which is not the one the server would have picked.
+	setAgent(o, agents[0], "claude", "blocked")
+	phoneGrid(t, o, phone, true, 1, agents[2])
+	only("an agent", agents[2])
+	setAgent(o, agents[2], "claude", "idle")
+	if o.panes[agents[2]].unseen {
+		t.Error("an agent that finished in front of the phone's reader is unseen")
+	}
+
+	phoneGrid(t, o, phone, true, 1, agents[1])
+	only("another", agents[1])
+
+	// No agent there any more, and then no program either: still being read.
+	setAgent(o, agents[1], "", "")
+	phone.view.grid.slots.Sync(nil, o.paneTileable, agents[1], time.Now().Add(time.Hour))
+	o.applyModel()
+	only("a pane with no agent", agents[1])
+	o.panes[agents[1]].exited = new(int)
+	o.applyModel()
+	only("an exited pane", agents[1])
+
+	// Back to the agents side by side, which open in their own order.
+	o.panes[agents[1]].exited = nil
+	setAgent(o, agents[1], "claude", "working")
+	phoneGrid(t, o, phone, true, 1, agents[2])
+	phoneGrid(t, o, phone, true, 4, 0)
+	if got := layoutPanes(lastLayout(t, phone)); !slices.Equal(got, agents) {
+		t.Errorf("grid from an open pane: tiles %v, want %v", got, agents)
+	}
+
+	// The pane closes while it is being read.
+	phoneGrid(t, o, phone, true, 1, agents[2])
+	o.handleCmd(desk, cmd(t, "", browserproto.CmdWorkspaceClose, browserproto.WorkspaceParams{ID: workspaces[2]}))
+	if phone.view.grid == nil || phone.view.grid.focus != 0 || phone.view.visible[agents[2]] {
+		t.Errorf("after the pane closed: grid = %+v, streaming %v", phone.view.grid, phone.view.visible)
+	}
+}
+
+// The handshake may name such a pane too, so that a dropped socket comes back to
+// it, and after a catway restart it does so before any agent is known.
+func TestViewerReconnectsToAnyPane(t *testing.T) {
+	o, home, _, agents := gridOrch(t, 3)
+	openWindow(o, home, 200, 60)
+	for _, pid := range agents {
+		setAgent(o, pid, "", "")
+	}
+	phone := openPhone(o, &browserproto.AgentGridArea{Max: 1, Pane: agents[2]})
+	if l := lastLayout(t, phone); !slices.Equal(layoutPanes(l), agents[2:]) || phone.view.grid.focus != agents[2] {
+		t.Fatalf("layout = %+v, want pane %d open", l, agents[2])
+	}
+	gone := openPhone(o, &browserproto.AgentGridArea{Max: 1, Pane: 9999})
+	if l := lastLayout(t, gone); len(l.Panes) != 0 || gone.view.grid.focus != 0 {
+		t.Fatalf("a pane that is gone: %+v, want nothing open", l)
 	}
 }
 
