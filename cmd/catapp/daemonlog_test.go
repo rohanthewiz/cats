@@ -115,7 +115,7 @@ func TestWatcherRecordsAnUnexpectedExit(t *testing.T) {
 	}
 	select {
 	case <-p.done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventually):
 		t.Fatal("watcher never saw the exit")
 	}
 	kept := readFile(t, path)
@@ -137,16 +137,23 @@ func TestWatcherRecordsAnUnexpectedExit(t *testing.T) {
 func TestStopEscalatesToSIGKILL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "daemons.log")
 	l := newRotatingLog(path, 1<<20)
-	// exec so the trap applies to the process we signal, not a subshell of it.
-	p, err := startDaemon(l, "/bin/sh", "-c", `trap "" TERM; echo ready; exec sleep 60`)
+	useStaysUp(t)
+	// staysUp execs, so the trap applies to the process we signal, not a
+	// subshell of it.
+	p, err := startDaemon(l, "/bin/sh", "-c", `trap "" TERM; `+staysUp)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	time.Sleep(200 * time.Millisecond) // let the trap install
+	// It reports after the trap is in place. A SIGTERM sent before that would
+	// simply end it, with nothing to escalate.
+	if err := waitUp(p); err != nil {
+		t.Fatal(err)
+	}
 
 	start := time.Now()
 	p.stop(300 * time.Millisecond)
-	if took := time.Since(start); took > 3*time.Second {
+	// Bounded by the escalation, not by the 60s the process would have run.
+	if took := time.Since(start); took > eventually {
 		t.Fatalf("stop took %s", took)
 	}
 	select {

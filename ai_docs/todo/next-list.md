@@ -526,15 +526,6 @@ and `raised`.
     comes up without covering the field or **Save and connect**, and with the
     desk on a new IP, typing just the IP reconnects without pairing.
 
-- **N-102** · raised `2026-1222-1108-phone-agent-grid` · value low
-  Four tests fail when the machine is busy and pass alone:
-  `TestSuperviseCathostGivesUpWhenTheBudgetIsSpent`,
-  `TestSuperviseGivesUpThenRestartsOnRequest` and
-  `TestStopEscalatesToSIGKILL` (`cmd/catapp`), and `TestLoginPATH`
-  (`internal/shellenv`). Seen with the untagged, race and jstest suites
-  running at once. They look timing-dependent, which has not been traced; if
-  so, make them wait on the event rather than a short delay.
-
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -598,6 +589,18 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-102** · raised `2026-1222-1108-phone-agent-grid` ·
+  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  They were timing-dependent. The two supervisor tests took "still running
+  150ms after it started" for "up", which a script about to `exit 3` also is
+  on a busy machine. `TestStopEscalatesToSIGKILL` gave a trap 200ms to
+  install. A script that stays up now says so in a file named by its pid, and
+  the tests wait for that or the exit. `TestLoginPATH` ran the user's real rc
+  files under the app's 5s limit and now has a minute (the app's limit is
+  unchanged). Slowing the scripts by 0.4s fails the three old tests with the
+  reported errors and passes the new ones, and the untagged, race and jstest
+  suites now pass when run at once.
 
 - **N-098** · raised `2026-1222-0047-agent-grid` ·
   closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.

@@ -50,7 +50,7 @@ const (
 // per pane would be a visible cost on every agent launch. A failed probe is
 // cached as "" too — a shell that could not answer once is not going to answer
 // differently on the next pane, and retrying would pay the timeout again.
-var loginPATH = sync.OnceValue(probeLoginPATH)
+var loginPATH = sync.OnceValue(func() string { return probeLoginPATH(probeTimeout) })
 
 // LoginPATH returns the PATH the user's login shell sets up, or "" if the shell
 // cannot be run, times out, or prints nothing recognisable. Computed once per
@@ -61,12 +61,15 @@ func LoginPATH() string { return loginPATH() }
 // back the PATH it ends up with. Both flags matter: -l picks up .zprofile /
 // .bash_profile, -i picks up .zshrc / .bashrc, and users put PATH edits in
 // either.
-func probeLoginPATH() string {
+//
+// timeout is probeTimeout, except in the test of what the shell answers, which
+// is not a test of how fast.
+func probeLoginPATH(timeout time.Duration) string {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/zsh" // the macOS default since Catalina
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	// stdin is /dev/null (exec's default for a nil Stdin), so an interactive rc

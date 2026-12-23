@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,16 +62,66 @@ func (u *recordingUI) expect(t *testing.T, want string) {
 		if got != want {
 			t.Fatalf("ui event = %q, want %q", got, want)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("no %q event within 10s", want)
+	case <-time.After(eventually):
+		t.Fatalf("no %q event within %s", want, eventually)
 	}
 }
 
+// eventually bounds every wait in these tests for something that is going to
+// happen. It is only how long a failing test takes to say so, and it is long
+// because a busy machine can take seconds to start a shell (N-102).
+const eventually = 30 * time.Second
+
+// staysUp is what a test's daemon script runs to stay up: it says so, then
+// becomes a sleep. $$ survives the exec, so the file is named by the pid the
+// backend sees.
+//
+// The scripts used to just sleep, and "ready" was "still running 150ms after it
+// was started". A script about to exit 3 passes that too when the machine is
+// busy enough that it has not got there yet, so the supervisor reported a crash
+// loop as "back" and the tests failed whenever another suite ran beside them.
+const staysUp = `: >"$CATS_TEST_UP/$$"; exec sleep 60`
+
+// useStaysUp gives the scripts a test starts the directory staysUp reports in.
+func useStaysUp(t *testing.T) { t.Setenv("CATS_TEST_UP", t.TempDir()) }
+
+// waitUp returns nil once p has said it is staying up (staysUp), or an error
+// once it has exited. One of the two always happens, however slowly.
+func waitUp(p *daemonProc) error {
+	up := filepath.Join(os.Getenv("CATS_TEST_UP"), strconv.Itoa(p.pid()))
+	deadline := time.After(eventually)
+	for {
+		select {
+		case <-p.done:
+			return fmt.Errorf("exited: %s", p.exitStatus())
+		case <-deadline:
+			return fmt.Errorf("neither up nor exited within %s", eventually)
+		case <-time.After(2 * time.Millisecond):
+			if _, err := os.Stat(up); err == nil {
+				return nil
+			}
+		}
+	}
+}
+
+// waitLogged waits for a line in the backend's daemon log, which is how a test
+// knows the supervisor has got as far as writing it.
+func waitLogged(t *testing.T, b *backend, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(eventually); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		if kept, err := os.ReadFile(b.log.path); err == nil && strings.Contains(string(kept), want) {
+			return
+		}
+	}
+	t.Fatalf("the daemon log never said %q", want)
+}
+
 // newTestBackend builds a backend whose "catway" is a shell script, with a
-// private daemon log and a millisecond backoff. Ready means still running a
-// moment after start — the scripts have no port to dial.
+// private daemon log and a millisecond backoff. The scripts have no port to
+// dial, so ready is waitUp: a script stays up by running staysUp.
 func newTestBackend(t *testing.T, script string, budget restartBudget) *backend {
 	t.Helper()
+	useStaysUp(t)
 	b := &backend{
 		log:        newRotatingLog(filepath.Join(t.TempDir(), "daemons.log"), 1<<20),
 		quit:       make(chan struct{}),
@@ -79,14 +130,7 @@ func newTestBackend(t *testing.T, script string, budget restartBudget) *backend 
 		catwayPath: "/bin/sh",
 		catwayArgs: []string{"-c", script},
 	}
-	b.ready = func(p *daemonProc) error {
-		select {
-		case <-p.done:
-			return fmt.Errorf("exited: %s", p.exitStatus())
-		case <-time.After(150 * time.Millisecond):
-			return nil
-		}
-	}
+	b.ready = waitUp
 	t.Cleanup(b.stop)
 	return b
 }
@@ -114,7 +158,7 @@ func fastBudget(max int) restartBudget {
 func TestSuperviseRestartsACatwayThatExits(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "started-once")
 	// Exits the first time, stays up every time after.
-	script := fmt.Sprintf(`if [ -e '%s' ]; then exec sleep 30; fi; touch '%s'; exit 3`, marker, marker)
+	script := fmt.Sprintf(`if [ -e '%s' ]; then %s; fi; touch '%s'; exit 3`, marker, staysUp, marker)
 	b := newTestBackend(t, script, fastBudget(5))
 	ui := newRecordingUI()
 	first, done := supervise(t, b, ui)
@@ -133,7 +177,7 @@ func TestSuperviseRestartsACatwayThatExits(t *testing.T) {
 	b.stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventually):
 		t.Fatal("the supervisor did not return after stop")
 	}
 }
@@ -142,7 +186,7 @@ func TestSuperviseGivesUpThenRestartsOnRequest(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "fixed")
 	// Exits until the marker exists — standing in for whatever a person fixes
 	// before pressing the button.
-	script := fmt.Sprintf(`if [ -e '%s' ]; then exec sleep 30; fi; exit 3`, marker)
+	script := fmt.Sprintf(`if [ -e '%s' ]; then %s; fi; exit 3`, marker, staysUp)
 	b := newTestBackend(t, script, fastBudget(3))
 	ui := newRecordingUI()
 	_, done := supervise(t, b, ui)
@@ -161,7 +205,7 @@ func TestSuperviseGivesUpThenRestartsOnRequest(t *testing.T) {
 	b.stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventually):
 		t.Fatal("the supervisor did not return after stop")
 	}
 }
@@ -174,11 +218,11 @@ func TestStopEndsTheSupervisorDuringBackoff(t *testing.T) {
 	first, done := supervise(t, b, ui)
 
 	<-first.done
-	time.Sleep(100 * time.Millisecond) // into the backoff
+	waitLogged(t, b, "restarting catway in 1h") // into the backoff
 	b.stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(eventually):
 		t.Fatal("the supervisor did not return from its backoff after stop")
 	}
 	if b.currentCatway() != first {

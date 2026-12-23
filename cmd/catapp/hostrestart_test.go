@@ -12,10 +12,12 @@ import (
 )
 
 // newCathostTestBackend builds a backend whose "cathost" is a shell script,
-// with a private daemon log and a millisecond backoff. Ready means still
-// running a moment after start, the same rule as the real settle, only shorter.
+// with a private daemon log and a millisecond backoff. Ready is waitUp, not the
+// real settle (waitAlive, which has its own test): "still running after 150ms"
+// takes a slow crash for a start.
 func newCathostTestBackend(t *testing.T, script string, budget restartBudget) *backend {
 	t.Helper()
+	useStaysUp(t)
 	b := &backend{
 		log:             newRotatingLog(filepath.Join(t.TempDir(), "daemons.log"), 1<<20),
 		quit:            make(chan struct{}),
@@ -24,7 +26,7 @@ func newCathostTestBackend(t *testing.T, script string, budget restartBudget) *b
 		cathostPath:     "/bin/sh",
 		cathostArgs:     []string{"-c", script},
 	}
-	b.cathostReady = func(p *daemonProc) error { return waitAlive(p, 150*time.Millisecond) }
+	b.cathostReady = waitUp
 	t.Cleanup(b.stop)
 	return b
 }
@@ -49,8 +51,8 @@ func waitClosed(t *testing.T, done chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("%s did not happen within 5s", what)
+	case <-time.After(eventually):
+		t.Fatalf("%s did not happen within %s", what, eventually)
 	}
 }
 
@@ -58,7 +60,7 @@ func waitClosed(t *testing.T, done chan struct{}, what string) {
 // relaunched and the windows are told what was lost.
 func TestSuperviseCathostRestartsAndSaysPanesWereLost(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "started-once")
-	script := fmt.Sprintf(`if [ -e '%s' ]; then exec sleep 30; fi; touch '%s'; exit 2`, marker, marker)
+	script := fmt.Sprintf(`if [ -e '%s' ]; then %s; fi; touch '%s'; exit 2`, marker, staysUp, marker)
 	b := newCathostTestBackend(t, script, fastBudget(5))
 	ui := newRecordingUI()
 	first, done := superviseHost(t, b, ui)
@@ -119,7 +121,7 @@ func TestStopEndsTheCathostSupervisorDuringBackoff(t *testing.T) {
 	first, done := superviseHost(t, b, ui)
 
 	<-first.done
-	time.Sleep(100 * time.Millisecond) // into the backoff
+	waitLogged(t, b, "restarting cathost in 1h") // into the backoff
 	b.stop()
 	waitClosed(t, done, "the supervisor returning from its backoff after stop")
 	if b.currentCathost() != first {
@@ -133,7 +135,7 @@ func TestWaitAliveReportsAnEarlyExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := waitAlive(p, 5*time.Second); err == nil || !strings.Contains(err.Error(), "exit status 4") {
+	if err := waitAlive(p, eventually); err == nil || !strings.Contains(err.Error(), "exit status 4") {
 		t.Fatalf("waitAlive on an exiting process = %v, want its exit status", err)
 	}
 	q, err := startDaemon(l, "/bin/sh", "-c", "exec sleep 30")

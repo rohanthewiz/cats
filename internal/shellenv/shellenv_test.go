@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A login shell's PATH arrives wrapped in whatever an interactive rc file
@@ -91,12 +92,15 @@ func TestLoginPATH(t *testing.T) {
 	if _, err := exec.LookPath(shell); err != nil {
 		t.Skipf("no usable login shell: %v", err)
 	}
-	got := LoginPATH()
+	// The probe under LoginPATH, with longer than the app's 5s: these are the
+	// real rc files of whoever is running the tests, and on a busy machine they
+	// can take longer than that (N-102).
+	got := probeLoginPATH(time.Minute)
 	if got == "" {
-		t.Fatalf("LoginPATH returned nothing for %s", shell)
+		t.Fatalf("the login shell %s returned no PATH", shell)
 	}
 	if !strings.Contains(got, "/bin") {
-		t.Fatalf("LoginPATH = %q, expected something PATH-shaped", got)
+		t.Fatalf("login PATH = %q, expected something PATH-shaped", got)
 	}
 }
 
