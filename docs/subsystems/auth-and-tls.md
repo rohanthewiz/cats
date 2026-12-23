@@ -359,7 +359,7 @@ prints in colon form. Every client accepts either form.
 | Client | Where its pin comes from |
 |---|---|
 | the cats phone app | the `f` parameter of the `catctl pair` link it scans |
-| Cats Client.app | the connect form's **Certificate SHA-256** field, or the certificate page it shows on first connect ([Mode 2](../architecture/mac-client-linux-server.md#the-servers-certificate)) |
+| Cats Client.app | the connect form's **Certificate SHA-256** field, or the certificate page it shows on first connect ([Mode 2](../architecture/mac-client-linux-server.md#the-server-certificate)) |
 | a peer catway | `fingerprint` on the peer, or the `cats://peer` link |
 | catway dialling a `tls://` cathost | `fingerprint` on the host |
 
