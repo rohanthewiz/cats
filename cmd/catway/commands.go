@@ -85,6 +85,12 @@ func (b viewBackend) StartWorktreeOpen(r app.Responder, p app.WorktreeOpenParams
 	b.orch.startWorktreeOpen(b.c, r, p)
 }
 
+// A history jump lands a round trip after it was asked for, and moves the window
+// it was clicked in to the pane's workspace.
+func (b viewBackend) LedgerJump(r app.Responder, p app.LedgerBlockParams) {
+	b.orch.ledgerJump(b.c, r, p)
+}
+
 // browserResponder delivers a command's cmd_result to the browser that issued it.
 // A command with no id yields no result (WantsReply is false), so async commands
 // skip the round-trip and any reply is a no-op.

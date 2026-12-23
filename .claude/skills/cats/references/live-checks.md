@@ -167,3 +167,10 @@ spelled out for the user.
   rc files), so prompts and aliases look like theirs. That is expected.
 - The USAGE sidebar reads the user's real agent usage files, read-only.
 - A web edit needs a scratch `down`/`up`, because the page is embedded.
+- A page that reloads by itself about 5s after `openPage`, once per new Chrome
+  profile, is not a cats bug. On a managed Mac, policy installs an extension
+  into every fresh profile and Chrome reloads the open tab for it. It wipes
+  anything held in the page. Let it happen once (set `window.__mark = 1` and
+  wait for it to vanish), then reuse the same `dir`.
+- `$S/xdg/state/cats/ledger.db` outlives `down`/`up`, but the panes its rows
+  point at do not. Delete it before a check that clicks HISTORY rows.

@@ -42,25 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` · value medium
-  cats-mobile has no way to change a paired desk's address. When the desk's
-  LAN IP changes (the Fold sat on "Connecting to 192.168.1.14:8443…" after
-  the Mac moved to 192.168.2.24), the only fix is Forget and re-pair, and
-  Forget cannot reach the old address to revoke its grant, so a stale grant
-  is left on the desk. Options: an "edit address" on the More screen that
-  keeps the stored credential, or the desk advertising a stable name
-  (mDNS/hostname) in the pairing link instead of an IP. Lives in
-  `~/projs/go/cats-mobile`.
-
-- **N-098** · raised `2026-1222-0047-agent-grid` · value medium
-  Clicking a HISTORY row for a pane in another workspace looks like it does
-  not show that pane. `LedgerJump` (`cmd/catway/ledger.go`) calls
-  `Session.RevealPane`, which moves the session's active workspace, and
-  `applyModel` then points that back at the primary window's own workspace.
-  Nothing moves the window (`setViewWorkspace`). Found by reading the code,
-  so reproduce it first, with a window that has switched workspace at least
-  once.
-
 - **N-100** · raised `2026-1222-1108-phone-agent-grid` · value medium
   On the phone, an agent opened from the roster shows "This pane is not on
   screen at the desk" unless its tab is the one on screen there, and the way
@@ -541,6 +522,9 @@ and `raised`.
   - system back: opened agent, grid, roster, one step at a time;
   - four busy agents do not make the phone sluggish or warm;
   - a screen reader reads each tile as one button naming the agent and state.
+  - (N-094, cats-mobile `bd0837d`) More → **Edit address**: the URL keyboard
+    comes up without covering the field or **Save and connect**, and with the
+    desk on a new IP, typing just the IP reconnects without pairing.
 
 - **N-102** · raised `2026-1222-1108-phone-agent-grid` · value low
   Four tests fail when the machine is busy and pass alone:
@@ -614,6 +598,30 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-098** · raised `2026-1222-0047-agent-grid` ·
+  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`.
+  Reproduced first: from a window that had switched workspace, clicking a
+  HISTORY row for a pane in another one was acknowledged and changed nothing.
+  `ledgerJump` now moves the window the row was clicked in, as `agent.focus`
+  does. `catctl jump` moves the primary window, and a window whose agent grid
+  already shows the pane keeps its grid. The jump also records itself for ⌘[,
+  which had skipped it because the daemon's answer comes after the command's
+  own snapshot. Checked by three new tests that fail without the fix, and by
+  the same clicks in headless Chrome on a build without it and one with it.
+
+- **N-094** · raised `2026-1219-1714-conns-link-pairing-dialog` ·
+  closed 2026-12-23, `2026-1223-1520-n094-n098-edit-address-history-jump`
+  (cats-mobile `bd0837d`). Of the two options, the "edit address" one: More
+  has an **Edit address** row for the active desk, which keeps the credential
+  and the certificate pin and dials the new address at once. Another machine
+  at that address is refused in the TLS handshake, before the credential is
+  sent. The stable-name option was left out: Android resolves `.local` names
+  only on some versions and networks, and a desk already paired would still
+  hold its IP. Someone whose network has working names can type one. Checked
+  against a scratch catway over TLS with a real device grant (a dead address,
+  then a wrong server, then the right one), and the screen in headless Chrome.
+  The look on a real phone is a line in N-099.
 
 - **N-093** · raised `2026-1219-1714-conns-link-pairing-dialog` ·
   closed 2026-12-19, `2026-1219-1830-conns-phone-named-by-grant` (cats

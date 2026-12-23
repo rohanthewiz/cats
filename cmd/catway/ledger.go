@@ -244,23 +244,46 @@ func (o *orch) LedgerOutput(r app.Responder, p app.LedgerBlockParams) {
 	})
 }
 
-// LedgerJump implements app.Backend: put a recorded command's output on screen.
+// LedgerJump implements app.Backend: put a recorded command's output on screen,
+// in the primary view, for a caller with no window of its own (catctl jump). A
+// browser's jump comes through viewBackend.LedgerJump, with the window it was
+// clicked in.
+func (o *orch) LedgerJump(r app.Responder, p app.LedgerBlockParams) { o.ledgerJump(nil, r, p) }
+
+// ledgerJump is LedgerJump for one window, nil for the primary view.
 //
 // The pane is revealed first and scrolled second, and the order matters: a
 // scroll applies to a pane, and revealing one that lives in another workspace
 // or tab is what makes "jump to that build" work from a history list rather
 // than only from the pane you are already looking at.
-func (o *orch) LedgerJump(r app.Responder, p app.LedgerBlockParams) {
+//
+// Revealing is the agent.focus recipe: RevealPaneView picks the tab and pane
+// inside the workspace, and setViewWorkspace moves the window to it. Moving the
+// session's active workspace instead (Session.RevealPane, which this used to
+// call) shows nothing: applyModel points that back at the primary window's own
+// workspace, so from a window that had one, a click on a row in another
+// workspace was acknowledged and changed nothing on screen (N-098).
+func (o *orch) ledgerJump(c *client, r app.Responder, p app.LedgerBlockParams) {
 	o.requestBlock(r, p, false, func(r app.Responder, res orchestration.BlockResult) {
 		if !res.Found {
 			r.Fail("that command's output has scrolled out of the pane's buffer")
 			return
 		}
-		if err := o.session.RevealPane(layout.PaneID(p.Pane)); err != nil {
+		wsID, err := o.session.RevealPaneView(layout.PaneID(p.Pane))
+		if err != nil {
 			r.Fail(err.Error())
 			return
 		}
+		// A window showing the pane as a tile of its agent grid is already where
+		// it needs to be, and moving it to the workspace would take the grid down.
+		if !o.gridShowsPane(c, p.Pane) {
+			o.setViewWorkspace(c, wsID)
+		}
 		o.applyModel()
+		// The answer comes a round trip after the dispatch, whose own noteNav ran
+		// before the window had moved. Without this one the window's back/forward
+		// history would miss the jump.
+		o.noteNav(c, app.CmdLedgerJump)
 		// One subtraction, and it is signed on purpose: a block above the
 		// viewport scrolls up, one below it scrolls down, and a block already at
 		// the top needs nothing. Putting the block's FIRST row at the top is the
@@ -271,6 +294,15 @@ func (o *orch) LedgerJump(r app.Responder, p app.LedgerBlockParams) {
 		}
 		r.OK(nil)
 	})
+}
+
+// gridShowsPane reports whether a window (nil for the primary view) has its
+// agent grid on with the pane as one of the tiles.
+func (o *orch) gridShowsPane(c *client, pane uint32) bool {
+	if c == nil {
+		c = o.primaryView()
+	}
+	return c != nil && c.view.grid != nil && c.view.grid.slots.Index(pane) >= 0
 }
 
 // requestBlock is the one round trip both verbs make. done runs on the loop

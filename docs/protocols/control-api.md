@@ -1175,6 +1175,11 @@ answers `found: false` — a state, not a failure, because a caller walking a
 history wants to know which entries are still readable rather than have the walk
 stop — while `ledger.jump` refuses by name, since it has nowhere to go.
 
+`ledger.jump` reveals the pane wherever it lives, as `agent.focus` does: the
+window that asked moves to the pane's workspace and tab, and no other window
+moves. From `catctl` it is the primary window. A window whose agent grid already
+shows the pane keeps its grid.
+
 `start_row` / `end_row` in the reply are screen-buffer rows **at the moment of
 the answer**, which is the only moment they mean anything. An entry with no
 `block` is one whose pane never pinned it, or one that outlived the pane it ran

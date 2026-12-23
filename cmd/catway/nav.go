@@ -19,9 +19,11 @@ import "github.com/rohanthewiz/cats/internal/app"
 //
 // Recording by post-dispatch snapshot rather than per-command instrumentation
 // is the point: focus moves as a side effect of many commands (a split focuses
-// the new pane, pane.close refocuses a survivor, tab.create, ledger.jump), and
+// the new pane, pane.close refocuses a survivor, tab.create), and
 // comparing "where is this view now" after every command catches all of them,
-// while Note's dedup makes the commands that moved nothing free.
+// while Note's dedup makes the commands that moved nothing free. A command that
+// moves focus only once a daemon has answered has not moved it yet when that
+// snapshot is taken, so it calls noteNav itself when it does (ledgerJump).
 
 // navHistoryFor is the issuing window's history, lazily allocated. A nil
 // connection is the view-less caller (catctl, hook, runbook) and walks the

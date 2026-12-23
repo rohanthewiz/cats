@@ -5,11 +5,13 @@ package main
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rohanthewiz/cats/internal/app"
+	"github.com/rohanthewiz/cats/internal/browserproto"
 	"github.com/rohanthewiz/cats/internal/ledger"
 	"github.com/rohanthewiz/cats/internal/orchestration"
 )
@@ -327,6 +329,90 @@ func TestLedgerJumpDoesNotScrollWhenAlreadyVisible(t *testing.T) {
 			t.Fatal("scrolled for a block already at the viewport's top")
 		}
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// historyClick is a HISTORY row clicked in a window, through to the daemon's
+// answer: a block already at the top of its pane, so that nothing scrolls and
+// what is left to see is where the window went.
+func historyClick(t *testing.T, o *orch, c *client, pane uint32) {
+	t.Helper()
+	o.handleCmd(c, cmd(t, "", browserproto.CmdLedgerJump, browserproto.LedgerBlockParams{Pane: pane, Block: 9}))
+	o.resolvePending(blockKey(o.defaultHost, o.nextBlockReq),
+		orchestration.NewBlockResult(o.nextBlockReq, true, 100, 110, 100, ""))
+}
+
+// A history row reaches across workspaces, and it moves the window it was
+// clicked in and no other (N-098). It used to move the session's active
+// workspace, which applyModel points straight back at the primary window's own,
+// so the click was acknowledged and nothing changed.
+func TestLedgerJumpMovesTheWindowItWasClickedIn(t *testing.T) {
+	o, ws1, ws2, pane1, pane2 := twoWorkspaceOrch(t)
+	newPipeDaemon(t, o)
+	o.hosts[o.defaultHost].setFeatures([]string{orchestration.FeatureCommandLedger})
+	other := openWindow(o, ws2, 120, 40)
+	c := openWindow(o, ws2, 200, 60) // the primary: the last one to open
+	drain(c)
+
+	historyClick(t, o, c, pane1)
+	l := lastLayout(t, c)
+	if l == nil || activeWSOf(l) != ws1 || !slices.Equal(layoutPanes(l), []uint32{pane1}) {
+		t.Fatalf("the window did not follow the jump to %s: %+v", ws1, l)
+	}
+	if got := o.viewWS(other); got != ws2 {
+		t.Errorf("the jump moved another window, to %q", got)
+	}
+
+	// Back goes to where the click was made: the jump lands after its command's
+	// own nav snapshot, so it has to record itself.
+	o.handleCmd(c, cmd(t, "", browserproto.CmdNavBack, nil))
+	if l := lastLayout(t, c); l == nil || activeWSOf(l) != ws2 || !slices.Equal(layoutPanes(l), []uint32{pane2}) {
+		t.Errorf("back did not return from the jump: %+v", l)
+	}
+
+	// From a window behind another, the front one stays where it is.
+	historyClick(t, o, other, pane1)
+	if o.viewWS(other) != ws1 || o.viewWS(c) != ws2 {
+		t.Errorf("a jump in the background window: it is on %q, the front one on %q; want %q and %q",
+			o.viewWS(other), o.viewWS(c), ws1, ws2)
+	}
+}
+
+// catctl jump has no window, and moves the one the user touched last.
+func TestLedgerJumpFromAScriptMovesThePrimary(t *testing.T) {
+	o, ws1, ws2, pane1, _ := twoWorkspaceOrch(t)
+	newPipeDaemon(t, o)
+	o.hosts[o.defaultHost].setFeatures([]string{orchestration.FeatureCommandLedger})
+	c := openWindow(o, ws2, 200, 60)
+
+	var r notifyResponder
+	o.LedgerJump(&r, app.LedgerBlockParams{Pane: pane1, Block: 9})
+	o.resolvePending(blockKey(o.defaultHost, o.nextBlockReq),
+		orchestration.NewBlockResult(o.nextBlockReq, true, 100, 110, 100, ""))
+	if !r.ok || o.viewWS(c) != ws1 || o.session.ActiveWorkspaceID() != ws1 {
+		t.Errorf("jump: ok %v %q; window on %q, session on %q, want %q",
+			r.ok, r.err, o.viewWS(c), o.session.ActiveWorkspaceID(), ws1)
+	}
+}
+
+// With the agent grid up, a row for one of its tiles stays on the grid: the pane
+// is already in front of the user. Any other row leaves it.
+func TestLedgerJumpFromTheAgentGrid(t *testing.T) {
+	o, home, _, agents := gridOrch(t, 2)
+	newPipeDaemon(t, o)
+	o.hosts[o.defaultHost].setFeatures([]string{orchestration.FeatureCommandLedger})
+	c := openWindow(o, home, 200, 60)
+	shell, _ := o.session.FocusedPaneIn(home)
+	gridCmd(t, o, c, true)
+
+	historyClick(t, o, c, agents[1])
+	if c.view.grid == nil || c.view.grid.focus != agents[1] {
+		t.Fatalf("a jump to a tile left the grid, or did not focus the tile: %+v", c.view.grid)
+	}
+	historyClick(t, o, c, uint32(shell))
+	if c.view.grid != nil || o.viewWS(c) != home {
+		t.Errorf("a jump to a pane off the grid: grid %v, workspace %q, want none and %q",
+			c.view.grid != nil, o.viewWS(c), home)
 	}
 }
 
