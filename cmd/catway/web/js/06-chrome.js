@@ -88,11 +88,7 @@
       // order that keeps the two panes-in-sibling-worktrees case legible, since
       // the differing path segment and the branch end up side by side.
       seg("cwd", shortPath(p.cwd));
-      // "@a1b2c3d" is gitBranch's spelling for a detached HEAD (see the server's
-      // gitbranch.go); the leading @ is the only thing that can't be a branch
-      // name's first character in what it sends, so it doubles as the flag.
-      const br = seg("branch", p.branch);
-      if (br && p.branch[0] === "@") br.classList.add("detached");
+      branchSeg(p, seg);
       // Agent and state are separate fields now rather than "claude opus 5:idle":
       // the state is the half that changes minute to minute, and as its own span
       // it can carry the same colour the sidebar gives that state. Both hang off
@@ -141,6 +137,20 @@
     }
   }
 
+  // branchSeg places the checked-out branch in a header, and returns its span
+  // (null outside a repository). Both headers draw it through here, a pane's own
+  // (renderChrome) and an agent grid tile's (renderTileChrome, 43-agentgrid.js),
+  // so a detached HEAD is the same warning in either.
+  //
+  // "@a1b2c3d" is gitBranch's spelling for a detached HEAD (see the server's
+  // gitbranch.go); the leading @ is the only thing that can't be a branch
+  // name's first character in what it sends, so it doubles as the flag.
+  function branchSeg(p, seg) {
+    const br = seg("branch", p.branch);
+    if (br && p.branch[0] === "@") br.classList.add("detached");
+    return br;
+  }
+
   // ---- Recent prompts: the header's "prompts ▾" dropdown ----
   //
   //   pane 3 · ~/src/app · main · claude opus 5 · idle · prompts ▾
@@ -167,10 +177,10 @@
   const PROMPTS_SHOWN = 5;
   const PROMPT_ROW_CHARS = 72;
 
-  // promptsSeg places the control in a header. Both headers draw it through
-  // here, a pane's own (renderChrome) and an agent grid tile's
-  // (renderTileChrome, 43-agentgrid.js), so the two cannot drift apart; seg is
-  // the caller's, which is what puts the separator in front of it.
+  // promptsSeg places the control in a pane's header; seg is the caller's, which
+  // is what puts the separator in front of it. An agent grid tile's header does
+  // not have it: a tile is too narrow for a control beside what tells it apart
+  // from the other seven (renderTileChrome, 43-agentgrid.js).
   //
   // It is drawn for every agent rather than only for the agents the server can
   // read, because which agents those are is the server's table (modelResolvers)
@@ -188,12 +198,12 @@
     //   mousedown ──── header rebuilt ──── mouseup      (no click: a dead press)
     //
     // A press is a tenth of a second, so that is one in ten on an agent that
-    // retitles every second, and worse on a grid of eight.
+    // retitles every second.
     //
     // As with the flag, the press stops here: the header's own mousedown starts
     // a focus + swap drag, which must not begin under an opening menu. The
     // double-click is held back too, or a quick second press would also mean what
-    // it means on the header: rename the pane, or on a tile leave the grid.
+    // it means on the header: rename the pane.
     ps.addEventListener("mousedown", (e) => {
       e.stopPropagation();
       if (e.button === 0) openPromptsMenu(id); // the right button has its own menu
@@ -205,11 +215,10 @@
     sendCmdAwait("pane.prompts", { pane: id, limit: PROMPTS_SHOWN }, (res) => {
       // The answer is asynchronous, so the control is looked up now rather than
       // held on to from the press. A header is rebuilt whole by every title or
-      // state change, and on the agent grid by every rollup, which any of the
-      // eight agents can cause: a held span is often detached by the time the
-      // read is back, and the menu would then not open, for no visible reason.
-      // No control to be found means the pane closed, or left the screen, and
-      // there is nowhere to open at.
+      // state change: a held span is often detached by the time the read is
+      // back, and the menu would then not open, for no visible reason. No
+      // control to be found means the pane closed, left the screen, or became
+      // an agent grid tile, and there is nowhere to open at.
       const p = panes.get(id);
       const anchor = p && p.chromeInfo.querySelector(".prompts");
       if (!anchor) return;

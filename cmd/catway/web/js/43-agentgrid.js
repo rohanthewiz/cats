@@ -8,7 +8,7 @@
   //
   //   the type size     the grid has its own, so eight terminals stay readable
   //   the frame         a yellow border: this is not the workspace's own content
-  //   the headers       workspace · agent · state · prompts, instead of path and branch
+  //   the headers       workspace · agent · branch, the state as the dot's colour, no path
   //   the toolbar item  on/off, and how many agents have no tile
   //
   // agentGrid (01-bootstrap.js) is the last layout's agent_grid, null when off.
@@ -91,27 +91,31 @@
 
   // renderTileChrome fills a tile's header:
   //
-  //   ● cats · claude opus 5 · blocked · prompts ▾ · Fix the flaky reaper test
+  //   ● cats · claude opus 5 · main · Fix the flaky reaper test
+  //   │
+  //   └ the state, as a colour: blocked, done, working, idle, blank
   //
-  // Which workspace, who, and what they need, in that order, since a tile is
-  // found by its project and visited for its state. The state comes from the
-  // agents rollup because that is where "done" (finished, not yet looked at) is
-  // known; the pane's own copy of the state only says idle. The path and branch
-  // are left to the hover of the workspace name: a tile is a quarter of the
-  // window wide, and the title is worth more of it.
+  // Which workspace, who, and on what branch. The branch is there because two
+  // agents in worktrees of one repository are otherwise the same tile twice.
   //
-  // "prompts ▾" (promptsSeg, 06-chrome.js) answers the question a wall of agents
-  // raises next, what this one was asked to do, without leaving the grid for it.
-  // A pane's own header ends with it; here the title ends the row, and it goes
-  // before that, because the title is the field that gives way: after it, the
-  // control would move with every retitle, and be the first thing a narrow tile
-  // cut off. (32-agentgrid.css has the order in which the fields give way.)
+  // The state has no word of its own. The dot carries its colour, a blocked or
+  // finished agent tints the whole header as well (32-agentgrid.css), and the
+  // word is in the dot's hover; spelled out, it took a field's width to repeat
+  // them. It comes from the agents rollup because that is where "done"
+  // (finished, not yet looked at) is known; the pane's own copy of the state
+  // only says idle.
+  //
+  // The path is left to the hover of the workspace name, and the agent's recent
+  // prompts to the pane's own header: a tile is a quarter of the window wide,
+  // and the title is worth more of it. The title ends the row because it is the
+  // field that gives way first, so a retitle moves nothing else.
+  // (32-agentgrid.css has the order in which the fields give way.)
   function renderTileChrome(p, seg) {
     const it = agentItems.find((a) => a.pane === p.id);
     const st = it ? markerState(it) : "";
     p.el.dataset.tile = st || "none"; // the header's tint, see 32-agentgrid.css
     const dot = seg("adot " + stClass(st), "●");
-    if (dot) dot.title = st;
+    if (dot) dot.title = st === "blank" ? it.blank : st; // which blank: "new" or "cleared"
     const id = wsOf(p.pub);
     const ws = seg("pub", wsName(id) + (wsLocked(id) ? " 🔒" : ""), true);
     // The title is in the hover too: it is the first field a narrow tile drops.
@@ -119,11 +123,11 @@
     const pflag = flagOf(p.info);
     if (pflag) { const f = seg("pflag " + (FLAG_BY_KIND.has(pflag.kind) ? "fk-" + pflag.kind : "fk-custom"), flagGlyph(pflag)); f.title = flagTitle(pflag); }
     if (p.exited !== null && p.exited !== undefined) seg("exited", "exited (" + p.exited + ")");
-    else if (it) {
-      seg("agent", agentLabel(it.agent, it.model));
-      seg("astate " + stClass(st), st === "blank" ? it.blank : st);
-      promptsSeg(p.id, it.agent, seg);
-    } else seg("astate st-unknown", "agent gone"); // held for a moment, or because it is being typed into
+    else if (it) seg("agent", agentLabel(it.agent, it.model));
+    else seg("astate st-unknown", "agent gone"); // held for a moment, or because it is being typed into
+    // Drawn whatever became of the agent: the branch is the pane's, not its.
+    const br = branchSeg(p, seg);
+    if (br) br.title = p.branch; // whole: a narrow tile cuts it short
     seg("ttl", p.title);
   }
 

@@ -56,7 +56,7 @@ eq(promptsMenuItems({ ok: true, data: { prompts: [] } }), [{ note: "no prompts y
 eq(promptsMenuItems({ ok: false, error: "unknown pane 9" }), [{ note: "could not read prompts: unknown pane 9" }], "a failure");
 eq(promptsMenuItems(null), [{ note: "could not read prompts: no answer" }], "no answer");
 
-// ---- the control itself, on a pane's header and on an agent grid tile's ------
+// ---- the control itself, on a pane's header ----------------------------------
 
 {
   const sent = [], opened = [];
@@ -84,14 +84,14 @@ eq(promptsMenuItems(null), [{ note: "could not read prompts: no answer" }], "no 
 
   const first = draw(100);
   eq([first.text, first.title], ["prompts ▾", "recent prompts sent to claude"], "the control names its agent");
-  ok(fire(first, "dblclick"), "a double-click on it is not one on the header (rename; on a tile, leave the grid)");
+  ok(fire(first, "dblclick"), "a double-click on it is not one on the header (rename)");
   fire(first, "mousedown", 2);
   eq(sent, [], "a right-click is left to the pane's menu");
   ok(fire(first, "mousedown"), "nor is a press on it one on the header (focus, drag)");
   eq(sent, [["pane.prompts", { pane: 7, limit: 5 }]], "the press alone asks for that pane's prompts: a rebuilt header gets no click");
   eq(opened, [], "and opens nothing until they arrive");
 
-  draw(140); // another agent's state moved while the read was out
+  draw(140); // the agent retitled itself while the read was out
   answer(reply);
   eq(opened, [[140, 22, [{ note: "none" }]]], "the menu opens under the control as it is now, not the one pressed");
 

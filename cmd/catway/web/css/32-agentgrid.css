@@ -34,23 +34,29 @@
   /* What a tile's header gives up as it narrows. A pane's header can afford to
      shrink only its title and path; a tile of eight on a laptop has some 260px,
      where the title is gone and the row still does not fit. Left at that, the
-     fields cut off are the last ones: "prompts ▾", the only one here that is a
-     control, and then the state, which is what a tile is looked at for. So:
+     field cut off is the last one, the branch, which is what tells apart two
+     agents in worktrees of one repository. So:
 
-       title  →  agent and model, from the right  →  the workspace's name
+       title  →  agent and model, from the right  →  branch  →  workspace's name
 
-     each giving way only once the one before it has nothing left, which is what
-     the steps between the shrink factors are for: flex shares the shortfall by
-     factor, so the largest takes all of it until it reaches its minimum. The
-     steps have to be this steep. At a thousandfold the next field still gave up
-     a few hundredths of a pixel, and an ellipsis takes a whole character for
-     that: the last digit of the model, or a locked workspace's 🔒. These round
-     to nothing.
-     The dot, the state and the control never shrink. The separators are closer
-     than a pane header's for the same reason: four of them are a word's width. */
+     each giving way only once the one before it has nothing left.
+
+     The title gets there by asking for no width of its own (a basis of 0) and
+     growing into whatever the others leave. The rest is the steps between the
+     shrink factors: flex shares the shortfall by factor, so the largest takes
+     all of it until it reaches its minimum. The steps have to be this steep. At
+     a thousandfold the next field still gave up a few hundredths of a pixel, and
+     an ellipsis takes a whole character for that: the last digit of the model,
+     or a locked workspace's 🔒. These round to nothing. Nor can there be many
+     more of them, which is why the title is not one: the browser keeps the sum
+     of factor times width in a double, and a fourth step would push the smallest
+     field off the end of it.
+     The dot never shrinks. The separators are closer than a pane header's for
+     the same reason: three of them are a word's width. */
   body.agentgrid .pane .chrome .info .sep { padding:0 4px; }
-  body.agentgrid .pane .chrome .info .ttl { flex-shrink:1e10; }
-  body.agentgrid .pane .chrome .info .agent { flex:0 1e5 auto; min-width:3ch; overflow:hidden; text-overflow:ellipsis; }
+  body.agentgrid .pane .chrome .info .ttl { flex:1 1 0; }
+  body.agentgrid .pane .chrome .info .agent { flex:0 1e10 auto; min-width:3ch; overflow:hidden; text-overflow:ellipsis; }
+  body.agentgrid .pane .chrome .info .branch { flex:0 1e5 auto; min-width:3ch; } /* clipped, and capped at 24ch, by 12-main.css */
   body.agentgrid .pane .chrome .info .pub { flex:0 1 auto; min-width:3ch; overflow:hidden; text-overflow:ellipsis; }
 
   /* A tile's header keeps one button, the way out to the agent's workspace. The

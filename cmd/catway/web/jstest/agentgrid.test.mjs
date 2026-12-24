@@ -148,35 +148,48 @@ function world(o = {}) {
   const items = [
     { pane: 1, workspace: "w1", agent: "claude", model: "opus 5", state: "idle", seen: false },
     { pane: 2, workspace: "w2", agent: "codex", model: "", state: "blocked", seen: true },
+    { pane: 4, workspace: "w1", agent: "claude", model: "", state: "idle", blank: "cleared", seen: true },
   ];
-  const asked = [];
   const { renderTileChrome } = loadFns({
-    files: ["43-agentgrid.js"], names: ["renderTileChrome"],
+    // branchSeg is the pane header's own (06-chrome.js), lifted rather than stubbed.
+    files: ["43-agentgrid.js", "06-chrome.js"], names: ["renderTileChrome", "branchSeg"],
     env: {
-      // The shared control (06-chrome.js, prompts.test.mjs); here, only where it goes.
-      promptsSeg: (id, agent, seg) => { asked.push([id, agent]); seg("prompts", "prompts ▾"); },
       agentItems: items,
-      markerState: (it) => it.state === "idle" && !it.seen ? "done" : it.state,
+      markerState: (it) => it.state === "idle" && it.blank ? "blank" : it.state === "idle" && !it.seen ? "done" : it.state,
       stClass: (s) => "st-" + s, agentLabel: (a, m) => m ? a + " " + m : a,
       wsOf: (pub) => pub.split(":")[0], wsName: (id) => ({ w1: "cats", w2: "ced" })[id],
       wsLocked: (id) => id === "w2", paneRef: (pub) => pub, shortPath: (p) => p,
       flagOf: () => null, flagTitle: () => "", flagGlyph: () => "", FLAG_BY_KIND: new Map(),
     },
   });
-  const header = (p) => {
-    const out = [];
+  // draw keeps the spans too, for what a field carries besides its text.
+  const draw = (p) => {
+    const spans = [];
     p = { exited: null, title: "", cwd: "", branch: "", el: { dataset: {} }, info: {}, ...p };
-    renderTileChrome(p, (c, text) => { if (!text) return null; out.push(text); return {}; });
-    return [p.el.dataset.tile, out.join(" · ")];
+    renderTileChrome(p, (c, text) => {
+      if (!text) return null;
+      const s = { cls: c, text, classList: { add: (n) => { s.cls += " " + n; } } };
+      spans.push(s);
+      return s;
+    });
+    return { tile: p.el.dataset.tile, spans };
   };
-  eq(header({ id: 1, pub: "w1:p1", title: "Fix the reaper test" }),
-    ["done", "● · cats · claude opus 5 · done · prompts ▾ · Fix the reaper test"],
-    "workspace, agent, state, prompts, title; finished and unseen reads done");
-  eq(header({ id: 2, pub: "w2:p4" }), ["blocked", "● · ced 🔒 · codex · blocked · prompts ▾"],
-    "a locked workspace is marked, and its agent's prompts can still be read");
-  eq(header({ id: 3, pub: "w1:p9", title: "zsh" })[1], "● · cats · agent gone · zsh", "a held tile says its agent left");
+  const header = (p) => { const d = draw(p); return [d.tile, d.spans.map((s) => s.text).join(" · ")]; };
+  eq(header({ id: 1, pub: "w1:p1", branch: "main", title: "Fix the reaper test" }),
+    ["done", "● · cats · claude opus 5 · main · Fix the reaper test"],
+    "workspace, agent, branch, title; the state is not spelled out");
+  eq(header({ id: 2, pub: "w2:p4" }), ["blocked", "● · ced 🔒 · codex"],
+    "a locked workspace is marked, and outside a repository there is no branch");
+  eq(header({ id: 3, pub: "w1:p9", branch: "main", title: "zsh" })[1], "● · cats · agent gone · main · zsh", "a held tile says its agent left");
   eq(header({ id: 1, pub: "w1:p1", exited: 0 })[1], "● · cats · exited (0)", "and an exited one that it exited");
-  eq(asked, [[1, "claude"], [2, "codex"]], "neither with an agent whose prompts could be listed");
+
+  const dot = (p) => { const s = draw(p).spans[0]; return [s.cls, s.title]; };
+  eq(dot({ id: 1, pub: "w1:p1" }), ["adot st-done", "done"], "the dot is the state: its colour, and its word in the hover");
+  eq(dot({ id: 4, pub: "w1:p2" }), ["adot st-blank", "cleared"], "a blank conversation's says which blank it is");
+
+  const branch = (name) => { const s = draw({ id: 1, pub: "w1:p1", branch: name }).spans.find((x) => x.text === name); return [s.cls, s.title]; };
+  eq(branch("feat/reaper"), ["branch", "feat/reaper"], "the branch is whole in its own hover, since a narrow tile cuts it short");
+  eq(branch("@a1b2c3d"), ["branch detached", "@a1b2c3d"], "a detached HEAD is the warning it is on a pane's header");
 }
 
 // ---- a terminal bigger than its tile ----------------------------------------------------

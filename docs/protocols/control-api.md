@@ -1249,8 +1249,7 @@ empty `prompts` and a `note` — states, not failures, the same stance
 fails.
 
 In the browser this is the **prompts ▾** control at the end of an agent pane's
-header, and after the state in an [agent grid](../concepts.md#the-agent-grid)
-tile's: it opens the list, a row's tooltip is the full prompt, and a click
+header: it opens the list, a row's tooltip is the full prompt, and a click
 copies it.
 
 ### Opening a file in the editor
