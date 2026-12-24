@@ -133,7 +133,7 @@
   }
 
   // renderGridButton shows the mode and, while it is on, the agents that did not
-  // get a tile. Amber means one of those is waiting on the user, which is the one
+  // get a tile. Red means one of those is waiting on the user, which is the one
   // thing about them that cannot wait for a tile to free up.
   function renderGridButton() {
     const more = agentGrid ? agentGrid.more || 0 : 0;

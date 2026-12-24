@@ -35,7 +35,7 @@
   // area wears while the grid is on (32-agentgrid.css). It lives here and is
   // handed to the stylesheet, not the other way round, because it takes room
   // from the terminals: cellsAt has to subtract it for a grid that is not up yet.
-  const GRID_FRAME = 4;
+  const GRID_FRAME = 2;
   document.documentElement.style.setProperty("--grid-frame", GRID_FRAME + "px");
 
   // ---- Per-aside zoom ----

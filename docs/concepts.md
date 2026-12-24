@@ -143,7 +143,7 @@ has the same area, and no slot is left empty:
 └────┴────┴────┘    └──────┴───────┘      └───┴───┴───┴───┘
 ```
 
-A thick yellow border runs round the whole grid while it is up. The sidebar and
+A yellow border runs round the whole grid while it is up. The sidebar and
 the tab bar still show a workspace, and the border says that what is inside it is
 not that workspace's own panes.
 

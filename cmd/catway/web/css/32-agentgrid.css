@@ -13,7 +13,7 @@
      placed from #panes' padding edge, so they all start inside it and nothing is
      covered: an overlay would sit on the top row's headers. What it costs is a
      few pixels of terminal, which cellsAt (01-bootstrap.js) takes off the area. */
-  body.agentgrid #panes { border:var(--grid-frame, 4px) solid var(--warn, #e0b64e); }
+  body.agentgrid #panes { border:var(--grid-frame, 2px) solid var(--warn, #e0b64e); }
 
   /* The rule between neighbours is an overlay rather than a border: .pane's
      children are placed from its padding edge, so a border would push the canvas
@@ -62,7 +62,22 @@
      is what is on screen. */
   body.agentgrid #tabbar .tab.active { color:var(--muted); border-bottom-color:transparent; }
 
-  #gridbtn.on { background:color-mix(in srgb, var(--accent) 14%, transparent); color:var(--fg-bright); }
+  /* While the grid is up its toolbar item wears the frame's colour, so the
+     control that closes the grid reads as part of what the border marks out.
+     The wash follows #recbtn.on (24-toolbar.css), which tints with its mode's
+     own colour rather than the accent. The word and its ▦ mark are --warn-fg,
+     not --warn: they are small text on --panel, where the darkest ambers are
+     too faint (01-theme.css), and warn-fg is held to 4.5:1 there by
+     TestBuiltinStateWordContrast. The :hover forms are spelled out because
+     the toolbar's own hover (13-statusbar.css) turns label and mark
+     --fg-bright, and the mode should not blink off under the pointer; they
+     win on source order, this sheet loading after that one. The background is
+     left to that hover, so the item still answers the pointer. */
+  #gridbtn.on { background:color-mix(in srgb, var(--warn) 14%, transparent); }
+  #gridbtn.on, #gridbtn.on:hover, #gridbtn.on .tmk, #gridbtn.on:hover .tmk { color:var(--warn-fg); }
   #gridbtn .n { color:var(--muted); font-variant-numeric:tabular-nums; }
   #gridbtn .n:empty { display:none; } /* an empty item still claims the row's gap */
-  #gridbtn.blocked .n { color:var(--warn-fg); font-weight:700; }
+  /* A blocked agent with no tile is the sidebar's blocked red (.st-blocked,
+     10-panelist.css), not amber: amber is now the label beside it, and in the
+     state words amber means working. */
+  #gridbtn.blocked .n { color:var(--err-text); font-weight:700; }
