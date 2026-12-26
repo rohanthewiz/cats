@@ -68,22 +68,9 @@ func (o *orch) PanePrompts(r app.Responder, pane uint32, limit int) {
 	}
 	agent, _ := rt.effectiveAgent()
 	res := app.PanePromptsResult{Pane: pane, Agent: agent, Prompts: []app.AgentPrompt{}}
-	resolver, known := modelResolvers[agent]
-	root := o.modelRoots[agent]
-	switch {
-	case agent == "":
-		res.Note = "no coding agent is running in this pane"
-	// Checked before the reader, for the reason refreshAgentModel gives: a
-	// remote pane's history is on its own machine, and the cwd fallback would
-	// happily read a same-named project's history here instead.
-	case !o.paneIsLocal(pane):
-		res.Note = agent + " is running on another host, and its history is kept there"
-	case !known || resolver.prompts == nil:
-		res.Note = "cats cannot read " + agent + "'s prompt history"
-	case root == "":
-		res.Note = agent + "'s history directory was not found on this machine"
-	}
-	if res.Note != "" {
+	resolver, root := modelResolvers[agent], o.modelRoots[agent]
+	if res.Note = o.historyNote(pane, agent, resolver.prompts != nil,
+		"cats cannot read "+agent+"'s prompt history"); res.Note != "" {
 		r.OK(res)
 		return
 	}
@@ -102,6 +89,28 @@ func (o *orch) PanePrompts(r app.Responder, pane uint32, limit int) {
 			r.OK(res)
 		})
 	}()
+}
+
+// historyNote says why the history of the agent in pane cannot be read from here,
+// "" when it can. readable is whether that agent has a reader for what the caller
+// wants, and unreadable is what to say when it has none. Shared by the two
+// commands that read a conversation, pane.prompts and pane.search_session, so
+// they give one answer to one situation. Loop goroutine.
+func (o *orch) historyNote(pane uint32, agent string, readable bool, unreadable string) string {
+	switch {
+	case agent == "":
+		return "no coding agent is running in this pane"
+	// Checked before the reader, for the reason refreshAgentModel gives: a
+	// remote pane's history is on its own machine, and the cwd fallback would
+	// happily read a same-named project's history here instead.
+	case !o.paneIsLocal(pane):
+		return agent + " is running on another host, and its history is kept there"
+	case !readable:
+		return unreadable
+	case o.modelRoots[agent] == "":
+		return agent + "'s history directory was not found on this machine"
+	}
+	return ""
 }
 
 // clipPrompt trims a prompt for the reply and caps its length (maxPromptRunes).

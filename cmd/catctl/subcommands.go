@@ -170,6 +170,9 @@ var subcommands = []subcommand{
 	// the same optional handle; a longer list is `catctl pane.prompts --params
 	// '{"limit":20}'`, the shape a script writes anyway.
 	{"prompts", app.CmdPanePrompts, "prompts [pane]", []argKind{argPane}, "the last few prompts the pane's coding agent was sent (focused by default)", buildOptPane},
+	// The pane is required here, unlike `prompts`: with the text trailing as
+	// free words there is no telling an omitted pane from a search for "3".
+	{"search-session", app.CmdPaneSearchSession, "search-session <pane> <text...>", []argKind{argPane}, "find text in the conversation the pane's coding agent is holding", buildSearchSession},
 
 	// Runbooks. `runbooks` lists, `runbook <name>` runs — the same plural/
 	// singular pair as themes, and for the same reason: the listing and the
@@ -539,6 +542,20 @@ func buildRun(args []string) (json.RawMessage, error) {
 		return nil, err
 	}
 	return marshal(app.SendInputParams{Pane: pane, Text: strings.Join(args[1:], " "), Submit: true})
+}
+
+// buildSearchSession: search-session <pane> <text...>. The words are joined with
+// single spaces, like send's; how they were spaced does not matter, since any run
+// of whitespace in the query matches any run in the conversation.
+func buildSearchSession(args []string) (json.RawMessage, error) {
+	if len(args) < 2 {
+		return nil, usageErr{"search-session <pane> <text...>"}
+	}
+	pane, err := parsePane(args[0])
+	if err != nil {
+		return nil, err
+	}
+	return marshal(app.PaneSearchSessionParams{Pane: &pane, Query: strings.Join(args[1:], " ")})
 }
 
 // buildType / buildKeys: the two faces of pane.send_keys, as send/run are of

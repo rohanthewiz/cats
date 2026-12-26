@@ -72,7 +72,7 @@ var requiredKeys = []string{"bg", "fg", "muted", "line", "accent", "ok", "warn",
 //	                     ├─ blank    (idle agent, nothing asked yet)
 //	                     └─ agent-3
 //	 accent ─ heading · accent-dim(α) · done · prompts · sel-fill(α) · cm-cursor(α) · scroll-thumb(α)
-//	 warn ─ todo · warn-fg        err ─ err-fg · err-text
+//	 warn ─ todo · warn-fg · find-fill(α) · find-current(α)        err ─ err-fg · err-text
 //	 ok ─ ok-fg                    done ─ done-fg
 //	 agent-1..6 ← accent · done · ws-heading · heading · ok · todo (the palette's own hues)
 var derivations = []struct {
@@ -177,6 +177,12 @@ var derivations = []struct {
 	{"hover", "fg", 0.16},
 	{"sel-fill", "accent", 0.30},
 	{"cm-cursor", "accent", 0.95},
+	// The find bar's matches on the canvas, and the outline of the current one.
+	// From warn rather than accent: the selection wash is the accent, and a match
+	// that looked selected would be asking to be copied. Amber is also what a
+	// find highlight is everywhere else.
+	{"find-fill", "warn", 0.38},
+	{"find-current", "warn", 0.95},
 	{"scroll-thumb", "accent", 0.60},
 	{"scroll-thumb-idle", "fg", 0.25},
 }

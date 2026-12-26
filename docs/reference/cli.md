@@ -348,6 +348,15 @@ catctl pane.prompts --params '{"pane":3,"limit":20}'
 
 See [the control API](../protocols/control-api.md#agent-prompt-history).
 
+Text anywhere in the conversation a pane's agent is holding, including what a
+full-screen agent has scrolled out of the terminal (claude only):
+
+```bash
+catctl search-session 3 flaky reaper     # JSON, newest message first
+```
+
+See [searching an agent's session](../protocols/control-api.md#searching-an-agents-session).
+
 Editors:
 
 ```bash

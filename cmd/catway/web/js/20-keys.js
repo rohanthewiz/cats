@@ -121,6 +121,11 @@
   // natively like ⌘E. Per the lesson above, confirm it by hand in both
   // hosts; if Chrome keeps it, it gets ⌘E's † in the help row.
   //
+  // ⌘F and ⌘G are the two entries another part can claim first: ⌘F opens the
+  // find bar over a coding agent, which asks for the kitty protocol but binds
+  // nothing to the chord, and ⌘G steps through matches while that bar is open
+  // (findKey, 23-find.js). An editor pane still gets both.
+  //
   // Every entry here is listed in the help overlay's "sent to an editor
   // pane" row (32-help.js); cmdhelp.test.mjs fails when one is missing, so
   // a chord added here must be added there too.
@@ -198,6 +203,10 @@
       if (d !== null) { e.preventDefault(); zoomStep(d); }
       return;
     }
+    // The find bar: its own keys while it holds the focus, and the chords that
+    // open it (23-find.js). Ahead of the composition branch, since a composition
+    // in the bar's field is no business of the text sink's.
+    if (findKey(e)) return;
     // A key pressed while the host is composing text (an IME picking a
     // candidate, dictation's marked text) belongs to the composition, not to
     // the pane: forwarding it would type the raw key into the PTY AND the

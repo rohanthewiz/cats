@@ -137,6 +137,35 @@ pinch, which browsers deliver as a ctrl-modified wheel) is claimed by the front
 end to scale the terminal font, the wheel twin of ⌘+ / ⌘-. A ⌘- or Alt-modified
 wheel still scrolls, and still carries its bits.
 
+## Finding text in a pane
+
+⌘F (or Ctrl+Alt+F, or **find…** in the pane menu and the ⌘K palette) opens a find
+bar in the pane's header. What it can search depends on what the pane is running,
+because an emulator keeps scrollback only for its main screen:
+
+| The pane shows | Searched | How |
+|----------------|----------|-----|
+| the main screen: a shell, an agent that prints to it | the whole scrollback | the browser fetches it with `capture` and scrolls to a match with `scroll` |
+| a full-screen coding agent (Claude Code's fullscreen mode) | the whole session | [`pane.search_session`](../protocols/control-api.md#searching-an-agents-session) reads the agent's own history |
+| any other full-screen program (`less`, `vim`), or an exited pane | the rows on screen | the cells the page already holds |
+
+Enter goes to the next older match and Shift+Enter to the next newer one; the
+arrows and ⌘G / ⌘⇧G do the same. Every match on screen is highlighted, and stays
+right as output arrives. **Aa** matches case. Esc closes the bar and leaves the
+pane where the search scrolled it.
+
+An editor pane keeps ⌘F for its own find, so Ctrl+Alt+F is the chord that always
+opens this one. "Editor" means a program that asked for the kitty keyboard
+protocol and is not a coding agent; agents ask for it too, but bind nothing to ⌘F.
+
+Over a full-screen agent the matches are a list under the bar, one row per
+message in the order they were said, the selected one shown in full. Enter scrolls
+the agent's own view to it. cats cannot scroll that view itself, so it turns the
+mouse wheel over the pane, as you would, until the message comes up; Esc, a click
+or a turn of your own wheel stops it. It never types into the agent. Tool calls
+and their output are usually folded away on the agent's screen, and messages from
+before a compaction may be gone from it, so those are read in the list instead.
+
 ## Per-pane goroutines on `cathost`
 
 ```mermaid

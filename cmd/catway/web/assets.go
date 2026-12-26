@@ -84,6 +84,7 @@ var cssFiles = []string{
 	"30-peers.css",      // peers roster, the sync dialog, the sync report
 	"31-conns.css",      // the connections dialog behind the brand row's "n conns" link
 	"32-agentgrid.css",  // the agent grid's tiles and its toolbar item
+	"33-find.css",       // the find bar in a pane header, and an agent pane's result list
 }
 
 // jsFiles is the front-end, in evaluation order. Order matters twice: `const`
@@ -93,52 +94,54 @@ var cssFiles = []string{
 // listeners or run an IIFE do their work the moment they are reached. Function
 // declarations hoist, so the ordinary call graph is free to point backwards.
 var jsFiles = []string{
-	"01-bootstrap.js",  // closure-wide constants, DOM handles, persisted prefs, font sizing
-	"02-color.js",      // packed-u32 colors; newPane and the sidebar's small builders
-	"03-layout.js",     // place pane DOM from the server's rects; text inset
-	"04-borders.js",    // draggable split borders -> pane.resize_border
-	"05-labels.js",     // model/agent label condensing, hue assignment, path shortening
-	"06-chrome.js",     // the per-pane header
-	"07-workspaces.js", // WORKSPACES: rollups, summaries, todo/lock marks, rows
-	"08-panelist.js",   // each workspace row's pane dropdown, over the pane.list inventory
-	"09-hovercard.js",  // the pane-row hover card
-	"10-buildbadge.js", // the build hash beside the wordmark
-	"11-drag.js",       // press-to-activate, tab/workspace reorder, pane swap
-	"12-usage.js",      // USAGE: windows, meters, sparklines, host stats
-	"13-agents.js",     // the agents rollup and the auto-reveal it can trigger
-	"14-hosts.js",      // the cathost roster and the lookups over it
-	"15-history.js",    // HISTORY: the command ledger
-	"16-hostdialog.js", // attach-host dialog, host menu, HOSTS rendering
-	"17-agentlist.js",  // AGENTS + PLUGINS rendering, focus and lock marking
-	"18-render.js",     // canvas painting: cells, scrollbar, copy cursor, selection
-	"19-messages.js",   // inbound message dispatch and the send helpers
-	"20-keys.js",       // keyboard: modifiers, routing, the global keymap
-	"21-clipboard.js",  // clipboard read/write and paste
-	"22-mouse.js",      // mouse -> cell coordinates
-	"23-copymode.js",   // keyboard copy-mode and scrollback selection
-	"24-upload.js",     // drag-and-drop file upload
-	"25-modal.js",      // overlay/modal/context-menu infrastructure
-	"26-picker.js",     // the inline directory picker and the dialog field helpers
-	"27-dialogs.js",    // rename dialogs, close confirms, new-workspace
-	"28-ctxmenu.js",    // pane / tab / workspace menus
-	"29-worktree.js",   // git-worktree dialogs
-	"30-plugins.js",    // plugins dialog
-	"31-palette.js",    // command palette / navigator
-	"32-help.js",       // keybindings help
-	"33-settings.js",   // settings modal over config.get/config.set
-	"34-banner.js",     // update banner, connection status, toasts
-	"35-notify.js",     // agent needs-attention / finished notifications
-	"36-windows.js",    // multi-window awareness and the URL that names a workspace
-	"37-session.js",    // the WebSocket connection, resize, window focus
-	"38-sidebar.js",    // sidebar width, folding, the reveal handle
-	"39-chat.js",       // the ACP chat side panel
-	"40-record.js",     // the macro recorder's toolbar indicator and its dialogs
-	"41-runbooks.js",   // RUNBOOKS: the runbook.list section, its run gate and menu
-	"42-textsink.js",   // hidden textarea: dictation / IME / emoji text -> the focused pane
-	"43-agentgrid.js",  // the agent grid: its type size, tile headers and toolbar item
-	"43-conns.js",      // the brand row's "n conns" link and its connections dialog (census + pairing)
-	"43-peers.js",      // peers: the roster, the sync dialog and its report (peer.*)
-	"44-boot.js",       // toolbar wiring, then the three calls that start the app
+	"01-bootstrap.js",   // closure-wide constants, DOM handles, persisted prefs, font sizing
+	"02-color.js",       // packed-u32 colors; newPane and the sidebar's small builders
+	"03-layout.js",      // place pane DOM from the server's rects; text inset
+	"04-borders.js",     // draggable split borders -> pane.resize_border
+	"05-labels.js",      // model/agent label condensing, hue assignment, path shortening
+	"06-chrome.js",      // the per-pane header
+	"07-workspaces.js",  // WORKSPACES: rollups, summaries, todo/lock marks, rows
+	"08-panelist.js",    // each workspace row's pane dropdown, over the pane.list inventory
+	"09-hovercard.js",   // the pane-row hover card
+	"10-buildbadge.js",  // the build hash beside the wordmark
+	"11-drag.js",        // press-to-activate, tab/workspace reorder, pane swap
+	"12-usage.js",       // USAGE: windows, meters, sparklines, host stats
+	"13-agents.js",      // the agents rollup and the auto-reveal it can trigger
+	"14-hosts.js",       // the cathost roster and the lookups over it
+	"15-history.js",     // HISTORY: the command ledger
+	"16-hostdialog.js",  // attach-host dialog, host menu, HOSTS rendering
+	"17-agentlist.js",   // AGENTS + PLUGINS rendering, focus and lock marking
+	"18-render.js",      // canvas painting: cells, scrollbar, copy cursor, selection
+	"19-messages.js",    // inbound message dispatch and the send helpers
+	"20-keys.js",        // keyboard: modifiers, routing, the global keymap
+	"21-clipboard.js",   // clipboard read/write and paste
+	"22-mouse.js",       // mouse -> cell coordinates
+	"23-copymode.js",    // keyboard copy-mode and scrollback selection
+	"23-find.js",        // find in a pane: the bar, matching, highlights, buffer search
+	"23-findsession.js", // find over a full-screen agent: its session's messages, and scrolling to one
+	"24-upload.js",      // drag-and-drop file upload
+	"25-modal.js",       // overlay/modal/context-menu infrastructure
+	"26-picker.js",      // the inline directory picker and the dialog field helpers
+	"27-dialogs.js",     // rename dialogs, close confirms, new-workspace
+	"28-ctxmenu.js",     // pane / tab / workspace menus
+	"29-worktree.js",    // git-worktree dialogs
+	"30-plugins.js",     // plugins dialog
+	"31-palette.js",     // command palette / navigator
+	"32-help.js",        // keybindings help
+	"33-settings.js",    // settings modal over config.get/config.set
+	"34-banner.js",      // update banner, connection status, toasts
+	"35-notify.js",      // agent needs-attention / finished notifications
+	"36-windows.js",     // multi-window awareness and the URL that names a workspace
+	"37-session.js",     // the WebSocket connection, resize, window focus
+	"38-sidebar.js",     // sidebar width, folding, the reveal handle
+	"39-chat.js",        // the ACP chat side panel
+	"40-record.js",      // the macro recorder's toolbar indicator and its dialogs
+	"41-runbooks.js",    // RUNBOOKS: the runbook.list section, its run gate and menu
+	"42-textsink.js",    // hidden textarea: dictation / IME / emoji text -> the focused pane
+	"43-agentgrid.js",   // the agent grid: its type size, tile headers and toolbar item
+	"43-conns.js",       // the brand row's "n conns" link and its connections dialog (census + pairing)
+	"43-peers.js",       // peers: the roster, the sync dialog and its report (peer.*)
+	"44-boot.js",        // toolbar wiring, then the three calls that start the app
 }
 
 // stylesheet and script are assembled once, at package init: the page is

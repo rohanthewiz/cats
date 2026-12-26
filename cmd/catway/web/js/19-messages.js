@@ -37,6 +37,7 @@
         p.cur = msg.cur || null; p.defFg = msg.def_fg; p.defBg = msg.def_bg;
         p.scroll = msg.scroll || null;
         if (resized && agentGrid && p.boxW) setInset(p, p.boxW, p.boxH); // a tile fits its frame
+        findOutput(p);
         scheduleDraw(p); break;
       }
       case "pane_diff": {
@@ -70,6 +71,7 @@
         const sc = msg.scroll || null;
         if (!sameScroll(p.scroll, sc)) p.full = true;
         p.scroll = sc;
+        findOutput(p);
         requestPaint(p); break;
       }
       // A title push is the chattiest message there is — an agent retitles its
@@ -115,6 +117,7 @@
       }
       case "pane_modes": {
         const p = pane(msg.pane); p.modes = { mouse: !!msg.mouse, alt: !!msg.alt_screen, kitty: msg.kitty | 0 };
+        findOutput(p); // a program switching screens changes what there is to search
         break;
       }
       // autoclose_ms is what is LEFT of the server's tidy-exit countdown, and it

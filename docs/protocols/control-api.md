@@ -903,6 +903,7 @@ workspace's `host`, it names a path on that workspace's machine.
 | `ledger.list` | `history [count]` |
 | `ledger.output` / `ledger.jump` | `output <pane> <block>` / `jump <pane> <block>` |
 | `pane.prompts` | `prompts [pane]` |
+| `pane.search_session` | `search-session <pane> <text...>` |
 | `pane.open_file` | `open <path> [line]` |
 | `file.stat` / `file.get` / `file.put` | `cp [-f] <src> <dst>` (a loop over all three) |
 | `runbook.list` / `runbook.run` | `runbooks` / `runbook <name> [key=value ...]` |
@@ -1251,6 +1252,44 @@ fails.
 In the browser this is the **prompts ▾** control at the end of an agent pane's
 header: it opens the list, a row's tooltip is the full prompt, and a click
 copies it.
+
+### Searching an agent's session
+
+`pane.search_session` finds text in the conversation a pane's coding agent is
+holding: what it was asked, what it answered, the tools it ran and what they
+printed.
+
+```bash
+catctl search-session 3 flaky reaper
+catctl pane.search_session --params '{"pane":3,"query":"Exit code 1","case":true,"limit":200}'
+```
+
+| Field | Meaning |
+|-------|---------|
+| `pane` / `agent` | the pane searched, and the agent holding it now |
+| `matches[].kind` | `prompt` (something the agent was asked), `reply` (its own words), `tool` (a tool call: the command, the text written) or `output` (what a tool answered) |
+| `matches[].tool` | the tool's name, on a `tool` match |
+| `matches[].at` | when the agent recorded it (RFC 3339, the agent's clock) |
+| `matches[].text` | the message, or for a long one the part around its first match, with `…` where it was cut |
+| `matches[].count` | how many times the query occurs in the whole message |
+| `total` | every message that matched, including those past `limit` |
+| `note` | why nothing could be searched, when it could not |
+
+Matches are newest first, one per message. `limit` defaults to 50 and is clamped
+to 200. The query is plain text. Case is ignored unless `case` is set, and a
+space in it matches any run of whitespace, line breaks included. A blank query is
+refused.
+
+**It exists because the terminal does not have the text.** Claude Code's
+fullscreen renderer draws on the alternate screen, which keeps no scrollback, so
+`capture` returns the one page on show. The conversation is in the agent's
+history, found the way `pane.prompts` finds it. Only claude's can be searched
+today; every other agent, and a pane on another host, answers with a `note`.
+Sub-agents' turns, thinking, text the harness injected and the summary written at
+a compaction are left out.
+
+For a pane whose text **is** in its scrollback, `capture` returns all of it and
+there is nothing for a search command to add.
 
 ### Opening a file in the editor
 

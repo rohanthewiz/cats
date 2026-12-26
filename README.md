@@ -135,6 +135,8 @@ server, web client + Mac server), or
   codex, kimi, …) via process inspection plus a manifest catalog that updates
   from herdr.dev; agent hook reports (permission prompts, task completion)
   arrive on a local hook socket and surface as badges/toasts.
+- **Find in a pane** (⌘F): search a terminal's scrollback, or a full-screen
+  Claude Code pane's whole session, and jump to any match.
 - **Agent grid** (⌘J): up to eight running agents from every workspace, tiled
   evenly over the window as live terminals you can type into, with the blocked
   ones marked — see [Concepts](docs/concepts.md#the-agent-grid).

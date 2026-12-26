@@ -63,7 +63,7 @@ flowchart TB
 |---------|----------|
 | What the session looks like; what a command changes | `catway` — `internal/app` |
 | Pane geometry | `catway` — `internal/layout` |
-| Rendering the page, drawing cell grids, copy mode UI | front end — `cmd/catway/web/js` |
+| Rendering the page, drawing cell grids, copy mode and find UI | front end — `cmd/catway/web/js` |
 | Encoding a keystroke into VT bytes | `catway` — `internal/inputenc` |
 | PTY ownership, child processes, VT emulation, cell grids | `cathost` — `internal/orchestration` + `internal/terminal` |
 | Which agent is in a pane, and what it is doing | `cathost` detection + `catway` hook arbitration |

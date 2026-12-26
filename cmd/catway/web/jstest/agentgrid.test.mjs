@@ -234,7 +234,7 @@ function world(o = {}) {
 {
   let toggled = 0; const sent = [];
   const { onKey } = loadFns({ files: ["20-keys.js"], names: ["onKey", "zoomChord", "cmdGoesToPane", "mods"],
-    consts: ["CMD_TO_PANE"], stubs: ["zoomStep", "clearStaleSelections"],
+    consts: ["CMD_TO_PANE"], stubs: ["zoomStep", "clearStaleSelections", "findKey"],
     env: { chatEl: { contains: () => false }, document: { activeElement: null }, composedCodes: new Set(),
       uiOpen: () => false, copyModePane: null, focusedPaneKitty: () => true,
       toggleAgentGrid: () => { toggled++; }, sendMsg: (m) => sent.push(m) } });

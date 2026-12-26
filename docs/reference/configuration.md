@@ -740,6 +740,7 @@ required in a custom theme — every other key is derived from them when absent
 | `ok-fg` / `done-fg` / `err-text` | the "idle", "done" and "blocked" agent-state words as text, in pane headers, pane rows and the palette (default to `ok`, `done` and `err`; set them when those are too faint as small text on the panels). The state dots keep the base hues. Red is `err-text` because `err-fg` is the banner's ink |
 | `hover` | the translucent wash on hovered icon buttons |
 | `sel-fill` / `cm-cursor` | drag-selection wash and copy-mode cursor outline (canvas) |
+| `find-fill` / `find-current` | the find bar's matches, and the outline of the one it is on (canvas; both default to a translucent `warn`) |
 | `scroll-thumb` / `scroll-thumb-idle` | the scrollback scrollbar's thumb, scrolled and at rest |
 | `term-fg` / `term-bg` | terminal canvas defaults when a program doesn't set its own colours |
 

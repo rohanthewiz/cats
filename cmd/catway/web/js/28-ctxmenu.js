@@ -252,6 +252,7 @@
     if (!agentGrid) items.push({ label: "run plugin…", sub: (done) => pluginSplitMenu(id, done) });
     if (onScreen && !agentGrid) items.push({ label: "toggle zoom", fn: () => sendCmd("pane.zoom", { pane: id }) });
     items.push("-");
+    if (onScreen) items.push({ label: "find…", fn: () => openFind(id) });
     if (onScreen) items.push({ label: "copy mode", fn: () => enterCopyMode(id) });
     items.push({ label: "copy scrollback", fn: () => copyScrollback(id) });
     // Only offered when there is a branch to copy: the header already shows it

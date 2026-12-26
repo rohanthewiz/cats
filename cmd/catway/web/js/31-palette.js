@@ -125,6 +125,7 @@
         // flagging wants the note anyway, which is the half the menu makes you
         // take a second step for.
         { label: "flag focused pane…", fn: () => openFlagDialog(paneFlagTarget(f)) },
+        { label: "find in pane…", fn: () => openFind(f) },
         { label: "copy mode", fn: () => enterCopyMode(f) },
         { label: "copy scrollback", fn: () => copyScrollback(f) },
       );

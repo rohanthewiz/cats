@@ -220,6 +220,21 @@ const (
 	// asks.
 	CmdPanePrompts = "pane.prompts"
 
+	// pane.search_session finds text in the conversation a pane's coding agent is
+	// holding: what was asked, what it answered, the tools it ran and what they
+	// printed.
+	//
+	// It exists because the pane itself often cannot be searched. A full-screen
+	// agent (Claude Code's fullscreen renderer) draws on the terminal's alternate
+	// screen, which has no scrollback: the emulator holds the rows on screen and
+	// nothing else, so `capture` returns one screenful of a conversation that may
+	// run to hours. The rest exists only in the agent's own history, the file
+	// pane.prompts already reads, so that is what is searched.
+	//
+	// A pane with real scrollback needs no command of its own: `capture` hands
+	// over the whole buffer, and the browser's find bar searches that.
+	CmdPaneSearchSession = "pane.search_session"
+
 	// File transfer: stat a path, read a slice of a file, write a slice of a
 	// file — on whichever machine the addressed pane runs on.
 	//
@@ -516,6 +531,9 @@ var commandSpecs = []CommandSpec{
 	// pane.prompts is a query like ledger.list, and reply-gated for the same
 	// reason — and because answering it reads a file that runs to megabytes.
 	{Name: CmdPanePrompts, Params: PanePromptsParams{}, Result: PanePromptsResult{}, ReplyRequired: true},
+	// pane.search_session is the same read with a question attached. Params are
+	// required because there is no default thing to look for.
+	{Name: CmdPaneSearchSession, Params: PaneSearchSessionParams{}, Result: PaneSearchSessionResult{}, ReplyRequired: true, ParamsRequired: true},
 
 	// Files. get and stat are queries and reply-gated: bytes with nowhere to go
 	// are not worth reading off a disk on another machine. put is an effect and
@@ -2562,6 +2580,81 @@ type PanePromptsResult struct {
 	// Prompts is newest first.
 	Prompts []AgentPrompt `json:"prompts"`
 	Note    string        `json:"note,omitempty"`
+}
+
+// --- Agent conversation search (§7, pane.search_session) ---------------------
+
+// PaneSearchSessionParams is one search of the conversation in a pane. Pane nil
+// = the focused pane, as for pane.prompts.
+//
+// Query is plain text, not a pattern: what people look for in a conversation is
+// a phrase, a path or an error message, and those are full of characters a
+// pattern language would claim. Two things about the match are lenient:
+//
+//   - case is ignored unless Case is set;
+//   - a run of whitespace in Query matches any run of whitespace, newlines
+//     included, because the reader saw the text wrapped by the agent's own
+//     layout and cannot know where the original line breaks were. Whitespace
+//     around Query is dropped.
+//
+// A Query with nothing in it is refused: it would match every message.
+//
+// Limit 0 asks for PaneSearchSessionDefault; anything above
+// PaneSearchSessionMax is clamped to it.
+type PaneSearchSessionParams struct {
+	Pane  *uint32 `json:"pane,omitempty" cats:"handle=pane"`
+	Query string  `json:"query"`
+	Case  bool    `json:"case,omitempty"`
+	Limit int     `json:"limit,omitempty"`
+}
+
+const (
+	PaneSearchSessionDefault = 50
+	PaneSearchSessionMax     = 200
+)
+
+// What a SessionMatch was found in (SessionMatch.Kind).
+const (
+	SessionPrompt = "prompt" // something the agent was asked, typed or sent
+	SessionReply  = "reply"  // the agent's own words
+	SessionTool   = "tool"   // a tool call: the command run, the text written
+	SessionOutput = "output" // what a tool call answered
+)
+
+// SessionMatch is one message of the conversation that holds the query. One
+// entry per message rather than per occurrence: a word the agent used nine
+// times in a paragraph is one place to go, and Count says the rest.
+type SessionMatch struct {
+	Kind string `json:"kind"`
+	// Tool names the tool of a SessionTool match ("Bash", "Edit").
+	Tool string `json:"tool,omitempty"`
+	// At is when the agent recorded the message (RFC 3339), "" when its history
+	// does not say.
+	At string `json:"at,omitempty"`
+	// Text is the message, or for a long one the part around its first match,
+	// with "…" standing in for whatever was cut at either end.
+	Text string `json:"text"`
+	// Count is how many times the query occurs in the whole message, including
+	// the parts Text leaves out.
+	Count int `json:"count"`
+}
+
+// PaneSearchSessionResult is CmdResult.Data for pane.search_session.
+//
+// Matches is newest first and holds at most the requested limit, while Total
+// counts every message that matched, so a caller can say "50 of 212" instead of
+// passing the first page off as everything.
+//
+// Note says why nothing could be searched (no agent in the pane, an agent with
+// no reader, a pane on another host). It is a field rather than an error for
+// the reason PanePromptsResult.Note is one. It stays empty when the search ran
+// and found nothing, which is a different answer.
+type PaneSearchSessionResult struct {
+	Pane    uint32         `json:"pane" cats:"handle=pane"`
+	Agent   string         `json:"agent,omitempty"`
+	Matches []SessionMatch `json:"matches"`
+	Total   int            `json:"total"`
+	Note    string         `json:"note,omitempty"`
 }
 
 // --- Runbook params & results (§7, runbook.list / runbook.run) ---------------

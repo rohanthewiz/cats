@@ -152,6 +152,9 @@
   let THEME_FG = 0xd6ddd6, THEME_BG = 0x1f2420;
   let SEL_FILL = "rgba(88,204,140,0.30)";
   let CM_CURSOR = "rgba(122,220,170,0.95)";
+  // FIND_FILL, FIND_CURRENT: the find bar's matches, and the outline of the one it
+  // is on. Amber where the selection is the accent, so neither passes for the other.
+  let FIND_FILL = "rgba(224,182,78,0.38)", FIND_CURRENT = "rgba(224,182,78,0.95)";
   let SCROLL_THUMB = "rgba(122,220,170,0.6)", SCROLL_THUMB_IDLE = "rgba(255,255,255,0.25)";
 
   // readThemeVars pulls the canvas-side colors out of the effective CSS custom
@@ -168,6 +171,8 @@
     THEME_BG = packed("--term-bg") ?? THEME_BG;
     SEL_FILL = v("--sel-fill") || SEL_FILL;
     CM_CURSOR = v("--cm-cursor") || CM_CURSOR;
+    FIND_FILL = v("--find-fill") || FIND_FILL;
+    FIND_CURRENT = v("--find-current") || FIND_CURRENT;
     SCROLL_THUMB = v("--scroll-thumb") || SCROLL_THUMB;
     SCROLL_THUMB_IDLE = v("--scroll-thumb-idle") || SCROLL_THUMB_IDLE;
   }

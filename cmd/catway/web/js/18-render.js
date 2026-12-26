@@ -33,7 +33,9 @@
   // row bands.
   function paint(p) {
     const rows = p.rows || (p.rows = new Set());
-    if (p.full || !p.H) { p.full = false; rows.clear(); draw(p); return; }
+    // While the find bar is open every frame is a full one: a match can span rows,
+    // so a change on one row can add or remove a wash on another.
+    if (p.full || !p.H || p.find) { p.full = false; rows.clear(); draw(p); return; }
     // The cursor is an overlay, not a cell, so a diff that only moves it
     // touches no cell: both the row it was painted on and the row it now
     // belongs on have to be repainted, or the old block would be left behind.
@@ -325,6 +327,7 @@
       }
       ctx.globalAlpha = 1;
     }
+    if (p.find) drawFind(p, ctx);
     if (p.sel) drawSelection(p, ctx);
     if (p.hoverLink) drawLinkHover(p, ctx, defFg);
     if (p.cm) drawCopyCursor(p, ctx);

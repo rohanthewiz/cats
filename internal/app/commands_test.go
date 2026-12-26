@@ -196,6 +196,12 @@ func (b *fakeBackend) PanePrompts(r Responder, pane uint32, limit int) {
 	r.OK(PanePromptsResult{Pane: pane, Agent: "claude", Prompts: []AgentPrompt{{Text: "fix the build"}}})
 }
 
+func (b *fakeBackend) PaneSearchSession(r Responder, pane uint32, p PaneSearchSessionParams) {
+	b.rec("paneSearchSession:" + strconv.FormatUint(uint64(pane), 10) + ":" + p.Query + ":" + strconv.Itoa(p.Limit))
+	r.OK(PaneSearchSessionResult{Pane: pane, Agent: "claude", Total: 1,
+		Matches: []SessionMatch{{Kind: SessionReply, Text: "fixed the build", Count: 1}}})
+}
+
 func (b *fakeBackend) LedgerList(r Responder, p LedgerListParams) {
 	b.rec("ledgerList:" + p.Host + ":" + p.Contains)
 	b.lastLedger = p
@@ -3181,6 +3187,56 @@ func TestDispatchPanePromptsResolvesAndClamps(t *testing.T) {
 		if strings.HasPrefix(e, "panePrompts:") {
 			t.Fatalf("an unknown pane reached the backend: %v", *h.log)
 		}
+	}
+}
+
+// pane.search_session resolves its pane the way pane.prompts does and clamps its
+// limit, and it refuses a blank query before the backend reads anything: every
+// message holds the empty string, so a search for it would be a full listing
+// dressed as a result.
+func TestDispatchPaneSearchSession(t *testing.T) {
+	cases := []struct {
+		name  string
+		limit int
+		want  int
+	}{
+		{"default", 0, PaneSearchSessionDefault},
+		{"kept", 7, 7},
+		{"clamped", 10_000, PaneSearchSessionMax},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newCmdHarness(t)
+			focused, _ := h.s.FocusedPane()
+			r := h.resp()
+			h.d.Dispatch(CmdPaneSearchSession, params(t, PaneSearchSessionParams{Query: "flaky", Limit: c.limit}), r)
+			if !r.okCall {
+				t.Fatalf("pane.search_session failed: %q", r.errMsg)
+			}
+			want := "paneSearchSession:" + strconv.Itoa(int(focused)) + ":flaky:" + strconv.Itoa(c.want)
+			if got := (*h.log)[0]; got != want {
+				t.Fatalf("backend saw %q, want %q", got, want)
+			}
+		})
+	}
+
+	for name, p := range map[string]PaneSearchSessionParams{
+		"blank query":  {Query: " \t"},
+		"unknown pane": {Query: "flaky", Pane: ptrU32(9999)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newCmdHarness(t)
+			r := h.resp()
+			h.d.Dispatch(CmdPaneSearchSession, params(t, p), r)
+			if !r.failCall {
+				t.Fatalf("should fail, log=%v", *h.log)
+			}
+			for _, e := range *h.log {
+				if strings.HasPrefix(e, "paneSearchSession:") {
+					t.Fatalf("reached the backend: %v", *h.log)
+				}
+			}
+		})
 	}
 }
 

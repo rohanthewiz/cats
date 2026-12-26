@@ -122,6 +122,7 @@ const R = loadFns({
     "sameScroll", "setInset", "placePane"],
   consts: ["M_BOLD", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
   env,
+  stubs: ["findOutput"], // the find bar's hook in onMessage; no pane here has one open
   lets: ["cellFontsPx", "cellFontsTab"],
 });
 

@@ -99,6 +99,7 @@ func builtins() []Theme {
 				"err-bg": "#2a1c1c", "err-fg": "#ffd7d7",
 				"hover":    "rgba(255,255,255,.16)",
 				"sel-fill": "rgba(88,204,140,0.30)", "cm-cursor": "rgba(122,220,170,0.95)",
+				"find-fill": "rgba(224,182,78,0.38)", "find-current": "rgba(224,182,78,0.95)",
 				"scroll-thumb": "rgba(122,220,170,0.6)", "scroll-thumb-idle": "rgba(255,255,255,0.25)",
 				"term-fg": "#d6ddd6", "term-bg": "#1f2420",
 			},

@@ -268,10 +268,11 @@ func TestCommandSpecsResultTypes(t *testing.T) {
 // matter: everything else either takes optional params or is expected to fail on
 // the missing ones, which is itself the assertion.
 var specParams = map[string]any{
-	CmdRead:          ReadParams{Pane: 1, Cursor: [2]uint32{0, 4}},
-	CmdCapture:       CaptureParams{Pane: 1},
-	CmdWaitForOutput: WaitForOutputParams{Pane: 1, Pattern: "ok"},
-	CmdFileStat:      FileStatParams{Path: "/tmp/x"},
-	CmdFileGet:       FileGetParams{Path: "/tmp/x"},
-	CmdFilePut:       FilePutParams{Path: "/tmp/x", Data: []byte("hi")},
+	CmdRead:              ReadParams{Pane: 1, Cursor: [2]uint32{0, 4}},
+	CmdCapture:           CaptureParams{Pane: 1},
+	CmdWaitForOutput:     WaitForOutputParams{Pane: 1, Pattern: "ok"},
+	CmdFileStat:          FileStatParams{Path: "/tmp/x"},
+	CmdPaneSearchSession: PaneSearchSessionParams{Query: "build"},
+	CmdFileGet:           FileGetParams{Path: "/tmp/x"},
+	CmdFilePut:           FilePutParams{Path: "/tmp/x", Data: []byte("hi")},
 }

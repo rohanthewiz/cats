@@ -1,0 +1,45 @@
+  /* ---- Find in a pane (23-find.js, 23-findsession.js) ---- */
+  /* The bar takes over the header while it is open: the identity line and the
+     toolbar step aside, as the identity does for copy mode's hints, because a
+     field that shared the row with them would have no width in a split. */
+  .pane.finding .chrome .info, .pane.finding .chrome .ctl, .pane.finding .chrome .zoom { display:none; }
+  /* The row is one terminal line tall and clips, so everything in the bar takes
+     its height from the row and none of it adds padding above or below. */
+  .findbar { flex:1; min-width:0; height:100%; display:flex; align-items:center; gap:4px; }
+  .findbar .icon { flex:none; color:var(--warn-fg); font-size:15px; line-height:1; }
+  .findbar input { flex:1; min-width:40px; height:100%; box-sizing:border-box; padding:0 4px;
+    background:none; border:none; outline:none; color:var(--fg-strong); font:inherit; }
+  .findbar input::placeholder { color:var(--chrome-fg-dim); opacity:.6; }
+  .findbar .count { flex:none; color:var(--chrome-fg-dim); font-variant-numeric:tabular-nums; padding:0 4px; }
+  .findbar.none .count { color:var(--err-text); }
+  .findbar button { flex:none; background:none; border:none; color:var(--chrome-fg-dim); cursor:pointer;
+    font:inherit; font-weight:600; line-height:1; padding:1px 6px; border-radius:3px; }
+  .findbar button:hover { background:var(--hover); color:var(--fg-bright); }
+  .findbar button.on { color:var(--accent-fg); background:var(--accent); }
+
+  /* An agent pane's results: a sheet hung from the header, over the terminal. It
+     stops short of the pane's foot so the agent's prompt stays in view, and goes
+     away once a result has been brought up on screen behind it. */
+  .findlist { position:absolute; left:0; right:0; z-index:3; max-height:65%; overflow-y:auto;
+    background:var(--panel2); border-bottom:1px solid var(--accent-dim);
+    box-shadow:0 8px 20px rgba(0,0,0,.45); font-size:12px; color:var(--fg); }
+  .findlist .say { padding:4px 10px; color:var(--muted); }
+  .findlist .hit { display:flex; align-items:baseline; gap:8px; padding:3px 10px; cursor:pointer; white-space:nowrap; }
+  .findlist .hit:hover { background:var(--hover); }
+  .findlist .hit.sel { background:var(--chrome-focus); color:var(--chrome-fg); }
+  .findlist .who { flex:none; width:8ch; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
+  .findlist .k-prompt .who { color:var(--accent); }
+  .findlist .k-reply .who { color:var(--warn-fg); }
+  .findlist .hit.sel .who { color:inherit; }
+  .findlist .line { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .findlist .n, .findlist .age { flex:none; color:var(--muted); font-size:11px; }
+  .findlist .hit.sel .n, .findlist .hit.sel .age { color:var(--chrome-fg-dim); }
+  .findlist mark { background:var(--find-fill); color:inherit; border-radius:2px; }
+  /* The selected message in full, in a box of its own height so a long one does
+     not push the rows around it out of the list. */
+  .findlist .full { position:relative; border-left:2px solid var(--find-current); margin:0 10px 6px; }
+  .findlist .full .body { padding:4px 10px; max-height:15em; overflow-y:auto; white-space:pre-wrap;
+    overflow-wrap:anywhere; line-height:1.45; }
+  .findlist .copy { position:absolute; right:10px; bottom:4px; background:var(--panel); color:var(--muted);
+    border:1px solid var(--line); border-radius:3px; font:inherit; font-size:11px; padding:0 6px; cursor:pointer; }
+  .findlist .copy:hover { color:var(--fg-bright); border-color:var(--accent); }

@@ -15,6 +15,7 @@
     // copy-mode hints and then close the pane out from under the selection.
     keepPane(id);
     exitCopyMode(); // only one pane at a time
+    closeFind();    // copy mode takes the header and every key
     const start = (p.cur && p.cur.vis) ? { x: p.cur.x, y: p.cur.y } : { x: 0, y: 0 };
     p.cm = { cursor: start, anchor: null, rect: false };
     copyModePane = p;

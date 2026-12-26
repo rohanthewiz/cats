@@ -290,6 +290,12 @@ type Backend interface {
 	// because that read is file I/O that must not run on the loop. pane is
 	// already resolved and limit already clamped to 1..PanePromptsMax.
 	PanePrompts(r Responder, pane uint32, limit int)
+	// PaneSearchSession finds text in the conversation pane's coding agent is
+	// holding (pane.search_session). It is on the Backend, and asynchronous, for
+	// PanePrompts' reasons: the same history, read the same way. pane is already
+	// resolved, and in p the query is known not to be blank and the limit is
+	// already clamped to 1..PaneSearchSessionMax.
+	PaneSearchSession(r Responder, pane uint32, p PaneSearchSessionParams)
 
 	// RunbookList enumerates the runbooks on disk (runbook.list) and RunbookRun
 	// executes one (runbook.run).
@@ -1692,7 +1698,31 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 			r.Fail(err.Error())
 			return
 		}
-		d.backend.PanePrompts(r, uint32(id), clampPromptLimit(pp.Limit))
+		d.backend.PanePrompts(r, uint32(id), clampLimit(pp.Limit, PanePromptsDefault, PanePromptsMax))
+
+	case CmdPaneSearchSession:
+		// Reply gate first, as for pane.prompts: the whole history is read.
+		if !r.WantsReply() {
+			return
+		}
+		var ps PaneSearchSessionParams
+		if err := dec.Decode(&ps); err != nil {
+			bad(err)
+			return
+		}
+		// Refused rather than answered with everything or with nothing. Either
+		// would look like a result.
+		if strings.TrimSpace(ps.Query) == "" {
+			r.Fail("nothing to search for: query is empty")
+			return
+		}
+		id, err := d.session.ResolvePaneTargetIn(d.ws(), d.target(ps.Pane))
+		if err != nil {
+			r.Fail(err.Error())
+			return
+		}
+		ps.Limit = clampLimit(ps.Limit, PaneSearchSessionDefault, PaneSearchSessionMax)
+		d.backend.PaneSearchSession(r, uint32(id), ps)
 
 	case CmdLedgerJump:
 		p, ok := d.decodeBlockParams(dec, r)
@@ -1993,15 +2023,16 @@ func (d *Dispatcher) inheritedSplitCwd(target *layout.PaneID, host string) strin
 // share. Both refusals are about the PANE rather than the block, because a
 // block is live terminal state: a closed pane has no blocks at all, and a
 // disconnected host cannot be asked where one is.
-// clampPromptLimit maps pane.prompts' limit onto 1..PanePromptsMax: zero or a
-// negative number asks for the default, and an oversized one is clamped rather
-// than refused, since "as many as you have" is a reasonable thing to ask.
-func clampPromptLimit(n int) int {
+// clampLimit maps a query's limit (pane.prompts, pane.search_session) onto
+// 1..most: zero or a negative number asks for the default, and an oversized one
+// is clamped rather than refused, since "as many as you have" is a reasonable
+// thing to ask.
+func clampLimit(n, def, most int) int {
 	switch {
 	case n <= 0:
-		return PanePromptsDefault
-	case n > PanePromptsMax:
-		return PanePromptsMax
+		return def
+	case n > most:
+		return most
 	}
 	return n
 }

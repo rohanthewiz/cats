@@ -29,6 +29,9 @@
         // editor's own file history instead; the mouse buttons below never
         // do, so cats' history is always one gesture away.
         ["agent grid: up to eight running agents at once", ["⌘J", "Ctrl+Alt+J"]],
+        // An editor pane keeps ⌘F for its own find; Ctrl+Alt+F always means cats'.
+        ["find in a pane: its scrollback, or an agent's whole session", ["⌘F", "Ctrl+Alt+F"]],
+        ["… older / newer match", ["Enter", "Shift+Enter", "⌘G", "⌘⇧G"]],
         ["back / forward (pane & workspace history)", ["⌘[", "⌘]", "Ctrl+Alt+[ / ]"]],
         ["…over an editor pane, the editor's own back / forward", ["⌘[", "⌘]"]],
         ["paste", ["⌘V", "Ctrl+Shift+V*"]],

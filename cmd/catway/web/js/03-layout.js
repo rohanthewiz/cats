@@ -101,6 +101,7 @@
     for (const [id, p] of panes) {
       if (!seen.has(id)) {
         if (p === copyModePane) exitCopyMode();
+        if (p === findPane) closeFind();
         p.el.remove(); panes.delete(id);
       }
     }

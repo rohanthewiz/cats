@@ -106,6 +106,12 @@ type modelResolver struct {
 	// does not hold; see read). nil means the agent's history has no readable
 	// prompts.
 	prompts func(root, cwd, session string, n int) []app.AgentPrompt
+	// search finds text in the pane's whole conversation, out of the same
+	// history (pane.search_session; see agentsearch.go). found is false when no
+	// history could be pinned down, which is not the same answer as one that was
+	// read and holds no match. nil means the agent's conversations cannot be
+	// searched.
+	search func(root, cwd, session string, q *sessionQuery) (hits []app.SessionMatch, total int, found bool)
 	// blank reports whether the conversation session names has had nothing
 	// asked of it yet (agentblank.go), and found whether its history exists at
 	// all. It takes no cwd: blankness is only ever read for a pinned session.
@@ -118,7 +124,7 @@ type modelResolver struct {
 //
 // agy is prompts-only (no read, no blank): see modelResolver.read.
 var modelResolvers = map[string]modelResolver{
-	"claude":  {root: claudeProjectsDir, read: claudeModel, prompts: claudePrompts, blank: claudeBlank},
+	"claude":  {root: claudeProjectsDir, read: claudeModel, prompts: claudePrompts, blank: claudeBlank, search: claudeSearch},
 	"copilot": {root: copilotStateDir, read: copilotModel, prompts: copilotPrompts, blank: copilotBlank},
 	"agy":     {root: agyStateDir, prompts: agyPrompts},
 }

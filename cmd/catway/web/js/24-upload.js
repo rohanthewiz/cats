@@ -122,6 +122,7 @@
   function attachMouse(p) {
     p.canvas.addEventListener("mousedown", (ev) => {
       if (copyModePane) exitCopyMode(); // a mouse drag supersedes keyboard copy-mode
+      stopHunt(p); // the user's own hand on the view ends a search's scrolling
       if (!focusPane(p)) return;
       // The scrollbar strip owns left-drags whenever it is drawn.
       if (ev.button === 0 && hasScrollbar(p)) {
@@ -212,6 +213,7 @@
     });
     p.canvas.addEventListener("wheel", (ev) => {
       ev.preventDefault();
+      stopHunt(p);
       // Ctrl+wheel scales the terminal type — ⌘+ / ⌘- on a wheel — instead
       // of reaching the pane or the browser's page zoom (which preventDefault
       // above already declines: the listener is non-passive for exactly this).

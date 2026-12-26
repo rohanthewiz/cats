@@ -78,6 +78,9 @@ type (
 	LedgerOutputResult       = wire.LedgerOutputResult
 	PanePromptsParams        = wire.PanePromptsParams
 	PanePromptsResult        = wire.PanePromptsResult
+	PaneSearchSessionParams  = wire.PaneSearchSessionParams
+	PaneSearchSessionResult  = wire.PaneSearchSessionResult
+	SessionMatch             = wire.SessionMatch
 	AgentPrompt              = wire.AgentPrompt
 	LockWorkspaceParams      = wire.LockWorkspaceParams
 	CleanWorkspaceParams     = wire.CleanWorkspaceParams
@@ -229,6 +232,7 @@ const (
 	CmdHostList           = wire.CmdHostList
 	CmdLedgerJump         = wire.CmdLedgerJump
 	CmdPanePrompts        = wire.CmdPanePrompts
+	CmdPaneSearchSession  = wire.CmdPaneSearchSession
 	CmdLedgerList         = wire.CmdLedgerList
 	CmdLedgerOutput       = wire.CmdLedgerOutput
 	CmdNavBack            = wire.CmdNavBack

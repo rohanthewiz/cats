@@ -475,3 +475,15 @@ func TestResolveVerbRawFormForSameNamedVerbs(t *testing.T) {
 		}
 	}
 }
+
+// search-session takes its text as free words, and refuses to guess when the
+// pane is left out: "search-session 3" could be a pane with no text or a search
+// for "3".
+func TestBuildSearchSession(t *testing.T) {
+	three := uint32(3)
+	buildOK(t, "search-session", []string{"3", "flaky", "reaper", "test"},
+		app.PaneSearchSessionParams{Pane: &three, Query: "flaky reaper test"})
+	buildErr(t, "search-session", nil)
+	buildErr(t, "search-session", []string{"3"})
+	buildErr(t, "search-session", []string{"flaky", "test"})
+}
