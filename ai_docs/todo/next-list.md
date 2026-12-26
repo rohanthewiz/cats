@@ -38,9 +38,20 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-103
+**Next ID:** N-105
 
 ## Open
+
+- **N-103** · raised `2026-1226-1348-find-in-pane` · value medium
+  A pane keeps far less scrollback than cats means it to. `defaultMaxScrollback
+  = 10000` (`internal/terminal/ghostty.go`) is commented as lines, but
+  libghostty's `max_scrollback` is **bytes** (`Screen.zig`: "The maximum size of
+  scrollback in bytes"), so it is clamped to the engine's minimum: 820 rows
+  were held at 107 columns, after 3,000 had been printed. It bounds what ⌘F, "copy scrollback" and the cold-restore
+  capture can reach. The fix is one number, but choosing it is a memory
+  decision (it is per pane, and a wide row costs more), `history_lines = 0`
+  would then capture much more every sweep, and it only takes effect in a
+  restarted cathost, for new panes.
 
 ## Validate
 
@@ -511,6 +522,17 @@ and `raised`.
     desk on a new IP, typing just the IP reconnects without pairing.
   - (N-100) an agent opened from the roster is live with the desk on another
     workspace, the desk does not move, and a reply reaches it.
+
+- **N-104** · raised `2026-1226-1348-find-in-pane` · value medium
+  Find in a pane (`be06fbc`) in a rebuilt Cats.app and in daily use. It has only
+  been driven in headless Chrome:
+  - ⌘F reaches the page in the WKWebView over a shell and over Claude Code, and
+    still goes to the editor in a ced pane; ⌘V pastes into the bar's field;
+  - Esc closes the bar and does not interrupt a **working** Claude;
+  - Enter finds messages in a long live session while Claude is streaming. The
+    checks used an idle one;
+  - the highlight colours read well on a light theme, and in an agent grid tile;
+  - ⌘F in desktop Chrome on the user's machine opens cats' bar, not Chrome's.
 
 ## Roadmap
 
