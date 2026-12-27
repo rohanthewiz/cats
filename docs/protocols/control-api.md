@@ -437,6 +437,13 @@ is the caller's: split a long text over several calls (a call over 4096 keys is
 refused). The gates are `send_input`'s: unknown pane, host down, locked
 workspace.
 
+`capture` with `lines` 0 returns the whole buffer. How far back that goes is a
+memory budget per pane, so it depends on the width: about 6,100 rows at 80
+columns, 2,300 at 215 (see [Terminal](../subsystems/terminal.md#scrollback)).
+Plain text always comes back whole. With `ansi`, a pane full of cell-by-cell
+colour can hold more than one reply carries, and then only the newest rows come
+back.
+
 `capture` of an **exited** pane answers from catway's copy of the last screen
 the pane showed, because cathost drops the pane's emulator, and its scrollback,
 when the process exits. Either scope gets that screen (the recent scope's

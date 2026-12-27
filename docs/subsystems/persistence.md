@@ -173,7 +173,8 @@ scrollback replayed.
 persistence:
   enabled: true
   state_dir: ""            # "" => $XDG_STATE_HOME/cats
-  history_lines: 2000      # scrollback lines captured per pane (0 = whole buffer)
+  history_lines: 2000      # scrollback lines captured per pane (0 = whole buffer,
+                           # up to about 1 MB on disk for each pane with a full one)
   resume_agents: true
 ```
 

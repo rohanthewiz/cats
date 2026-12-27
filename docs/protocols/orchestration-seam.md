@@ -79,7 +79,7 @@ without racing the daemon's own post-hello replay. Unknown pane ids are ignored.
 | `close_pane` | `pane_id` | |
 | `scroll_viewport` | `pane_id`, delta | |
 | `request_selection` | `pane_id`, two endpoints, `rectangle` | the Host orders endpoints top-left → bottom-right; answered with `pane_selection` |
-| `request_text` | `pane_id`, `scope`, `lines`, `ansi`, `unwrap` | the orchestrator holds an *unfed* local emulator, so it cannot read text itself; answered with `pane_text` |
+| `request_text` | `pane_id`, `scope`, `lines`, `ansi`, `unwrap` | the orchestrator holds an *unfed* local emulator, so it cannot read text itself; answered with `pane_text`. Text too big for a frame is cut to its newest rows, which only styled (`ansi`) text can need |
 | `request_resync` | `pane_id` | replay one pane's full state |
 | `set_output_stream` | `pane_id`, `enabled` | arms the raw-byte stream for `pane.wait_for_output` |
 | `ping` | `id` | round-trip probe; answered with `pong` carrying the same `id`. Sent only to a daemon advertising the `ping` capability |

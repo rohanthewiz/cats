@@ -312,7 +312,9 @@ adopted and the agents never stopped. Beyond that:
 The capture sweep runs every 60 s, so an unclean `cathost` death loses at most a
 minute. A clean shutdown runs a final sweep with a 1 s budget and writes what it
 has. `persistence.history_lines` (default 2000) caps how much is kept per pane;
-`0` means the whole buffer.
+`0` means the whole buffer, which is itself limited: a pane keeps 7 MB of
+history, about 6,100 rows at 80 columns and 2,300 at 215
+([Scrollback](../subsystems/terminal.md#scrollback)).
 
 Scrollback is also **deliberately suppressed** for panes that resumed an agent —
 the resumed agent owns its transcript, and a replayed stale one would look live.

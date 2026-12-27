@@ -217,6 +217,29 @@ Scrollback lives in the emulator, on `cathost`. Three things read it:
    spawned shell via `create_pane.initial_history`. Default 2000 lines per pane,
    configurable, `0` = the whole buffer.
 
+**How much is kept is a memory budget, 7 MB per pane**, not a number of lines
+(`maxScrollbackBytes`, `internal/terminal/ghostty.go`). A row is stored at the
+pane's full width however short its text, so a wide pane keeps fewer of them:
+
+| Columns | Rows kept |
+|---------|-----------|
+| 80 | about 6,100 |
+| 107 | about 4,600 |
+| 215 | about 2,300 |
+
+Heavy styling (many distinct colours, or a hyperlink in every cell) takes from
+the same budget and leaves fewer. The memory is allocated as history builds up,
+so a quiet pane does not cost 7 MB, and neither does a full-screen agent: the
+alternate screen keeps no history. The budget is fixed when a pane is created. A
+pane made by an older `cathost` keeps the few hundred rows it was made with, even
+after `catway` is upgraded.
+
+**A reply carries at most about 6 MiB of text**, so that it fits a seam frame
+wherever it goes next. Only text with colours can reach that, when they change at
+nearly every cell, as in an image drawn in half blocks. Such a reply is cut to
+the newest rows that fit, and `cathost` logs it once per pane. A plain read of a
+full buffer always fits (`textreply.go`).
+
 That third one is why a pane's history survives even `cathost` dying — see
 [Persistence](persistence.md).
 

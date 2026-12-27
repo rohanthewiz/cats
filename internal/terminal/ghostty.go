@@ -21,10 +21,46 @@ const (
 	defaultCellWidthPx  = 8
 	defaultCellHeightPx = 16
 
-	// defaultMaxScrollback is the history depth (lines) kept per cathost pane.
+	// maxScrollbackBytes is how much memory one pane's history may take.
 	// libghostty defaults to 0 (no scrollback), so the Host must opt in for the
 	// orchestrator's scrollback to work.
-	defaultMaxScrollback = 10000
+	//
+	// BYTES, although WithMaxScrollback and vt/terminal.h both call it a number
+	// of lines: the value reaches PageList.init unconverted, as its max_size.
+	// This was 10000 for a long time, meant as lines, and the engine raised it to
+	// the least it can run with (two pages), so a pane kept a few hundred rows.
+	//
+	// What the budget buys depends on the width, because a row is stored at the
+	// pane's full width however short its text. Measured with coloured log lines,
+	// 50 rows on screen:
+	//
+	//	 columns   rows kept   (at 10000)
+	//	      80        6139          901
+	//	     107        4655          722
+	//	     215        2315          353
+	//
+	// Why 7 MB:
+	//   - It is a memory decision, and per pane. A pane whose history is full
+	//     costs about 6.5 MB of resident memory (1.3 MB before). Pages are
+	//     allocated as history grows, so a quiet pane costs what it did, and a
+	//     full-screen agent stays small as well: the alternate screen keeps no
+	//     history. Ghostty itself ships with 10 MB (its scrollback-limit); cats
+	//     keeps many more terminals open at once, so it takes less for each.
+	//   - It holds the 2000 lines persistence.history_lines asks for by default
+	//     in a pane up to about 240 columns wide.
+	//   - It keeps a plain-text read of the whole buffer inside one reply
+	//     (orchestration's maxTextReply, just under 6 MiB). 7 MB holds about
+	//     500,000 cells at any width, and a cell is at most 6 bytes as JSON ("<"
+	//     is sent as \u003c), so the worst case is about 2.9 MiB. Find in a pane
+	//     needs that: it matches rows of the text to rows of the buffer by
+	//     counting from the top, so a read cut short to fit would put every match
+	//     on the wrong row. That holds up to about 14 MB; past it, find needs
+	//     another way to line up. A read with colours has no such bound, and is
+	//     cut to fit (orchestration/textreply.go).
+	//
+	// It is fixed when the terminal is created: the engine has no call to change
+	// it later, so a new value reaches only panes made by a cathost built with it.
+	maxScrollbackBytes = 7_000_000
 )
 
 type ghosttyEmulator struct {
@@ -66,7 +102,7 @@ func WithWritePTY(fn func(data []byte)) Option {
 func New(cols, rows uint16, opts ...Option) (Emulator, error) {
 	topts := []libghostty.TerminalOption{
 		libghostty.WithSize(cols, rows),
-		libghostty.WithMaxScrollback(defaultMaxScrollback),
+		libghostty.WithMaxScrollback(maxScrollbackBytes),
 	}
 	for _, o := range opts {
 		o(&topts)

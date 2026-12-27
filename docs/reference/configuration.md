@@ -334,7 +334,7 @@ The block is live: `catctl attach-peer <id> <url> [token_file] [label...]` and
 |-----|------|-------|
 | `enabled` | `--persist` | `--persist=false` disables save and restore |
 | `state_dir` | `--state-dir` | `""` means `$XDG_STATE_HOME/cats` (`~/.local/state/cats`) |
-| `history_lines` | — | per-pane scrollback lines captured for cold-restore seeds. `0` captures the whole buffer |
+| `history_lines` | — | per-pane scrollback lines captured for cold-restore seeds. `0` captures the whole buffer: up to about 6,100 rows at 80 columns, so up to about 1 MB of `history.json` for each pane with a full scrollback, rewritten every minute that one of them has new output |
 | `resume_agents` | — | relaunch supported agent panes into their native conversations on a cold restore |
 
 See [Persistence](../subsystems/persistence.md).

@@ -62,8 +62,9 @@ type Outbox struct {
 // DefaultOutboxBudget is how far behind a connection may fall before its owner
 // gives up on it: eight maximum-size frames, so any single legal message always
 // fits. Real backlogs are far smaller — a whole session's history seeds come to
-// hundreds of kilobytes — and a local socket drains faster than any producer
-// can fill it, so reaching this means the peer has effectively stopped.
+// a few hundred kilobytes for each pane with 2000 lines to restore — and a local
+// socket drains faster than any producer can fill it, so reaching this means the
+// peer has effectively stopped.
 const DefaultOutboxBudget = 8 * MaxFrameSize
 
 var (

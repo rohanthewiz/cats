@@ -96,6 +96,10 @@ type pane struct {
 	// it in. Written by createPane and resizePane, read by resolveBlock.
 	cols atomic.Uint32
 
+	// textCut is set once a reply with this pane's text has had to be cut to fit
+	// a frame, so the log says so once and not at every history sweep.
+	textCut atomic.Bool
+
 	// activityDue / activityAt pace pane_activity for output that produced no
 	// frame — a pane outside the frame gate (framegate.go), or one whose output
 	// left the screen unchanged: output not yet reported, and when the last
@@ -1700,22 +1704,38 @@ func (h *Host) requestSelection(c RequestSelection) error {
 
 // requestText extracts buffer text for a pane and replies with a pane_text event
 // (always, so the caller gets a definite response). Reads under emuMu.
+//
+// The text is fitted to a frame first (fitTextReply): a reply too big to encode
+// would cost the client its whole connection (see emit), over one pane's
+// colours. The lock is taken per attempt, not around them all, so the pane's
+// output waits for one extraction at a time; each attempt is complete in itself,
+// so output landing between two of them does no harm.
 func (h *Host) requestText(c RequestText) error {
 	p := h.getPane(c.PaneID)
 	if p == nil {
 		return errors.New(ErrNoSuchPane)
 	}
-	p.emuMu.Lock()
-	var (
-		text string
-		err  error
-	)
-	if !p.closed {
-		text, err = p.emu.ExtractText(terminal.TextScope(c.Scope), int(c.Lines), c.Ansi, c.Unwrap)
-	}
-	p.emuMu.Unlock()
+	scope := terminal.TextScope(c.Scope)
+	text, kept, err := fitTextReply(int(c.Lines), func(lines int) (string, int, error) {
+		p.emuMu.Lock()
+		defer p.emuMu.Unlock()
+		if p.closed {
+			return "", 0, nil
+		}
+		text, err := p.emu.ExtractText(scope, lines, c.Ansi, c.Unwrap)
+		if err != nil || scope == terminal.TextVisible {
+			return text, 0, err // the viewport is all or nothing: lines does not apply
+		}
+		m, err := p.emu.ScrollMetrics()
+		return text, m.MaxOffsetFromBottom + m.ViewportRows, err
+	})
 	if err != nil {
 		return fmt.Errorf("extract text: %w", err)
+	}
+	// Said once per pane: the history sweep asks again every minute, and a pane
+	// that does not fit now will not fit then either.
+	if kept >= 0 && p.textCut.CompareAndSwap(false, true) {
+		dlog.Warnf("cathost: pane %d has more styled text than fits one reply; sending its last %d rows", p.id, kept)
 	}
 	h.emit(NewPaneText(c.PaneID, text))
 	return nil

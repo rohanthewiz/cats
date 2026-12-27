@@ -107,3 +107,38 @@ func TestScrollback(t *testing.T) {
 		t.Errorf("after scroll-to-bottom offset = %d, want 0", m2.OffsetFromBottom)
 	}
 }
+
+// TestScrollbackDepth pins how much history a pane keeps, in rows, because the
+// limit is given to libghostty in bytes while both its header and its Go binding
+// call it lines. Taken at their word it held 353 rows at 215 columns, and nothing
+// failed: every other test here scrolls a handful of lines.
+//
+// The floors are rounded down from what was measured (see maxScrollbackBytes).
+// What matters is the order of magnitude, and that a pane as wide as 215 columns
+// holds the 2000 lines persistence.history_lines asks for by default.
+func TestScrollbackDepth(t *testing.T) {
+	const printed = 12000
+	for _, tc := range []struct{ cols, atLeast int }{{80, 5500}, {107, 4000}, {215, 2000}} {
+		t.Run(fmt.Sprintf("%d columns", tc.cols), func(t *testing.T) {
+			e, _ := newEmu(t, uint16(tc.cols), 50, "")
+			var b strings.Builder
+			for i := 1; i <= printed; i++ {
+				fmt.Fprintf(&b, "\x1b[32mline\x1b[0m %d\r\n", i)
+			}
+			if _, err := e.Write([]byte(b.String())); err != nil {
+				t.Fatal(err)
+			}
+			text, err := e.ExtractText(TextRecent, 0, false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := strings.Split(text, "\n")
+			if len(rows) < tc.atLeast || len(rows) >= printed {
+				t.Errorf("holds %d rows of the %d printed, want at least %d, and fewer than all of them", len(rows), printed, tc.atLeast)
+			}
+			if want := fmt.Sprintf("line %d", printed); rows[len(rows)-1] != want {
+				t.Errorf("newest row = %q, want %q", rows[len(rows)-1], want)
+			}
+		})
+	}
+}
