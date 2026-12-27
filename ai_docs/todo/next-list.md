@@ -42,16 +42,7 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-103** · raised `2026-1226-1348-find-in-pane` · value medium
-  A pane keeps far less scrollback than cats means it to. `defaultMaxScrollback
-  = 10000` (`internal/terminal/ghostty.go`) is commented as lines, but
-  libghostty's `max_scrollback` is **bytes** (`Screen.zig`: "The maximum size of
-  scrollback in bytes"), so it is clamped to the engine's minimum: 820 rows
-  were held at 107 columns, after 3,000 had been printed. It bounds what ⌘F, "copy scrollback" and the cold-restore
-  capture can reach. The fix is one number, but choosing it is a memory
-  decision (it is per pane, and a wide row costs more), `history_lines = 0`
-  would then capture much more every sweep, and it only takes effect in a
-  restarted cathost, for new panes.
+None.
 
 ## Validate
 
@@ -597,6 +588,16 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-103** · raised `2026-1226-1348-find-in-pane` ·
+  closed 2026-12-26, `2026-1226-1817-scrollback-seven-megabytes`.
+  A pane keeps 7 MB of scrollback (the user's choice): 6139 rows at 80 columns,
+  4655 at 107, 2315 at 215, where it kept a few hundred. It took more than the
+  number. A pane full of colour would then have had more text than a seam frame
+  carries, and cathost drops a client it cannot encode for, so a `pane_text` is
+  now cut to the newest rows that fit. Tests for both, each failing without its
+  half. Checked live on a scratch cathost: find, a history sweep and a cold
+  restore. It takes a restarted cathost, and only new panes have it.
 
 - **N-101** · raised `2026-1222-1108-phone-agent-grid` ·
   closed 2026-12-23, `2026-1223-1457-n094-n102-phone-address-any-pane-history-jump`.
