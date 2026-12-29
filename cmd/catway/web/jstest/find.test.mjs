@@ -11,6 +11,7 @@ const F = loadFns({
   files: ["23-find.js", "23-findsession.js"],
   names: ["findPattern", "wideAt", "textRows", "screenRows", "rowGap", "findIn", "nearestMatch", "viewTop",
     "findSource", "findLanded", "squash", "hitNeedle", "needleAt", "hitLine", "rowsMoved", "huntStep"],
+  env: { isToolPane: (id) => id === 7 }, // pane 7 is a ced
 });
 const find = (text, cols, q, cs) => F.findIn(F.textRows(text), cols, F.findPattern(q, cs), 100);
 const where = (ms) => ms.map((m) => [m.r0, m.c0, m.r1, m.c1, m.n].join(","));
@@ -86,6 +87,7 @@ function screen(W, lines, scroll) {
 eq(F.findSource({ exited: null, modes: { alt: false }, agent: "claude" }), "buffer", "an agent on the main screen has scrollback");
 eq(F.findSource({ exited: null, modes: { alt: true }, agent: "claude" }), "session", "a full-screen agent has its session");
 eq(F.findSource({ exited: null, modes: { alt: true }, agent: "" }), "screen", "a pager has the screen");
+eq(F.findSource({ id: 7, exited: null, modes: { alt: true }, agent: "ced" }), "screen", "an editor is no agent, whatever it calls itself");
 eq(F.findSource({ exited: 0, modes: { alt: false }, agent: "" }), "screen", "and so has an exited pane");
 
 // ---- recognising a message on screen ----------------------------------------------
@@ -139,7 +141,7 @@ ok(F.hitLine("x".repeat(500) + " the\n  needle is here", F.findPattern("needle")
       "findStep", "findLanded", "findSource", "findPattern", "textRows", "wideAt", "screenRows", "rowGap", "findIn",
       "nearestMatch", "viewTop"],
     consts: ["FIND_CAP", "FIND_LOST_MS"],
-    stubs: ["stopHunt", "dropSessionList", "renderFindCount", "scheduleDraw", "sessionQuery", "sessionOutput", "setTimeout", "clearTimeout"],
+    stubs: ["yieldFind", "isToolPane", "stopHunt", "dropSessionList", "renderFindCount", "scheduleDraw", "sessionQuery", "sessionOutput", "setTimeout", "clearTimeout"],
     env: { sendCmd: (n, a) => sent.push([n, a.delta]), sendCmdAwait: (_n, _a, cb) => { reply = cb; },
       requestAnimationFrame: () => 1 },
   });
@@ -165,17 +167,34 @@ ok(F.hitLine("x".repeat(500) + " the\n  needle is here", F.findPattern("needle")
 
 // ---- who gets ⌘F ---------------------------------------------------------------------
 
+// The focused pane by what is running in it: the agent label, the two terminal
+// modes, and whether the rollup files it with the tools.
+const PANE = {
+  shell:  { agent: "", modes: { alt: false, kitty: 0 } },
+  fish:   { agent: "", modes: { alt: false, kitty: 5 } },
+  less:   { agent: "", modes: { alt: true, kitty: 0 } },
+  nvim:   { agent: "", modes: { alt: true, kitty: 1 } },
+  claude: { agent: "claude", modes: { alt: true, kitty: 7 } },
+  inline: { agent: "codex", modes: { alt: false, kitty: 7 } },
+  ced:    { agent: "ced", modes: { alt: true, kitty: 1 }, tool: true },
+  todo:   { agent: "", modes: { alt: true, kitty: 1 }, tool: true },
+  // The pane of a plugin that has quit to a shell keeps its plugin id.
+  quit:   { agent: "", modes: { alt: false, kitty: 0 }, tool: true },
+};
 function keys(over) {
   const log = [];
-  const o = Object.assign({ pane: { id: 1, agent: "", find: null }, kitty: false, open: false, ui: false, focus: false }, over);
-  o.pane.find = o.open ? { bar: { contains: () => o.focus } } : null;
+  const o = Object.assign({ in: "shell", open: false, ui: false, focus: false, copy: false }, over);
+  const pane = Object.assign({ id: 1, exited: null }, PANE[o.in], over && over.pane);
+  pane.find = o.open ? { bar: { contains: () => o.focus } } : null;
   const f = loadFns({
     files: ["20-keys.js", "23-find.js"],
-    names: ["findKey", "findNextChord", "zoomChord"],
+    names: ["findKey", "findNextChord", "zoomChord", "appHasFind"],
     env: {
-      uiOpen: () => o.ui, findPane: o.open ? o.pane : null, document: { activeElement: null },
-      zoomStep: (d) => log.push("zoom" + d), focusedPaneId: () => 1, panes: new Map([[1, o.pane]]),
-      focusedPaneKitty: () => o.kitty, openFind: (id) => log.push("open" + id), findEnter: (_p, d) => log.push("step" + d),
+      uiOpen: () => o.ui, findPane: o.open ? pane : null, document: { activeElement: null },
+      zoomStep: (d) => log.push("zoom" + d), focusedPaneId: () => 1, panes: new Map([[1, pane]]),
+      isToolPane: () => !!pane.tool, copyModePane: o.copy ? pane : null,
+      openFind: (id) => log.push("open" + id), findEnter: (_p, d) => log.push("step" + d),
+      sendMsg: (m) => log.push([m.t, m.code, m.key, m.mods, m.kind].join(" ")), clearStaleSelections: () => {},
     },
   });
   return (over2) => {
@@ -188,9 +207,18 @@ function keys(over) {
 }
 const cmdF = { metaKey: true }, ctrlAltF = { ctrlKey: true, altKey: true };
 eq(keys({})(cmdF), [true, true, "open1"], "⌘F over a shell opens the bar");
-eq(keys({ kitty: true, pane: { id: 1, agent: "claude" } })(cmdF), [true, true, "open1"], "and over an agent, kitty protocol or not");
-eq(keys({ kitty: true })(cmdF), [false, false, ""], "an editor pane keeps ⌘F");
-eq(keys({ kitty: true })(ctrlAltF), [true, true, "open1"], "Ctrl+Alt+F opens it there too");
+for (const w of ["fish", "less", "claude", "inline", "quit"]) {
+  eq(keys({ in: w })(cmdF), [true, true, "open1"], `and over ${w}`);
+  eq(keys({ in: w })(ctrlAltF), [true, true, "open1"], `Ctrl+Alt+F too, over ${w}`);
+}
+// Not claimed here means onKey goes on to CMD_TO_PANE, which sends ⌘F down.
+for (const w of ["ced", "todo", "nvim"]) {
+  eq(keys({ in: w })(cmdF), [false, false, ""], `⌘F over ${w} is the app's`);
+  eq(keys({ in: w })(Object.assign({ key: "ƒ" }, ctrlAltF)), [true, true, "key KeyF f 8 d"], `and Ctrl+Alt+F reaches ${w} as ⌘F`);
+}
+eq(keys({ in: "ced" })(Object.assign({ type: "keyup" }, ctrlAltF)), [true, true, "key KeyF f 8 u"], "its release goes the same way");
+eq(keys({ in: "ced", copy: true })(ctrlAltF), [false, false, ""], "but copy mode has the keyboard over an app as well");
+eq(keys({ in: "ced", pane: { exited: 0 } })(cmdF), [true, true, "open1"], "an app that has exited leaves text to search");
 eq(keys({})({ ctrlKey: true }), [false, false, ""], "Ctrl+F is the shell's");
 eq(keys({})({ metaKey: true, shiftKey: true }), [false, false, ""], "⌘⇧F is not find's");
 eq(keys({ ui: true })(cmdF), [false, false, ""], "nor is anything while a dialog is up");
@@ -200,5 +228,21 @@ eq(keys({ open: true, focus: true })({ code: "KeyA" }), [true, false, ""], "typi
 eq(keys({ open: true, focus: true })({ type: "keyup", code: "KeyA" }), [true, false, ""], "nor does the key coming up");
 eq(keys({ open: true, focus: true })({ code: "Equal", metaKey: true }), [true, true, "zoom1"], "zoom still works from it");
 eq(keys({ open: true })({ code: "KeyA" }), [false, false, ""], "typing in the terminal beside it does");
+
+// A tool started in the pane being searched takes the bar down with it.
+{
+  const closed = (w, over) => {
+    let n = 0;
+    const p = Object.assign({ id: 1, exited: null }, PANE[w], over);
+    loadFns({ files: ["23-find.js"], names: ["yieldFind", "appHasFind"],
+      env: { findPane: p, isToolPane: () => !!p.tool, closeFind: () => { n++; } } }).yieldFind();
+    return n;
+  };
+  eq(closed("ced"), 1, "ced starting closes the bar");
+  eq(closed("ced", { modes: { alt: false, kitty: 0 } }), 0, "though not before it has the screen");
+  eq(closed("claude"), 0, "an agent does not");
+  eq(closed("claude", { agent: "" }), 0, "even in the moment before cats knows it for one");
+  eq(closed("quit"), 0, "nor does a shell a plugin left behind");
+}
 
 report("find");

@@ -22,6 +22,9 @@
   //            holds one page of the conversation and the agent's own history holds
   //            all of it, so the server searches that: 23-findsession.js.
   //
+  // A pane running an app with a keymap of its own (ced, cats-todo) is not searched
+  // at all. ⌘F there is the app's: see appHasFind.
+  //
   // The buffer is searched in the browser and not by a new server command because
   // capture already returns it, from every cathost ever deployed. Searching in
   // cathost would have needed the persistent daemon restarted, which ends the
@@ -173,13 +176,42 @@
 
   function findSource(p) {
     if (p.exited !== null && p.exited !== undefined) return "screen";
-    if (p.modes && p.modes.alt) return p.agent ? "session" : "screen";
+    // An editor has an agent label too, and no session behind it (isToolPane).
+    if (p.modes && p.modes.alt) return p.agent && !isToolPane(p.id) ? "session" : "screen";
     return "buffer";
+  }
+
+  // appHasFind: is the pane showing an app that ⌘F belongs to, rather than a
+  // terminal for cats to search? Three things have to hold:
+  //
+  //   alt screen      an app has taken the pane over. On the main screen there is
+  //                   a shell and its scrollback, even when the shell itself asks
+  //                   for the kitty protocol (fish does).
+  //   kitty protocol  the app can be sent the chord. Without it a super chord has
+  //                   no encoding, so less and vim would never hear of it; for
+  //                   them the bar searches what is on screen.
+  //   not an agent    coding agents pass both tests and bind nothing to ⌘F, and
+  //                   theirs are the panes with the most to search.
+  //
+  // p.agent alone cannot make the last test: ced has a label there too, so with
+  // only that to go by, ⌘F in ced opened this bar (isToolPane, 17-agentlist.js).
+  function appHasFind(p) {
+    if (p.exited !== null && p.exited !== undefined) return false;
+    if (!p.modes || !p.modes.alt || !p.modes.kitty) return false;
+    return isToolPane(p.id) || !p.agent;
+  }
+
+  // yieldFind closes the bar when a tool starts in the pane it is searching (a ced
+  // typed at the prompt below it). It waits for the rollup to name the pane a tool
+  // and does not act on appHasFind alone: an agent starting up is on its screen a
+  // moment before cats has recognised it, and the bar should stay open for that.
+  function yieldFind() {
+    if (findPane && isToolPane(findPane.id) && appHasFind(findPane)) closeFind();
   }
 
   function openFind(id) {
     const p = panes.get(id);
-    if (!p) return;
+    if (!p || appHasFind(p)) return;
     if (copyModePane) exitCopyMode(); // it owns the keyboard, and the header
     if (p === findPane) { focusField(p.find.input, true); return; }
     closeFind();
@@ -349,6 +381,7 @@
   // findOutput is called for every frame of the pane being searched
   // (19-messages.js), after its cells and scroll position are in place.
   function findOutput(p) {
+    yieldFind();
     const f = p.find;
     if (!f) return;
     const src = findSource(p);
@@ -483,15 +516,18 @@
   // findKey is onKey's question to this part: is this key find's? True means it has
   // been dealt with and must not reach the terminal.
   //
-  // ⌘F opens the bar, except over an editor. CMD_TO_PANE hands ⌘F to panes that
-  // asked for the kitty protocol, because a program with its own keymap has a find
-  // of its own. Coding agents ask for the protocol too, but bind nothing to ⌘F, so
-  // left at that the chord would do nothing in the panes with the most to search:
+  // ⌘F opens the bar over a terminal or a coding agent, and is the app's over an
+  // app (appHasFind). Ctrl+Alt+F is the same chord for a keyboard with no ⌘, so it
+  // goes to the same place:
   //
-  //   pane                        ⌘F          Ctrl+Alt+F
-  //   a shell (legacy keys)       find        find
-  //   an agent (kitty)            find        find
-  //   an editor (kitty)           the editor  find
+  //   pane                              ⌘F             Ctrl+Alt+F
+  //   a shell; less, vim (legacy keys)  find           find
+  //   a coding agent                    find           find
+  //   ced, cats-todo, any kitty app     the app's ⌘F   the app's ⌘F
+  //
+  // ⌘F needs nothing done here to reach the app: CMD_TO_PANE hands it down. The
+  // other spelling is sent as super+f, as Ctrl+Alt+[ is sent as ⌘[ (onKey), so the
+  // app has one chord to bind and a Linux browser can still reach it.
   function findKey(e) {
     if (uiOpen()) return false; // a dialog or menu over the bar takes its own keys
     if (findPane && findPane.find.bar.contains(document.activeElement)) {
@@ -499,16 +535,27 @@
       if (d !== null) { e.preventDefault(); zoomStep(d); }
       return true;
     }
-    if (e.type !== "keydown") return false;
     const id = focusedPaneId();
     const p = id === null ? null : panes.get(id);
     if (!p) return false;
+    const down = e.type === "keydown";
     // ⌘G steps on while the keyboard is back in the terminal and the bar is open.
-    if (p === findPane && findNextChord(e)) { e.preventDefault(); findEnter(p, e.shiftKey ? 1 : -1); return true; }
+    if (down && p === findPane && findNextChord(e)) { e.preventDefault(); findEnter(p, e.shiftKey ? 1 : -1); return true; }
     if (e.code !== "KeyF" || e.shiftKey) return false;
-    const always = e.ctrlKey && e.altKey && !e.metaKey;
+    const spelled = e.ctrlKey && e.altKey && !e.metaKey;
     const cmd = e.metaKey && !e.ctrlKey && !e.altKey;
-    if (!always && !(cmd && (p.agent || !focusedPaneKitty()))) return false;
+    if (!spelled && !cmd) return false;
+    // Copy mode has the keyboard whatever is in the pane, so its keys are left to
+    // onKey, which gives them to it.
+    if (appHasFind(p)) {
+      if (cmd || copyModePane) return false;
+      e.preventDefault();
+      if (down) clearStaleSelections();
+      // key is spelled out: with Alt held, e.key is whatever Option+F types ("ƒ").
+      sendMsg({ t: "key", code: "KeyF", key: "f", mods: 8, kind: down ? (e.repeat ? "r" : "d") : "u" });
+      return true;
+    }
+    if (!down) return false;
     e.preventDefault();
     if (!e.repeat) openFind(id);
     return true;

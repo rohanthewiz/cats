@@ -58,11 +58,13 @@ function world(over = {}) {
   const plugSec = { hidden: true }; // the markup ships it hidden
   const fns = loadFns({
     files: ["17-agentlist.js"],
-    names: ["renderAgents", "isAgentPlugin", "appendPluginBlocks", "agentSep", "agentRow",
+    names: ["renderAgents", "isAgentPlugin", "isToolPane", "appendPluginBlocks", "agentSep", "agentRow",
       "pluginRow", "pluginShort", "pluginTypeLabel", "setAgentLocked"],
-    lets: ["agentItems"],
+    lets: ["agentItems", "toolPanes"],
     env: {
       agentItems: [],
+      toolPanes: new Set(),
+      yieldFind: () => {}, // the find bar's hook, find.test.mjs
       agentListEl: listStub(listEl),
       pluginListEl: listStub(plugEl),
       pluginSecEl: plugSec,
@@ -124,6 +126,10 @@ const plug = (pane, id, title, type) => ({
   eq(plugRows().filter((r) => r.dataset.pane).map((r) => r.dataset.pane), [3, 4, 5, 6],
     "PLUGINS: every non-agent plugin, in the server's order");
   ok(!plugSec.hidden, "PLUGINS shows when it has rows");
+  // ⌘F goes by the same split: these are the panes whose apps get it.
+  eq([1, 2, 3, 4, 5, 6].filter(fns.isToolPane), [3, 4, 5, 6], "and those panes are the tools");
+  fns.renderAgents([agent(3, "idle")], []);
+  ok(!fns.isToolPane(3), "until the next rollup says otherwise");
 }
 
 // The shape of PLUGINS: each plugin's panes together, a rule under each. Two

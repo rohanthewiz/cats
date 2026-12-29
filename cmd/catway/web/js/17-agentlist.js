@@ -35,6 +35,8 @@
     const plugs = plugins || [];
     const agentPlugs = plugs.filter(isAgentPlugin);
     const toolPlugs = plugs.filter((p) => !isAgentPlugin(p));
+    toolPanes = new Set(toolPlugs.map((p) => p.pane));
+    yieldFind(); // a tool that has just started in the pane being searched
     agentAttentionSweep(agentItems);
     // Workspace badges and tab markers derive from the rollup. The workspace
     // rows ride the coalesced inventory frame (refreshPaneList below asks for
@@ -71,6 +73,14 @@
   // untyped plugin or a type this page does not know goes to PLUGINS: those
   // are tools until they say otherwise.
   function isAgentPlugin(p) { return p.type === "agent"; }
+
+  // isToolPane reports whether a pane is running a tool the user drives (an
+  // editor, a todo list, a database client) and not a coding agent. An agent
+  // label does not settle that: ced reports itself as agent "ced", because that is
+  // how pane.open_file finds it. The server has already sorted the two out
+  // (agentsMsg, from editor.agents and the plugin's declared type), so this reads
+  // its answer and the page keeps no list of editors of its own.
+  function isToolPane(id) { return toolPanes.has(id); }
 
   // appendPluginBlocks draws plugin rows into list, one block per plugin, each
   // closed by a hairline. ruleFirst draws a rule above the first block too, to

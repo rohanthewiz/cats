@@ -518,7 +518,7 @@ and `raised`.
   Find in a pane (`be06fbc`) in a rebuilt Cats.app and in daily use. It has only
   been driven in headless Chrome:
   - ⌘F reaches the page in the WKWebView over a shell and over Claude Code, and
-    still goes to the editor in a ced pane; ⌘V pastes into the bar's field;
+    goes to the app in a ced or cats-todo pane; ⌘V pastes into the bar's field;
   - Esc closes the bar and does not interrupt a **working** Claude;
   - Enter finds messages in a long live session while Claude is streaming. The
     checks used an idle one;

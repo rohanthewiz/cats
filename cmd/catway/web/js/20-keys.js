@@ -124,7 +124,7 @@
   // ⌘F and ⌘G are the two entries another part can claim first: ⌘F opens the
   // find bar over a coding agent, which asks for the kitty protocol but binds
   // nothing to the chord, and ⌘G steps through matches while that bar is open
-  // (findKey, 23-find.js). An editor pane still gets both.
+  // (findKey, 23-find.js). An app (ced, cats-todo) still gets both.
   //
   // Every entry here is listed in the help overlay's "sent to an editor
   // pane" row (32-help.js); cmdhelp.test.mjs fails when one is missing, so

@@ -217,7 +217,7 @@ function world(o = {}) {
   const menu = (agentGrid) => {
     const { paneMenuItems } = loadFns({ files: ["28-ctxmenu.js"], names: ["paneMenuItems"],
       env: { agentGrid, panes: new Map([[1, { info: {} }]]), wsPathItems: () => [], paneWsFor: () => "w1",
-        multiHost: () => true, hostChoices: () => [], branchCopyText: () => "", paneFlagFor: () => null, paneFlagTarget: () => ({ flag: null }) },
+        multiHost: () => true, hostChoices: () => [], appHasFind: () => false, branchCopyText: () => "", paneFlagFor: () => null, paneFlagTarget: () => ({ flag: null }) },
       stubs: ["pasteText", "sendCmd", "enterCopyMode", "copyScrollback", "renamePane", "openTile", "pluginSplitMenu",
         "flagRowLabel", "flagMenuItems"] });
     return paneMenuItems(1, false).map((i) => i.label || "").join("|");

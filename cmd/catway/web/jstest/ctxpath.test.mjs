@@ -31,6 +31,7 @@ const fns = loadFns({
   env: {
     layoutMsg, panes, agentItems, paneInv, agentGrid: null,
     multiHost: () => false,
+    appHasFind: () => false,
     windowsOnWorkspace: () => 0,
     branchCopyText: () => "",
     paneFlagFor: () => null,
