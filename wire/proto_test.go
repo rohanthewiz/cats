@@ -184,6 +184,10 @@ func TestWireShapes(t *testing.T) {
 			Cur: Cursor{X: 1, Vis: true, Shape: 2}, DefFg: 1, DefBg: 2,
 			Cells: []Cell{{S: "h", F: 9, M: 1}, {S: " "}}},
 			`{"t":"pane_frame","pane":3,"w":2,"h":1,"cur":{"x":1,"y":0,"vis":true,"shape":2},"def_fg":1,"def_bg":2,"cells":[{"s":"h","f":9,"m":1},{"s":" "}]}`},
+		// A plain underline is the bit alone, as before U and UC existed.
+		{"underlines", PaneDiff{T: MsgPaneDiff, Pane: 7, Cells: []DiffCell{
+			{I: 0, Cell: Cell{S: "x", M: 8}}, {I: 1, Cell: Cell{S: "y", M: 8, U: 3, UC: 0x02ff0000}}}},
+			`{"t":"pane_diff","pane":7,"cells":[{"i":0,"s":"x","m":8},{"i":1,"s":"y","m":8,"u":3,"uc":50266112}]}`},
 		{"layout", Layout{T: MsgLayout,
 			Workspaces: []WorkspaceInfo{{ID: "w1", Name: "a", Active: true}},
 			Tabs:       []TabInfo{{Num: 1, Name: "1", Active: true}},
@@ -286,7 +290,7 @@ func TestCellOmission(t *testing.T) {
 	if string(data) != `{"s":" "}` {
 		t.Fatalf("default-colored blank cell should marshal minimal, got %s", data)
 	}
-	for _, field := range []string{`"f"`, `"b"`, `"m"`, `"h"`} {
+	for _, field := range []string{`"f"`, `"b"`, `"m"`, `"h"`, `"u"`, `"uc"`} {
 		if strings.Contains(string(data), field) {
 			t.Errorf("field %s should be omitted", field)
 		}

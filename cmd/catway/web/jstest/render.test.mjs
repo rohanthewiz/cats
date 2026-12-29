@@ -36,7 +36,7 @@ function fakeCanvas(w, h) {
   let st = { fillStyle: "#000", strokeStyle: "#000", font: "", globalAlpha: 1,
     lineWidth: 1, textBaseline: "alphabetic", t: [1, 1, 0, 0], clip: null };
   const stack = [];
-  let path = null;
+  let path = null, quads = [], at = [0, 0];
 
   // Device-space rect from user space: scale + translate only, which is all
   // the painter ever installs.
@@ -74,7 +74,19 @@ function fakeCanvas(w, h) {
     setTransform(a, _b, _c, d, e, f) { st.t = [a, d, e, f]; },
     save() { stack.push({ ...st, t: [...st.t] }); },
     restore() { if (stack.length) st = stack.pop(); },
-    beginPath() { path = null; },
+    beginPath() { path = null; quads = []; },
+    // Enough of a path for the curly underline: each curve is kept as the box
+    // its ink covers (a quadratic peaks at half its control point's height,
+    // plus half the pen), and stroke() paints the boxes.
+    moveTo(x, y) { at = [x, y]; },
+    quadraticCurveTo(cx, cy, x, y) {
+      const peak = at[1] + (cy - at[1]) / 2, lw = st.lineWidth / 2;
+      quads.push([at[0], Math.min(at[1], peak) - lw, x, Math.max(at[1], peak) + lw]);
+      at = [x, y];
+    },
+    stroke() {
+      for (const [x0, y0, x1, y1] of quads) paint(dev(x0, y0, x1 - x0, y1 - y0), "curl:" + st.strokeStyle);
+    },
     rect(x, y, w2, h2) { path = dev(x, y, w2, h2); },
     clip() {
       if (!path) return;
@@ -117,10 +129,10 @@ env.pane = () => current;
 const R = loadFns({
   files: ["01-bootstrap.js", "02-color.js", "03-layout.js", "18-render.js", "19-messages.js"],
   names: ["scheduleDraw", "markRow", "requestPaint", "paint", "cursorRow", "beginFrame", "draw",
-    "drawBand", "paintCells", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
+    "drawBand", "paintCells", "paintLines", "drawUnderline", "cursorShape", "drawCursor", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
     "drawCopyCursor", "drawSelection", "rgbOf", "css", "blend", "dimCss", "onMessage",
     "sameScroll", "setInset", "placePane"],
-  consts: ["M_BOLD", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
+  consts: ["M_BOLD", "UL_SINGLE", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
   env,
   stubs: ["findOutput"], // the find bar's hook in onMessage; no pane here has one open
   lets: ["cellFontsPx", "cellFontsTab"],
@@ -142,8 +154,14 @@ function randCell() {
   const f = COLORS[rnd(COLORS.length)], b = COLORS[rnd(COLORS.length)];
   if (f) c.f = f;
   if (b) c.b = b;
-  const m = [0, 0, 0, 0x1, 0x2, 0x4, 0x5, 0x8, 0x40, 0x80][rnd(10)];
+  // 0x8 underlined, 0x100 struck through, and both of them reversed, dim or hidden.
+  const m = [0, 0, 0, 0x1, 0x2, 0x4, 0x5, 0x8, 0x8, 0x40, 0x48, 0x80, 0x88, 0x100, 0x10a][rnd(15)];
   if (m) c.m = m;
+  if (m & 0x8) {
+    const u = [0, 0, 2, 3, 4, 5][rnd(6)], uc = COLORS[rnd(COLORS.length)];
+    if (u) c.u = u;
+    if (uc) c.uc = uc;
+  }
   if (!rnd(15)) c.h = 1;
   return c;
 }
@@ -198,7 +216,9 @@ function firstDiff(a, b, w) {
       for (const x of [...xs].sort((a, b) => a - b)) cells.push({ i: y * W + x, ...randCell() });
     }
     const msg = { t: "pane_diff", pane: "p1", cells };
-    if (rnd(3) === 0) msg.cur = { x: rnd(W), y: rnd(H), vis: rnd(5) !== 0 };
+    if (rnd(3) === 0) msg.cur = { x: rnd(W), y: rnd(H), vis: rnd(5) !== 0, shape: rnd(7) };
+    // A cursor that changes shape where it stands, as an editor's does.
+    else if (rnd(4) === 0 && p.cur) msg.cur = { ...p.cur, shape: rnd(7) };
     // Keep scroll mostly steady so the band path runs; move it sometimes.
     msg.scroll = rnd(12) === 0 ? { off: rnd(5), max: 40, rows: H } : p.scroll;
     // A finished selection and copy-mode come and go through scheduleDraw,
@@ -259,6 +279,109 @@ function firstDiff(a, b, w) {
   ok(p.full, "a shift asks for a full repaint");
   flush();
   eq(firstDiff(p.px, reference(p), p.canvas.width), null, "…which matches a from-scratch draw");
+}
+
+// ---- underlines, strikethrough and the cursor's shape -------------------------
+//
+// The walk above proves the band path draws lines the way a full draw does.
+// These prove what a line looks like.
+
+{
+  const FG = "rgb(208,208,208)", RED = "rgb(255,0,0)";
+  // rowOf draws one row of cells and returns a reader for its pixels.
+  const rowOf = (cells, extra = {}) => {
+    const W = cells.length;
+    const { canvas, ctx, px } = fakeCanvas(W * CELL_W, CELL_H);
+    const p = { id: "pl", canvas, ctx, W, H: 1, cells, links: [], cur: null, info: { focused: true },
+      defFg: 0x02d0d0d0, defBg: 0x02101010, scroll: null, modes: { alt: false }, sel: null, cm: null,
+      gs: 1, ox: 0, oy: 0, rows: new Set(), ...extra };
+    R.draw(p);
+    // The topmost paint at (x, y): what the eye sees there.
+    return (x, y) => px[y * canvas.width + x].split("+").pop();
+  };
+  // inked lists the rows of pixels of column x painted in the ink.
+  const inked = (at, x, ink) => { const ys = []; for (let y = 0; y < CELL_H; y++) if (at(x, y) === ink) ys.push(y); return ys; };
+  // across is one row of pixels as a string: # where the ink is.
+  const across = (at, y, n, ink) => { let s = ""; for (let x = 0; x < n * CELL_W; x++) s += at(x, y) === ink ? "#" : "."; return s; };
+  const U = 0x8, X = 0x100, SP = (o) => ({ s: " ", ...o }), LINE = CELL_H - 2;
+
+  let at = rowOf([SP({ m: U })]);
+  eq(inked(at, 3, FG), [LINE], "a plain underline is one line, in the text's colour");
+  at = rowOf([SP({ m: U, u: 2 })]);
+  eq(inked(at, 3, FG), [LINE - 2, LINE], "a double one is two, with a gap between");
+  at = rowOf([SP({ m: U, u: 9 })]);
+  eq(inked(at, 3, FG), [LINE], "a kind this page does not know is a plain line");
+  at = rowOf([SP({ m: U, u: 5 }), SP({ m: U, u: 5 })]);
+  eq(across(at, LINE, 2, FG), "#####...#####...", "dashed is a dash per cell, in step across cells");
+  at = rowOf([SP({ m: U, u: 4 })]);
+  eq(across(at, LINE, 1, FG).match(/#+/g).length, 3, "dotted is three dots per cell");
+  at = rowOf([SP({ m: U, u: 3 }), SP({ m: U, u: 3 })]);
+  const curl = inked(at, 1, "curl:" + FG).concat(inked(at, 5, "curl:" + FG)).sort((a, b) => a - b);
+  ok(curl.length > 2 && curl[0] >= CELL_H - 4 && curl[curl.length - 1] < CELL_H,
+    `a curl swings to both sides of the line and stays in its own row (${curl})`);
+
+  // The colour of a line.
+  at = rowOf([SP({ m: U, uc: 0x02ff0000 })]);
+  eq(inked(at, 3, RED), [LINE], "an underline takes its own colour when it has one");
+  at = rowOf([SP({ m: U | 0x2, uc: 0x02ff0000 })]);
+  eq(inked(at, 3, R.dimCss(0x02ff0000, 0x02101010)), [LINE], "…faded with its text when dim");
+  at = rowOf([SP({ m: U | 0x40, f: 0x02ff0000, b: 0x020000ff })]);
+  eq(inked(at, 3, "rgb(0,0,255)"), [LINE], "reversed, the line follows the text, which is now the old background");
+  at = rowOf([SP({ m: U | 0x80 })]);
+  eq(inked(at, 3, FG), [], "hidden text shows no line either");
+
+  // Strikethrough. The font is 13px in a 16px cell, and its lowercase letters
+  // are centred 6-7px down, above the middle of the cell.
+  const STRIKE = 6;
+  at = rowOf([SP({ m: X })]);
+  eq(inked(at, 3, FG), [STRIKE], "strikethrough is a line through the letters");
+  at = rowOf([SP({ m: X | U, uc: 0x02ff0000 })]);
+  eq([inked(at, 3, FG), inked(at, 3, RED)], [[STRIKE], [LINE]], "…in the text's colour, whatever the underline's is");
+
+  // Runs.
+  at = rowOf([{ s: "a", m: U }, SP({ m: U }), { s: "b", m: U }, SP()]);
+  eq(across(at, LINE, 4, FG), "#".repeat(24) + ".".repeat(8), "a line runs on under a space and stops where the style does");
+  at = rowOf([SP({ m: U, uc: 0x02ff0000 }), SP({ m: U })]);
+  eq([across(at, LINE, 2, RED), across(at, LINE, 2, FG)], ["########........", "........########"],
+    "two colours side by side are two runs");
+  at = rowOf([{ s: "a", h: 1 }, SP({ h: 1 })]);
+  eq(across(at, LINE, 2, FG), "########........", "a link's line stays under its text");
+  at = rowOf([{ s: "a", h: 1, m: U, uc: 0x02ff0000 }]);
+  eq(across(at, LINE, 1, RED), "########", "a link the program underlined keeps the program's line");
+
+  // The cursor.
+  const cursor = (shape) => rowOf([SP(), SP()], { cur: { x: 1, y: 0, vis: true, shape } });
+  const cells = (at) => { let n = 0; for (let y = 0; y < CELL_H; y++) for (let x = 0; x < 2 * CELL_W; x++) if (at(x, y).startsWith(FG)) n++; return n; };
+  for (const s of [5, 6]) {
+    at = cursor(s);
+    eq([across(at, 0, 2, FG), cells(at)], ["........##......", 2 * CELL_H], `shape ${s} is a bar at the cell's left edge`);
+  }
+  for (const s of [3, 4]) {
+    at = cursor(s);
+    eq([inked(at, CELL_W, FG), cells(at)], [[CELL_H - 2, CELL_H - 1], 2 * CELL_W], `shape ${s} is a line under the cell`);
+  }
+  for (const s of [undefined, 0, 1, 2, 7]) {
+    at = cursor(s);
+    eq([at(CELL_W, 0), cells(at)], [FG + "@0.7", CELL_W * CELL_H], `shape ${s} is a block that lets its character show`);
+  }
+}
+
+// A cursor that changes shape without moving, and with no cell changed, is
+// repainted: the walk covers it at random, this says it on its own.
+{
+  const p = newTestPane(10, 8);
+  p.cur = { x: 4, y: 3, vis: true, shape: 6 };
+  current = p;
+  R.scheduleDraw(p); flush();
+  const text = p.stats.text;
+  R.onMessage({ t: "pane_diff", pane: "p1", cells: [], cur: { x: 4, y: 3, vis: true, shape: 2 }, scroll: p.scroll });
+  flush();
+  ok(p.stats.text > text, "a bar that became a block is repainted");
+  eq(firstDiff(p.px, reference(p), p.canvas.width), null, "…to what a full draw gives");
+  const again = p.stats.text;
+  R.onMessage({ t: "pane_diff", pane: "p1", cells: [], cur: { x: 4, y: 3, vis: true, shape: 2 }, scroll: p.scroll });
+  flush();
+  eq(p.stats.text, again, "a cursor that did not change repaints nothing");
 }
 
 // ---- canvas state is written only when it changes ---------------------------

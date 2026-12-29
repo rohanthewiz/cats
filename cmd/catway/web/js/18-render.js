@@ -42,7 +42,11 @@
     // Compared on the column as well as the row: a cursor stepping along its
     // own row (typing, arrow keys) changes no row number at all.
     const cy = cursorRow(p), cx = cy >= 0 ? p.cur.x : -1;
-    if (cy !== p.curRow || cx !== p.curCol) {
+    // The shape counts as well as the place: an editor going from insert to
+    // normal mode turns its bar into a block without moving it or changing a
+    // cell, so nothing else would mark the row.
+    const cs = cy >= 0 ? cursorShape(p.cur) : "";
+    if (cy !== p.curRow || cx !== p.curCol || cs !== p.curShape) {
       if (p.curRow >= 0) rows.add(p.curRow);
       if (cy >= 0) rows.add(cy);
     }
@@ -63,7 +67,7 @@
       if (ys[i] < p.H) drawBand(p, ctx, ys[i], Math.min(ys[j], p.H - 1));
       i = j + 1;
     }
-    p.curRow = cy; p.curCol = cx;
+    p.curRow = cy; p.curCol = cx; p.curShape = cs;
   }
 
   // cursorRow is the row the text cursor is painted on, or -1 when none is
@@ -96,6 +100,7 @@
     drawOverlays(p, ctx, defFg);
     p.curRow = cursorRow(p);
     p.curCol = p.curRow >= 0 ? p.cur.x : -1;
+    p.curShape = p.curRow >= 0 ? cursorShape(p.cur) : "";
   }
 
   // drawBand repaints dirty rows y0..y1 (inclusive) in place, leaving the rest
@@ -200,11 +205,14 @@
     const fonts = cellFonts();
     let font = -1; // the bold/italic bits the font was last set for
     for (let y = y0; y <= y1; y++) {
+      let lines = false; // does any cell of this row carry a line?
       for (let x = 0; x < W; x++) {
         const c = cells[y * W + x];
         if (!c) continue;
         const ch = c.s;
         const m = c.m || 0;
+        // Noted before blanks are skipped: a line runs on under a space.
+        if ((m & (M_UNDERLINED | M_CROSSED)) || c.h) lines = true;
         if (!ch || ch === " " || (m & M_HIDDEN)) continue;
         let fg = c.f || defFg, bg = c.b || defBg;
         if (m & M_REVERSED) { const t = fg; fg = bg; bg = t; }
@@ -220,9 +228,114 @@
         if (st !== fill) ctx.fillStyle = fill = st;
         if (shape) drawBlock(ctx, shape.rects, px, py);
         else ctx.fillText(ch, px, py + 1);
-        if ((m & M_UNDERLINED) || c.h) ctx.fillRect(px, py + cellH - 2, cellW, 1);
+      }
+      // After the row's glyphs, and only for a row that has one: most rows
+      // don't. The lines set their own colours, so the fill cache starts over.
+      if (lines) { paintLines(p, ctx, y, defFg, defBg); fill = null; }
+    }
+  }
+
+  // ---- Underlines and strikethrough -----------------------------------------
+  //
+  // paintLines draws the lines of row y: SGR 4 in its five kinds, in the text's
+  // colour or its own (SGR 58), SGR 9 through the letters, and the plain line an
+  // OSC 8 link gets.
+  //
+  // By RUN rather than by cell. A run is a stretch of cells whose line is the
+  // same kind and colour, and it is drawn in one go:
+  //
+  //	 cells   e  r  r  o  r     x  y
+  //	 line    ~~~~~~red~~~~~~~  ─blue─      two runs, two draws
+  //
+  // because a line is one thing that crosses cell borders. cellW is a fraction of
+  // a pixel off a whole number at most font sizes, so a line drawn cell by cell
+  // has a faint notch at every border, and a curl would have a joint there.
+  //
+  // A blank cell carries its line like any other: "two words" underlined is one
+  // line, not two. The exception is a link, whose line is cats' own mark for
+  // "this is a link" and not something the program asked for; it stays under the
+  // text, so a link padded out to a column's width doesn't rule the whole column.
+  //
+  // Everything stays inside the row's own box, which drawBand relies on when it
+  // repaints a few rows (see there).
+  function paintLines(p, ctx, y, defFg, defBg) {
+    const W = p.W, cells = p.cells, top = y * cellH;
+    // Through the middle of the lowercase letters, which is not the middle of
+    // the cell: glyphs are drawn from 1px below its top and the line spacing is
+    // all underneath them. The middle is 0.43em into the glyph's box; the line is
+    // 1px thick, so it starts half a pixel above that.
+    const strikeY = top + Math.round(0.5 + termFontPx() * 0.43);
+    let ux = 0, kind = 0, ink = "";  // the open underline run: start, kind, colour
+    let sx = 0, strike = "";         // the open strikethrough run: start, colour
+    for (let x = 0; x <= W; x++) {   // one past the end, to close what is open
+      const c = x < W ? cells[y * W + x] : null;
+      const m = (c && c.m) || 0;
+      let k = 0, ui = "", si = "";
+      if (c && !(m & M_HIDDEN) && ((m & (M_UNDERLINED | M_CROSSED)) || c.h)) {
+        let fg = c.f || defFg, bg = c.b || defBg;
+        if (m & M_REVERSED) { const t = fg; fg = bg; bg = t; }
+        // Dim fades a line with its text, whichever colour the line is.
+        const paintOf = (v) => (m & M_DIM) ? dimCss(v, bg) : css(v);
+        if (m & M_UNDERLINED) { k = c.u || UL_SINGLE; ui = paintOf(c.uc || fg); }
+        else if (c.h && c.s && c.s !== " ") { k = UL_SINGLE; ui = paintOf(fg); }
+        if (m & M_CROSSED) si = paintOf(fg);
+      }
+      if (k !== kind || ui !== ink) {
+        if (kind) drawUnderline(ctx, kind, ux, x, top, ink);
+        ux = x; kind = k; ink = ui;
+      }
+      if (si !== strike) {
+        if (strike) {
+          ctx.fillStyle = strike;
+          ctx.fillRect(sx * cellW, strikeY, (x - sx) * cellW, 1);
+        }
+        sx = x; strike = si;
       }
     }
+  }
+
+  // drawUnderline draws one run, cells x0 up to but not including x1 of the row
+  // whose top is at `top`. An unknown kind is a plain line: a server newer than
+  // this page may know one it doesn't, and the text is underlined either way.
+  //
+  // The repeating kinds are laid out on the cell grid, a whole number of
+  // repeats per cell, so runs that meet (an error's curl beside a warning's)
+  // stay in step whatever column they start in.
+  //
+  //	 single  ────────    y = cellH-2, where links and hovers draw theirs
+  //	 double  ════════    that line and one 2px above it
+  //	 curly   ∿∿∿∿∿∿∿∿    one wave per cell
+  //	 dotted  ┄┄┄┄┄┄┄┄    three dots per cell
+  //	 dashed  ╌╌╌╌╌╌╌╌    one dash per cell
+  function drawUnderline(ctx, kind, x0, x1, top, ink) {
+    const left = x0 * cellW, w = (x1 - x0) * cellW, y = top + cellH - 2;
+    if (kind === UL_CURLY) {
+      // A quadratic's peak is half as high as its control point, so ±3 gives a
+      // wave 3px tall. With the pen's own width that is 4px, the bottom 4 of
+      // the row.
+      const mid = y;
+      const q = cellW / 4;
+      ctx.strokeStyle = ink; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(left, mid);
+      for (let x = x0; x < x1; x++) {
+        const px = x * cellW;
+        ctx.quadraticCurveTo(px + q, mid - 3, px + 2 * q, mid);
+        ctx.quadraticCurveTo(px + 3 * q, mid + 3, px + 4 * q, mid);
+      }
+      ctx.stroke();
+      return;
+    }
+    ctx.fillStyle = ink;
+    if (kind === UL_DOTTED || kind === UL_DASHED) {
+      const step = kind === UL_DOTTED ? cellW / 3 : cellW;
+      const on = kind === UL_DOTTED ? step / 2 : step * 0.6;
+      const n = Math.round(w / step);
+      for (let i = 0; i < n; i++) ctx.fillRect(left + i * step, y, on, 1);
+      return;
+    }
+    ctx.fillRect(left, y, w, 1);
+    if (kind === UL_DOUBLE) ctx.fillRect(left, y - 2, w, 1);
   }
 
   // ---- Block elements (U+2580–U+259F) ---------------------------------------
@@ -311,27 +424,52 @@
 
   // drawOverlays paints everything that sits on top of the cells.
   function drawOverlays(p, ctx, defFg) {
-    if (p.cur && p.cur.vis && p.info && p.info.focused) {
-      // The filled block belongs to the window that owns the keyboard. When
-      // the app itself is in the background it hollows to an outline — the
-      // classic terminal idiom for "this is where typing would land, but
-      // nothing lands here right now".
-      ctx.globalAlpha = 0.7;
-      const px = p.cur.x * cellW, py = p.cur.y * cellH;
-      if (winFocused) {
-        ctx.fillStyle = css(defFg);
-        ctx.fillRect(px, py, cellW, cellH);
-      } else {
-        ctx.strokeStyle = css(defFg); ctx.lineWidth = 1;
-        ctx.strokeRect(px + 0.5, py + 0.5, cellW - 1, cellH - 1);
-      }
-      ctx.globalAlpha = 1;
-    }
+    if (cursorRow(p) >= 0) drawCursor(p, ctx, defFg);
     if (p.find) drawFind(p, ctx);
     if (p.sel) drawSelection(p, ctx);
     if (p.hoverLink) drawLinkHover(p, ctx, defFg);
     if (p.cm) drawCopyCursor(p, ctx);
     if (hasScrollbar(p)) drawScrollbar(p, ctx);
+  }
+
+  // cursorShape names the shape a program asked for with DECSCUSR (`CSI n SP q`),
+  // whose number cur.shape is: 5 and 6 are a bar, 3 and 4 an underline. 1, 2 and
+  // everything else are the block, the default. The odd ones ask for blinking,
+  // which cats doesn't do.
+  function cursorShape(cur) {
+    const n = cur.shape || 0;
+    return n === 5 || n === 6 ? "bar" : n === 3 || n === 4 ? "underline" : "block";
+  }
+
+  // drawCursor paints the text cursor: a block, or the bar or underline the
+  // program asked for.
+  //
+  // The filled shape belongs to the window that owns the keyboard. When the
+  // app itself is in the background it hollows to an outline — the classic
+  // terminal idiom for "this is where typing would land, but nothing lands
+  // here right now". That is the outline of the whole cell for every shape: a bar
+  // or a line two pixels thick has no inside to hollow out.
+  //
+  // The block is translucent because it covers its character; the bar and the
+  // underline sit beside it, and as thin as they are they need the full colour.
+  function drawCursor(p, ctx, defFg) {
+    const px = p.cur.x * cellW, py = p.cur.y * cellH;
+    if (!winFocused) {
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = css(defFg); ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, cellW - 1, cellH - 1);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    ctx.fillStyle = css(defFg);
+    const shape = cursorShape(p.cur);
+    if (shape === "bar") ctx.fillRect(px, py, 2, cellH);
+    else if (shape === "underline") ctx.fillRect(px, py + cellH - 2, cellW, 2);
+    else {
+      ctx.globalAlpha = 0.7;
+      ctx.fillRect(px, py, cellW, cellH);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // ---- Scrollback scrollbar (WS8): drawn on the pane's right edge whenever

@@ -36,6 +36,21 @@ type Cursor struct {
 	Style   CursorStyle
 }
 
+// UnderlineStyle is the line an underlined cell is drawn with (SGR 4:n).
+//
+// The zero value is the plain single line, not "none": whether there is a line
+// at all is Cell.Underline's to say. That way a Cell that sets only Underline,
+// as every one did before the styles were carried, still means what it meant.
+type UnderlineStyle uint8
+
+const (
+	UnderlineSingle UnderlineStyle = iota
+	UnderlineDouble
+	UnderlineCurly
+	UnderlineDotted
+	UnderlineDashed
+)
+
 // Cell is one terminal cell: its grapheme cluster plus resolved styling.
 // Fg/Bg are nil when the cell uses the terminal's default fore/background,
 // letting the renderer apply Snapshot.DefaultFg/DefaultBg.
@@ -50,6 +65,12 @@ type Cell struct {
 	Underline     bool
 	Strikethrough bool
 	Inverse       bool
+
+	// UnderlineStyle and UnderlineColor say how the underline looks. Both are
+	// zero unless Underline is set. UnderlineColor (SGR 58) is nil when the line
+	// takes the colour of the text above it, the usual case.
+	UnderlineStyle UnderlineStyle
+	UnderlineColor *Color
 
 	// Link is the OSC 8 hyperlink URI for this cell, or "" if none.
 	Link string

@@ -484,7 +484,14 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 				e.lastRows = nil
 				return nil, fmt.Errorf("terminal: style: %w", err)
 			}
-			row = append(row, toCell(string(g), &style))
+			c := toCell(string(g), &style)
+			if c.Underline {
+				if err := e.underline(&c, &colors.Palette); err != nil {
+					e.lastRows = nil
+					return nil, err
+				}
+			}
+			row = append(row, c)
 		}
 		// Cheap per-row gate: only rows flagged as having hyperlinks get the
 		// (relatively expensive) per-cell URI lookup below. The flag may have
@@ -528,6 +535,35 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 
 	e.lastRows, e.lastLinks, e.lastCols, e.lastScroll = snap.Cells, rowLinks, cols, snap.Scroll
 	return snap, nil
+}
+
+// underline fills in how the current render cell's underline looks: its style
+// and its own colour, if it has one.
+//
+// A second read, for underlined cells only. StyleInto, which every cell goes
+// through, flattens the underline to a bool; the full Style has the rest but
+// costs a cgo call and an allocation. Most screens have no underlined cell, so
+// asking only where the bool is set leaves the common path as it was.
+//
+// The colour may be a palette index (SGR 58:5:n). It is resolved here, like the
+// foreground and background are, so that nothing past the emulator needs the
+// palette. A later OSC 4 that changes the palette marks the screen dirty in
+// libghostty, so a row cached with the old colour is read again.
+func (e *ghosttyEmulator) underline(c *Cell, palette *libghostty.Palette) error {
+	st, err := e.rc.Style()
+	if err != nil {
+		return fmt.Errorf("terminal: underline style: %w", err)
+	}
+	c.UnderlineStyle = toUnderlineStyle(st.Underline())
+	switch uc := st.UnderlineColor(); uc.Tag {
+	case libghostty.StyleColorPalette:
+		col := toColor(palette[uc.Palette])
+		c.UnderlineColor = &col
+	case libghostty.StyleColorRGB:
+		col := toColor(uc.RGB)
+		c.UnderlineColor = &col
+	}
+	return nil
 }
 
 func (e *ghosttyEmulator) cursor() (Cursor, error) {
@@ -581,6 +617,24 @@ func toCell(rune string, s *libghostty.RenderCellStyle) Cell {
 		c.Bg = &bg
 	}
 	return c
+}
+
+// toUnderlineStyle maps libghostty's underline constants. A style this build
+// does not know is a plain line: the cell is underlined either way, and a wrong
+// kind of line says more than no line.
+func toUnderlineStyle(u int) UnderlineStyle {
+	switch u {
+	case libghostty.UnderlineDouble:
+		return UnderlineDouble
+	case libghostty.UnderlineCurly:
+		return UnderlineCurly
+	case libghostty.UnderlineDotted:
+		return UnderlineDotted
+	case libghostty.UnderlineDashed:
+		return UnderlineDashed
+	default:
+		return UnderlineSingle
+	}
 }
 
 func toCursorStyle(s libghostty.CursorVisualStyle) CursorStyle {

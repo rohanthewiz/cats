@@ -29,6 +29,12 @@ func randWireCell(rng *rand.Rand) Cell {
 	if rng.Intn(6) == 0 {
 		c.H = uint32(rng.Intn(5))
 	}
+	if rng.Intn(5) == 0 {
+		c.U = uint8(rng.Intn(6))
+	}
+	if rng.Intn(5) == 0 {
+		c.UC = rng.Uint32()
+	}
 	return c
 }
 

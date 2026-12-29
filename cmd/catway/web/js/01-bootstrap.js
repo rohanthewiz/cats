@@ -192,7 +192,10 @@
   }
 
   // ratatui Modifier bits (cell.m).
-  const M_BOLD = 0x1, M_DIM = 0x2, M_ITALIC = 0x4, M_UNDERLINED = 0x8, M_REVERSED = 0x40, M_HIDDEN = 0x80;
+  const M_BOLD = 0x1, M_DIM = 0x2, M_ITALIC = 0x4, M_UNDERLINED = 0x8, M_REVERSED = 0x40, M_HIDDEN = 0x80, M_CROSSED = 0x100;
+  // The kinds of underline (cell.u), numbered as SGR 4:n. A plain line is sent as
+  // no u at all; UL_SINGLE is what the painter calls it.
+  const UL_SINGLE = 1, UL_DOUBLE = 2, UL_CURLY = 3, UL_DOTTED = 4, UL_DASHED = 5;
 
   // everyVisible runs fn every ms while the page is visible, and once more the
   // moment it becomes visible again. For the sidebar's relabelling ticks

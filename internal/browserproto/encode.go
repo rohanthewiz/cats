@@ -145,6 +145,14 @@ func appendCellFields(b []byte, c *Cell) []byte {
 		b = append(b, `,"h":`...)
 		b = strconv.AppendUint(b, uint64(c.H), 10)
 	}
+	if c.U != 0 {
+		b = append(b, `,"u":`...)
+		b = strconv.AppendUint(b, uint64(c.U), 10)
+	}
+	if c.UC != 0 {
+		b = append(b, `,"uc":`...)
+		b = strconv.AppendUint(b, uint64(c.UC), 10)
+	}
 	return b
 }
 

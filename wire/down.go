@@ -660,7 +660,9 @@ func NewPaneRespawned(pane uint32) PaneRespawned {
 
 // --- Pane content (§4) ---------------------------------------------------------
 
-// Cursor is the viewport cursor. Shape is the DECSCUSR param.
+// Cursor is the viewport cursor. Shape is the DECSCUSR param: 1 and 2 are a
+// block, 3 and 4 an underline, 5 and 6 a bar. catway sends the even (steady)
+// ones. Treat anything else as a block, the terminal's default.
 type Cursor struct {
 	X     uint16 `json:"x"`
 	Y     uint16 `json:"y"`
@@ -672,12 +674,22 @@ type Cursor struct {
 // 0/omitted when equal to the frame's def_fg/def_bg — the dominant case (a
 // real packed color is never 0). M is the ratatui modifier bitmask (β's). H is
 // a 1-based index into the frame's Links table; 0/omitted = no hyperlink.
+//
+// U and UC refine the underline of a cell whose M has the UNDERLINED bit (8),
+// and are only ever set along with it. U is the kind of line, as SGR 4:n's n:
+// 2 double, 3 curly, 4 dotted, 5 dashed; 0/omitted is a plain single line. UC
+// is the line's own packed color (SGR 58); 0/omitted means it takes the text's
+// color. It is never compared with def_fg: a line colored the same as the
+// default text must stay that color over text that isn't. A client that knows
+// neither draws a plain underline, as it always has.
 type Cell struct {
-	S string `json:"s"`
-	F uint32 `json:"f,omitempty"`
-	B uint32 `json:"b,omitempty"`
-	M uint16 `json:"m,omitempty"`
-	H uint32 `json:"h,omitempty"`
+	S  string `json:"s"`
+	F  uint32 `json:"f,omitempty"`
+	B  uint32 `json:"b,omitempty"`
+	M  uint16 `json:"m,omitempty"`
+	H  uint32 `json:"h,omitempty"`
+	U  uint8  `json:"u,omitempty"`
+	UC uint32 `json:"uc,omitempty"`
 }
 
 // Scroll is the pane's scrollback position (β ScrollInfo): Off lines up from

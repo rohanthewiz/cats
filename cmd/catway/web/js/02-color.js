@@ -80,8 +80,9 @@
       pressed: -1, lastCell: "", dirty: false, scroll: null, sel: null, cm: null,
       // Incremental painting (see paint in 18-render): full forces a whole-grid
       // draw on the next frame, rows holds the rows a diff touched, and
-      // curRow/curCol are where the cursor was last painted (-1: none painted).
-      full: true, rows: new Set(), curRow: -1, curCol: -1 };
+      // curRow/curCol are where the cursor was last painted (-1: none painted)
+      // and curShape the shape it was painted in.
+      full: true, rows: new Set(), curRow: -1, curCol: -1, curShape: "" };
     // Clicking the header (not its buttons) focuses the pane; double-click
     // renames, right-click opens the pane menu (chrome or canvas); holding
     // and moving drags the pane onto another to swap slots. The sidebar pane

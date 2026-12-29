@@ -223,6 +223,8 @@ type rcell struct {
 	f, b uint32
 	m    uint16
 	link string
+	u    uint8  // underline kind
+	uc   uint32 // underline colour
 }
 
 // recon is the JS client's grid fold, in Go: it applies pane_frame/pane_diff
@@ -237,7 +239,7 @@ type recon struct {
 }
 
 func (r *recon) resolve(c Cell) rcell {
-	out := rcell{s: c.S, f: c.F, b: c.B, m: c.M}
+	out := rcell{s: c.S, f: c.F, b: c.B, m: c.M, u: c.U, uc: c.UC}
 	if c.F == 0 {
 		out.f = r.defFg
 	}
@@ -305,7 +307,7 @@ func (g *betaFold) apply(f *orchestration.Frame) {
 	if f.Full {
 		out := make([]rcell, len(f.Cells))
 		for i, c := range f.Cells {
-			out[i] = rcell{s: c.Symbol, f: c.Fg, b: c.Bg, m: c.Modifier}
+			out[i] = rcell{s: c.Symbol, f: c.Fg, b: c.Bg, m: c.Modifier, u: c.Underline, uc: c.UnderlineColor}
 			if c.Hyperlink != nil {
 				out[i].link = f.Hyperlinks[*c.Hyperlink]
 			}
@@ -317,7 +319,7 @@ func (g *betaFold) apply(f *orchestration.Frame) {
 		if c.Skip {
 			continue
 		}
-		(*g)[i] = rcell{s: c.Symbol, f: c.Fg, b: c.Bg, m: c.Modifier}
+		(*g)[i] = rcell{s: c.Symbol, f: c.Fg, b: c.Bg, m: c.Modifier, u: c.Underline, uc: c.UnderlineColor}
 	}
 }
 
@@ -336,6 +338,11 @@ func TestReplayReconstruction(t *testing.T) {
 			Fg:   palette[rng.Intn(len(palette))],
 			Bg:   palette[rng.Intn(len(palette))],
 			Bold: rng.Intn(4) == 0,
+		}
+		if rng.Intn(4) == 0 {
+			c.Underline = true
+			c.UnderlineStyle = terminal.UnderlineStyle(rng.Intn(5))
+			c.UnderlineColor = palette[rng.Intn(len(palette))]
 		}
 		if withLink && rng.Intn(3) == 0 {
 			c.Link = "https://example.com/" + symbols[rng.Intn(4)]

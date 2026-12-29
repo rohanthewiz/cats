@@ -30,6 +30,58 @@ func TestModifierBits(t *testing.T) {
 	}
 }
 
+// The seam carries the kind and colour of an underline, spells a plain one
+// exactly as it always has, and never sends either for a cell with no line.
+func TestUnderlineOnTheSeam(t *testing.T) {
+	blue := terminal.Color{B: 0xff}
+	snap := mkSnap(1, 1, nil, terminal.Cursor{})
+	for _, tc := range []struct {
+		name  string
+		cell  terminal.Cell
+		kind  uint8
+		color uint32
+	}{
+		{"plain", terminal.Cell{Rune: "a", Underline: true}, 0, 0},
+		{"double", terminal.Cell{Rune: "a", Underline: true, UnderlineStyle: terminal.UnderlineDouble}, 2, 0},
+		{"curly, coloured", terminal.Cell{Rune: "a", Underline: true, UnderlineStyle: terminal.UnderlineCurly, UnderlineColor: &blue}, 3, 0x020000ff},
+		{"dotted", terminal.Cell{Rune: "a", Underline: true, UnderlineStyle: terminal.UnderlineDotted}, 4, 0},
+		{"dashed", terminal.Cell{Rune: "a", Underline: true, UnderlineStyle: terminal.UnderlineDashed}, 5, 0},
+		{"no line", terminal.Cell{Rune: "a", UnderlineStyle: terminal.UnderlineCurly, UnderlineColor: &blue}, 0, 0},
+	} {
+		c := resolveCell(snap, tc.cell)
+		if c.Underline != tc.kind || c.UnderlineColor != tc.color || (c.Modifier&modUnderlined != 0) != tc.cell.Underline {
+			t.Errorf("%s: %+v, want kind %d colour %#x", tc.name, c, tc.kind, tc.color)
+		}
+	}
+	b, err := json.Marshal(resolveCell(snap, terminal.Cell{Rune: "a", Underline: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"symbol":"a","fg":46713032,"bg":33554432,"modifier":8}`; string(b) != want {
+		t.Errorf("a plain underline changed shape on the seam:\n got %s\nwant %s", b, want)
+	}
+}
+
+// A diff sends a cell whose text is the same and whose underline is not: a
+// diagnostic that turns from a warning into an error changes nothing else.
+func TestDiffSeesUnderlineChanges(t *testing.T) {
+	red, amber := terminal.Color{R: 0xff}, terminal.Color{R: 0xff, G: 0xb0}
+	at := func(s terminal.UnderlineStyle, c *terminal.Color) *terminal.Snapshot {
+		return mkSnap(1, 1, [][]terminal.Cell{{{Rune: "x", Underline: true, UnderlineStyle: s, UnderlineColor: c}}}, terminal.Cursor{})
+	}
+	base := at(terminal.UnderlineCurly, &amber)
+	if f := FrameFromSnapshot(at(terminal.UnderlineCurly, &red), base); f.Cells[0].Skip {
+		t.Error("a new underline colour was skipped")
+	}
+	if f := FrameFromSnapshot(at(terminal.UnderlineDotted, &amber), base); f.Cells[0].Skip {
+		t.Error("a new underline style was skipped")
+	}
+	same := amber // equal by value, not by pointer
+	if f := FrameFromSnapshot(at(terminal.UnderlineCurly, &same), base); !f.Cells[0].Skip {
+		t.Error("an unchanged underline was sent again")
+	}
+}
+
 func mkSnap(cols, rows uint16, rows2d [][]terminal.Cell, cur terminal.Cursor) *terminal.Snapshot {
 	return &terminal.Snapshot{
 		Cols:      cols,

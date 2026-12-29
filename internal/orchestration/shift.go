@@ -147,7 +147,8 @@ func hashRow(row []Cell) uint64 {
 		mix(0xff)
 		mix(uint64(c.Fg))
 		mix(uint64(c.Bg))
-		mix(uint64(c.Modifier))
+		// Three fields in one step: 16 + 8 + 32 bits, so none overlaps another.
+		mix(uint64(c.Modifier) | uint64(c.Underline)<<16 | uint64(c.UnderlineColor)<<24)
 	}
 	return h
 }

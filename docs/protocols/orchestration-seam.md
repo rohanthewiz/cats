@@ -611,6 +611,12 @@ flowchart LR
   cells without their links, so a cell that kept its text but lost its link
   would otherwise be skipped and keep the stale link.
 * `modifier`, `skip` and `hyperlink` are omitted at their zero values.
+* `underline` and `underline_color` refine the line of a cell whose `modifier`
+  has the underlined bit, and are omitted for a plain line in the text's colour.
+  `underline` is the `n` of `SGR 4:n` (`2` double, `3` curly, `4` dotted, `5`
+  dashed); `underline_color` is SGR 58, packed like `fg`, with palette entries
+  already resolved. Neither needs a feature string: a daemon or a catway that
+  doesn't know them is left with the plain underline it always had.
 * Colours are packed into a `u32`. `nil` foreground/background are resolved
   against the snapshot defaults before they hit the wire, so the consumer always
   receives concrete colours.

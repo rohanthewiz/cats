@@ -1332,6 +1332,12 @@ const ErrNoSuchPane = "no such pane"
 // (catway unmarshals every frame into a new PaneFrame), so an absent field
 // reads back as exactly the zero that used to be spelled out. On a plain-text
 // screen the three were ~40 of a cell's ~85 bytes.
+//
+// Underline and UnderlineColor were added after the first daemons shipped, and
+// need no feature string: they only refine a line the Modifier bit already
+// announces. A catway that does not know them ignores them and draws the plain
+// line it always did; a daemon that does not send them reads as a plain line in
+// the text's colour, which is what zero means in both.
 type Cell struct {
 	Symbol    string  `json:"symbol"`
 	Fg        uint32  `json:"fg"`                  // packed: 0x02_RR_GG_BB
@@ -1339,6 +1345,14 @@ type Cell struct {
 	Modifier  uint16  `json:"modifier,omitempty"`  // ratatui Modifier bitmask
 	Skip      bool    `json:"skip,omitempty"`      // true ⇒ unchanged since last frame (diff)
 	Hyperlink *uint32 `json:"hyperlink,omitempty"` // OSC 8 index into Frame.Hyperlinks
+
+	// Underline is the kind of line under an underlined cell, as SGR 4:n's n:
+	// 2 double, 3 curly, 4 dotted, 5 dashed. A plain single line is 0 (omitted),
+	// not 1, so the commonest underline costs nothing beyond its Modifier bit.
+	Underline uint8 `json:"underline,omitempty"`
+	// UnderlineColor is the line's own colour (SGR 58), packed like Fg. 0
+	// (omitted) means the line takes the text's colour; a packed colour is never 0.
+	UnderlineColor uint32 `json:"underline_color,omitempty"`
 }
 
 // CellRun is a contiguous stretch of changed cells in a sparse diff: Cells[k]
@@ -1454,6 +1468,23 @@ func modifierBits(c terminal.Cell) uint16 {
 	return m
 }
 
+// underlineKind is the SGR 4:n parameter for a cell's underline, with the plain
+// line as 0 (see Cell.Underline).
+func underlineKind(s terminal.UnderlineStyle) uint8 {
+	switch s {
+	case terminal.UnderlineDouble:
+		return 2
+	case terminal.UnderlineCurly:
+		return 3
+	case terminal.UnderlineDotted:
+		return 4
+	case terminal.UnderlineDashed:
+		return 5
+	default:
+		return 0
+	}
+}
+
 func cursorShape(s terminal.CursorStyle) uint8 {
 	switch s {
 	case terminal.CursorBar:
@@ -1480,12 +1511,21 @@ func resolveCell(snap *terminal.Snapshot, c terminal.Cell) Cell {
 	if sym == "" {
 		sym = " "
 	}
-	return Cell{
+	out := Cell{
 		Symbol:   sym,
 		Fg:       packRGB(fg),
 		Bg:       packRGB(bg),
 		Modifier: modifierBits(c),
 	}
+	if c.Underline {
+		// Only for an underlined cell: a kind or a colour with no line to apply
+		// to would make two cells that look the same compare as different.
+		out.Underline = underlineKind(c.UnderlineStyle)
+		if c.UnderlineColor != nil {
+			out.UnderlineColor = packRGB(*c.UnderlineColor)
+		}
+	}
+	return out
 }
 
 // FrameFromSnapshot builds a Frame for cur. If prev is nil or its dimensions

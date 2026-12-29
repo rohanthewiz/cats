@@ -73,6 +73,20 @@ roster holds more than one host — with one, every pane's answer is the same.
 | `pane_frame` | a full grid: `w`, `h`, cursor, `def_fg`, `def_bg`, the link table, all cells, scroll metrics |
 | `pane_diff` | a sparse patch: only changed cells, each addressed by row-major index `i`. Omitted colours resolve against the last full frame's `def_fg` / `def_bg`. With `shift: n` (only to a client whose `init.features` lists `pane_shift`) the grid first scrolls up `n` rows — `row r ← row r+n`, the vacated bottom rows become blanks (`s: " "`, default colours) — and the cells then patch the shifted grid. A client without the feature gets a full `pane_frame` for the same update |
 
+A cell is `s` (its text) plus whatever differs from plain: `f` and `b` (packed
+colours, omitted when equal to `def_fg` / `def_bg`), `m` (modifier bits: 1 bold,
+2 dim, 4 italic, 8 underlined, 64 reversed, 256 struck through), `h` (1-based
+index into the link table), and for an underlined cell `u` and `uc`:
+
+| Field | Meaning | Omitted |
+|-------|---------|---------|
+| `u` | the kind of line, as in `SGR 4:n`: `2` double, `3` curly, `4` dotted, `5` dashed | a plain single line |
+| `uc` | the line's own packed colour (SGR 58) | the line takes the text's colour |
+
+The cursor's `shape` is the DECSCUSR number: `2` a block, `4` an underline, `6` a
+bar. The page draws the shape while its window has the keyboard, and the outline
+of a block when it doesn't.
+
 See [Keystroke to pixel](../architecture/request-lifecycle.md#two-layers-of-diffing)
 for when the server picks which.
 

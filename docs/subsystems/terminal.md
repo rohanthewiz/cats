@@ -39,7 +39,9 @@ concrete implementation lives behind `-tags ghostty`.
 
 A `Cell` is one grapheme cluster plus resolved styling; `nil` fg/bg mean "use the
 terminal default", and they are resolved to concrete colours before crossing the
-seam.
+seam. An underlined cell also says which kind of line it has (single, double,
+curly, dotted or dashed) and the line's own colour, `nil` when it takes the
+text's.
 
 ### Text extraction
 

@@ -367,7 +367,7 @@ func (e *ViewEncoder) Encode(t *FrameTranslator) ([]byte, error) {
 // cellFrom translates a resolved β cell, zeroing (⇒ omitting) colors equal to
 // the frame defaults. β's link index becomes 1-based (0 = none).
 func cellFrom(c orchestration.Cell, defFg, defBg uint32) Cell {
-	out := Cell{S: c.Symbol, M: c.Modifier}
+	out := Cell{S: c.Symbol, M: c.Modifier, U: c.Underline, UC: c.UnderlineColor}
 	if c.Fg != defFg {
 		out.F = c.Fg
 	}

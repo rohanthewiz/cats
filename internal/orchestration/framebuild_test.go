@@ -54,6 +54,10 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 		func() string { return fmt.Sprintf("line %d of the log with words\r\n", rng.Intn(1000)) },
 		func() string { return fmt.Sprintf("\x1b[%d;%dH", 1+rng.Intn(9), 1+rng.Intn(25)) },
 		func() string { return fmt.Sprintf("\x1b[%dm", []int{0, 1, 7, 31, 42, 95}[rng.Intn(6)]) },
+		func() string {
+			return []string{"\x1b[4:3m", "\x1b[4:4m", "\x1b[4m", "\x1b[24m", "\x1b[58:5:1m", "\x1b[58:2::1:2:3m", "\x1b[59m"}[rng.Intn(7)]
+		},
+		func() string { return fmt.Sprintf("\x1b[%d q", 1+rng.Intn(6)) },
 		func() string { return fmt.Sprintf("\x1b[%dK", rng.Intn(3)) },
 		func() string { return fmt.Sprintf("\x1b[%dS", 1+rng.Intn(3)) },
 		func() string { return fmt.Sprintf("\x1b[%dL", 1+rng.Intn(2)) },
@@ -77,6 +81,11 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 			_ = e.Resize(uint16(16+rng.Intn(16)), uint16(4+rng.Intn(6)))
 		case k == 1:
 			_ = e.Scroll(rng.Intn(7) - 3)
+		case k == 2:
+			// Back to the live bottom. A viewport left up in the history stays
+			// pinned there while output piles up below it, so without this the
+			// walk soon parks and spends its steps comparing a still screen.
+			_ = e.Scroll(1 << 20)
 		default:
 			for range 1 + rng.Intn(3) {
 				_, _ = e.Write([]byte(ops[rng.Intn(len(ops))]()))
