@@ -38,11 +38,18 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-105
+**Next ID:** N-106
 
 ## Open
 
-None.
+- **N-105** · raised `2026-1229-0048-find-yields-to-tools` · value medium
+  A focus move takes the highlight off the focused pane's row in AGENTS and
+  PLUGINS instead of moving it. `markFocusedAgent` (`17-agentlist.js`, called on
+  every layout) compares `li.dataset.pane`, always a string, with
+  `focusedPaneId()`, a number, so no row ever matches. The mark comes back at the
+  next full render of the list, which compares numbers. Found by reading the
+  code, not yet seen on screen. The fix is one conversion and a jstest that
+  moves the focus.
 
 ## Validate
 
@@ -515,10 +522,15 @@ and `raised`.
     workspace, the desk does not move, and a reply reaches it.
 
 - **N-104** · raised `2026-1226-1348-find-in-pane` · value medium
-  Find in a pane (`be06fbc`) in a rebuilt Cats.app and in daily use. It has only
-  been driven in headless Chrome:
-  - ⌘F reaches the page in the WKWebView over a shell and over Claude Code, and
-    goes to the app in a ced or cats-todo pane; ⌘V pastes into the bar's field;
+  Find in a pane (`be06fbc`, `c8a02ad`) in a rebuilt Cats.app and in daily use. It
+  has only been driven in headless Chrome:
+  - ⌘F reaches the page in the WKWebView over a shell and over Claude Code; ⌘V
+    pastes into the bar's field;
+  - ⌘F, ⌘G and ⇧⌘G go to the app in a ced or cats-todo pane, each with a build
+    that has a find (cats-todo's was not committed when this was written). ced and
+    cats-todo both passed in headless Chrome;
+  - ⌘F over dbc, gonotes, roman and Neovim goes to them, and over a fish prompt
+    opens cats' bar. None of the five has been tried;
   - Esc closes the bar and does not interrupt a **working** Claude;
   - Enter finds messages in a long live session while Claude is streaming. The
     checks used an idle one;
