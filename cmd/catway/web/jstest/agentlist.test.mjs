@@ -14,11 +14,16 @@
 
 import { loadFns, eq, ok, report } from "./testutil.mjs";
 
+// dataset stores strings, whatever is assigned, as a real element's does. A
+// plain object would keep a pane id a number, and a comparison that can never
+// match in a browser would pass here (which is how N-105 went unseen).
+const dataset = () => new Proxy({}, { set(o, k, v) { o[k] = String(v); return true; } });
+
 // A DOM stub the size of what these functions touch: children, classes, the
 // dataset, and a text run to read the row back with.
 function el(tag) {
   const e = {
-    tag, textContent: "", className: "", title: "", dataset: {}, children: [], on: {},
+    tag, textContent: "", className: "", title: "", dataset: dataset(), children: [], on: {},
     appendChild(c) { this.children.push(c); return c; },
     removeAttribute(a) { if (a === "title") this.title = ""; },
     addEventListener(ev, fn) { this.on[ev] = fn; },
@@ -59,7 +64,7 @@ function world(over = {}) {
   const fns = loadFns({
     files: ["17-agentlist.js"],
     names: ["renderAgents", "isAgentPlugin", "isToolPane", "appendPluginBlocks", "agentSep", "agentRow",
-      "pluginRow", "pluginShort", "pluginTypeLabel", "setAgentLocked"],
+      "pluginRow", "pluginShort", "pluginTypeLabel", "setAgentLocked", "markFocusedAgent"],
     lets: ["agentItems", "toolPanes"],
     env: {
       agentItems: [],
@@ -121,9 +126,9 @@ const plug = (pane, id, title, type) => ({
     plug(5, "x.untyped", "u"),
     plug(6, "y.future", "f", "dev_server"),
   ]);
-  eq(rows().map((r) => r.dataset.pane), [1, undefined, 2, undefined],
+  eq(rows().map((r) => r.dataset.pane), ["1", undefined, "2", undefined],
     "AGENTS: the agent, a rule, the agent plugin's block");
-  eq(plugRows().filter((r) => r.dataset.pane).map((r) => r.dataset.pane), [3, 4, 5, 6],
+  eq(plugRows().filter((r) => r.dataset.pane).map((r) => r.dataset.pane), ["3", "4", "5", "6"],
     "PLUGINS: every non-agent plugin, in the server's order");
   ok(!plugSec.hidden, "PLUGINS shows when it has rows");
   // ⌘F goes by the same split: these are the panes whose apps get it.
@@ -205,6 +210,31 @@ const plug = (pane, id, title, type) => ({
       what + " row: dot, name, flag, meta");
     ok(!r.children[1].children.some((c) => c.className === "flag-mark"), what + " row: the flag is not inside .aname");
   }
+}
+
+// A focus move comes in a layout, with no new rollup, so markFocusedAgent moves
+// the mark between the rows already drawn: within a section, across the two,
+// off both when the focused pane has no row, and back again.
+{
+  let foc = 1;
+  const { fns, rows, plugRows } = world({ focusedPaneId: () => foc });
+  fns.renderAgents([agent(1, "idle"), agent(2, "working")], [plug(12, "rohanthewiz.ced", "main.go", "editor")]);
+  const drawn = [...rows(), ...plugRows()];
+  const marked = () => drawn.filter((r) => r.className.split(" ").includes("focused")).map((r) => r.dataset.pane);
+  eq(marked(), ["1"], "the render marks the focused pane's row");
+  for (const [to, want, what] of [
+    [1, ["1"], "a layout that moves nothing keeps the mark"],
+    [2, ["2"], "the mark moves to another agent"],
+    [12, ["12"], "…and to a plugin, in the other section"],
+    [7, [], "a pane with no row leaves none marked"],
+    [null, [], "…as does no focused pane at all"],
+    [1, ["1"], "and the mark comes back without a render"],
+  ]) {
+    foc = to;
+    fns.markFocusedAgent();
+    eq(marked(), want, what);
+  }
+  ok([...rows(), ...plugRows()].every((r, i) => r === drawn[i]), "the rows were re-marked, not rebuilt");
 }
 
 // Nothing at all: AGENTS says none and PLUGINS hides. Plugin panes alone

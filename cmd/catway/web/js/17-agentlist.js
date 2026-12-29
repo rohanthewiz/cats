@@ -302,11 +302,14 @@
   // (and re-query the pane inventory) for a class change.
   // Both sections are walked: a plugin row is marked the same way an agent row
   // is, whichever of the two it landed in.
+  // The Number() matters: a dataset value is always a string and a pane id is a
+  // number, so a bare === matches no row and takes the mark off the list until
+  // the next full render. With nothing focused foc is null, which no row equals.
   function markFocusedAgent() {
     const foc = focusedPaneId();
     for (const list of [agentListEl, pluginListEl]) {
       for (const li of list.children) {
-        if (li.dataset.pane) li.classList.toggle("focused", li.dataset.pane === foc);
+        if (li.dataset.pane) li.classList.toggle("focused", Number(li.dataset.pane) === foc);
       }
     }
   }
