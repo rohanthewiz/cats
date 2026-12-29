@@ -644,7 +644,9 @@ Each pane owns:
   screen scan when the pane has produced no new output since the last probe, and
   retiring the cwd probe entirely once the shell has emitted OSC 7.
 
-One shared flusher coalesces dirty panes into frames at ~60 Hz.
+One shared flusher coalesces dirty panes into frames at ~60 Hz, skipping a pane
+whose program is in the middle of a synchronized redraw (mode 2026) until the
+redraw is complete.
 
 ## Persistent vs managed mode
 

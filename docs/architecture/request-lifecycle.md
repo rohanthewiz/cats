@@ -65,6 +65,14 @@ the wire sees at most ~60 per pane. This mirrors the coalescing a browser
 `requestAnimationFrame` loop would do anyway, done once on the server for all
 clients.
 
+The tick knows nothing about where a program is in its own redraw, so a program
+can say. One that wraps a redraw in **synchronized output** (`CSI ?2026h` …
+`CSI ?2026l`, as tcell and most full-screen TUIs do) is not sent between the two:
+the flusher skips the pane, and `readPump` takes the frame at the `l` itself, so
+a program that draws frames back to back is still seen moving. A program that
+never sends the `l` (killed, or stuck) is sent as it is after a second. The hold
+is `internal/orchestration/synchold.go`. A resync is never held.
+
 ## Two layers of diffing
 
 Diffing happens **twice**, for different reasons.

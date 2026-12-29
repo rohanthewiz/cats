@@ -27,10 +27,18 @@ func startTestHost(t *testing.T) net.Conn {
 // client features, which change what the daemon sends.
 func startTestHostHello(t *testing.T, hello Hello) net.Conn {
 	t.Helper()
+	return startTestHostWith(t, hello, func(*Host) {})
+}
+
+// startTestHostWith is startTestHostHello with a chance to set the Host's
+// fields before it serves.
+func startTestHostWith(t *testing.T, hello Hello, setup func(*Host)) net.Conn {
+	t.Helper()
 	serverEnd, clientEnd := net.Pipe()
 
 	h := NewHost()
 	h.FlushInterval = 5 * time.Millisecond
+	setup(h)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go h.Serve(ctx, serverEnd)

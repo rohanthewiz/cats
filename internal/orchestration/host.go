@@ -77,6 +77,13 @@ type pane struct {
 	frameMu sync.Mutex
 	frames  FrameBuilder // the last frame sent, resolved, for diffing
 
+	// sync is whether a frame is being held because the program is still
+	// drawing it (synchold.go): set by the flusher, ended by whichever of the
+	// flusher and readPump sees the frame complete. syncSince is when the hold
+	// began, and the flusher's alone.
+	sync      atomic.Int32
+	syncSince time.Time
+
 	// OSC passthrough scanners, owned exclusively by this pane's readPump goroutine
 	// (libghostty-vt does not surface OSC 7 cwd, so we scan the raw byte stream).
 	osc    oscScanner
@@ -378,6 +385,11 @@ func (p *pane) setBranchMeta(cwd, branch string, now time.Time) (changed bool) {
 type Host struct {
 	FlushInterval time.Duration
 
+	// SyncHoldMax bounds how long a pane goes unsent while its program is in
+	// the middle of a synchronized frame (synchold.go). NewHost sets it; zero
+	// never holds.
+	SyncHoldMax time.Duration
+
 	// Persistent keeps panes alive across connection drops and arms the idle
 	// timeout. Managed mode (Serve) leaves it false.
 	Persistent bool
@@ -474,6 +486,7 @@ type Host struct {
 func NewHost() *Host {
 	return &Host{
 		FlushInterval:     DefaultFlushInterval,
+		SyncHoldMax:       syncHoldMax,
 		WriteStallTimeout: DefaultWriteStallTimeout,
 		panes:             make(map[uint32]*pane),
 		closed:            make(chan struct{}),
@@ -1203,15 +1216,7 @@ func (h *Host) readPump(p *pane) {
 	for {
 		n, err := p.ptmx.Read(buf)
 		if n > 0 {
-			// The ledger scan owns the feed when it is on, because a block's
-			// boundaries are the cursor position AT a mark — which means feeding
-			// up to the mark and no further before pinning it (see
-			// scanCommandMarks). Off, this is the plain single feed it always was.
-			if h.commandMarksOn() {
-				h.scanCommandMarks(p, buf[:n])
-			} else {
-				h.feed(p, buf[:n])
-			}
+			h.feedChunk(p, buf[:n]) // stops at the end of a held frame (synchold.go)
 			p.dirty.Store(true)
 			p.detectSeq.Add(1) // mark new content for the detector's content-skip
 			// Stream the raw chunk to a subscribed orchestrator (pane.wait_for_output).
@@ -1607,17 +1612,31 @@ func (h *Host) feed(p *pane, b []byte) {
 // which needs emuMu to feed the emulator the pane's output, waits for the
 // snapshot and not for the diff (see frameMu for what keeps the order).
 func (h *Host) emitFrame(p *pane) (sent bool, err error) {
+	sent, _, err = h.emitFrameUnless(p, nil)
+	return sent, err
+}
+
+// emitFrameUnless is emitFrame with a last look before the snapshot: when hold
+// says so, nothing is taken and held is true. hold runs under emuMu, in the
+// same critical section as the snapshot, because readPump may feed the
+// emulator the start of a new frame at any moment it is not held. A nil hold
+// never holds.
+func (h *Host) emitFrameUnless(p *pane, hold func() bool) (sent, held bool, err error) {
 	p.frameMu.Lock()
 	defer p.frameMu.Unlock()
 	p.emuMu.Lock()
 	if p.closed {
 		p.emuMu.Unlock()
-		return false, nil
+		return false, false, nil
+	}
+	if hold != nil && hold() {
+		p.emuMu.Unlock()
+		return false, true, nil
 	}
 	snap, err := p.emu.Snapshot()
 	p.emuMu.Unlock()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	// A client that keeps its own grid is sent only what changed. For a
 	// one-character echo on a 200×50 pane that is ~100 bytes instead of the
@@ -1626,10 +1645,10 @@ func (h *Host) emitFrame(p *pane) (sent bool, err error) {
 	// a line, not the whole grid.
 	f := p.frames.Diff(snap, h.sparseFrames.Load(), h.shiftFrames.Load())
 	if f == nil {
-		return false, nil
+		return false, false, nil
 	}
 	h.emit(NewPaneFrame(p.id, f))
-	return true, nil
+	return true, false, nil
 }
 
 func (h *Host) resizePane(c Resize) error {
@@ -1763,9 +1782,18 @@ func (h *Host) flushDirty() {
 			continue
 		}
 		if p.dirty.Swap(false) {
-			sent, err := h.emitFrame(p)
+			sent, held, err := h.emitFrameUnless(p, func() bool {
+				modes, err := p.emu.InputModes()
+				return err == nil && p.holdFrame(modes.SynchronizedOutput, now, h.SyncHoldMax)
+			})
 			if err != nil {
 				h.emit(NewError(p.id, err.Error()))
+				continue
+			}
+			if held {
+				// Still dirty: the frame goes out when the program completes it,
+				// or when the hold runs out (synchold.go).
+				p.dirty.Store(true)
 				continue
 			}
 			if !sent {

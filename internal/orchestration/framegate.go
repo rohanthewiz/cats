@@ -79,6 +79,7 @@ func (h *Host) frameGate() map[uint32]bool {
 //
 // Called only from the flusher goroutine, which owns activityDue/activityAt.
 func (h *Host) flushGated(p *pane, now time.Time) {
+	p.sync.Store(syncIdle) // a pane nobody is shown is owed no held frame (synchold.go)
 	if p.dirty.Swap(false) {
 		p.activityDue = true
 		h.emitModeChanges(p)

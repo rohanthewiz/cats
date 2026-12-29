@@ -64,7 +64,7 @@ This is the machinery behind `capture`, and behind the scrollback seeds that
 | `MouseMode` | off / X10 / press+release / button-motion / any-motion (modes 9, 1000, 1002, 1003) |
 | `MouseEncoding` | default / UTF-8 (1005) / SGR (1006) |
 | `MouseAlternateScroll` | wheel becomes arrow keys (mode 1007) |
-| `SynchronizedOutput` | frame tearing avoidance |
+| `SynchronizedOutput` | the program is in the middle of a redraw (mode 2026): cathost holds the pane's frame until it is done, for at most a second (see [Why frames are coalesced at 60 Hz](../architecture/request-lifecycle.md#why-frames-are-coalesced-at-60-hz)) |
 | `KittyKeyboardFlags` | `0` = legacy; otherwise the kitty keyboard protocol's active flag set |
 | `ModifyOtherKeys` | xterm XTMODKEYS (`CSI >4;Nm`) |
 
