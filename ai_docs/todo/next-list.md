@@ -38,18 +38,9 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-110
+**Next ID:** N-111
 
 ## Open
-
-- **N-107** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
-  **Text styles that are lost on the way to the page.** Underline is one bit
-  from `terminal.Cell` on, so curly, dotted and double lines and the underline
-  colour (SGR 58) are gone; libghostty's `Style` has them. Strikethrough
-  reaches the page and is never drawn (`18-render.js` has no bit for it). The
-  cursor's shape reaches it too, and a block is drawn whatever it says. New
-  fields on the seam and in `wire` are additive. Step 2 of the ced UI plan;
-  ced N-180 uses it.
 
 - **N-108** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
   **A pane that fills the window.** Zoom gives a pane its tab; the sidebar, tab
@@ -66,6 +57,14 @@ window were dated by grepping every session doc.
   page once per image, and a draw in the canvas. Bound the memory per pane:
   the bytes come from whatever runs in it. Step 5 of the ced UI plan; ced N-183
   uses it.
+
+- **N-110** · raised `2026-1229-1648-text-styles-reach-the-page` · value low
+  **Concealed text is shown.** Text under SGR 8 is drawn like any other: the
+  binding's `RenderCellStyle` has no field for it, so `terminal.Cell` never
+  learns, and the page's `M_HIDDEN` is a bit nothing sends. The full `Style`
+  has `Invisible`, but `StyleInto`, the read every cell gets, leaves it out,
+  and a second read for every styled cell is the cost to avoid. Blink and
+  overline are lost the same way.
 
 ## Validate
 
@@ -562,6 +561,19 @@ and `raised`.
   - scrolling in ced and in Claude Code's fullscreen renderer is steady;
   - a program killed mid-frame does not leave its pane stuck: the shell prompt
     is there within a second, and typing after that is not delayed.
+
+- **N-107** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
+  Underlines keep their kind (double, curly, dotted, dashed) and their own
+  colour, strikethrough is drawn, and the cursor is the bar, underline or block
+  the program asked for. Seen on a scratch cats in headless Chrome. It takes a
+  rebuilt catway and a restarted cathost. Look at it there:
+  - in ced, the line under a tab group's members is in the group's colour
+    (ced already sends it to cats);
+  - in vim or another editor that sets it, the cursor is a bar in insert mode
+    and a block again as soon as Esc is pressed;
+  - the curl reads well at the size and on the screen used day to day, and on a
+    light theme.
+  ced N-180 can build on it now.
 
 ## Roadmap
 
