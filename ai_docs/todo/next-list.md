@@ -38,11 +38,34 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-106
+**Next ID:** N-110
 
 ## Open
 
-None.
+- **N-107** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
+  **Text styles that are lost on the way to the page.** Underline is one bit
+  from `terminal.Cell` on, so curly, dotted and double lines and the underline
+  colour (SGR 58) are gone; libghostty's `Style` has them. Strikethrough
+  reaches the page and is never drawn (`18-render.js` has no bit for it). The
+  cursor's shape reaches it too, and a block is drawn whatever it says. New
+  fields on the seam and in `wire` are additive. Step 2 of the ced UI plan;
+  ced N-180 uses it.
+
+- **N-108** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
+  **A pane that fills the window.** Zoom gives a pane its tab; the sidebar, tab
+  bar and pane header stay. Wanted: a command that hides those as well, for a
+  pane that asks (ced's focus mode, ced N-181) or for the user from the
+  palette. It is per window, not per session, and it needs a way out that the
+  pane can't take, shown when it starts. Step 3 of the ced UI plan.
+
+- **N-109** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value low
+  **Kitty graphics in panes.** The vendored libghostty-vt is built with it
+  (`GetBuildInfo` says so) and the Go bindings expose images and placements;
+  cats sets no storage limit, installs no PNG decoder and never reads a
+  placement. It needs all three, a message that carries image bytes to the
+  page once per image, and a draw in the canvas. Bound the memory per pane:
+  the bytes come from whatever runs in it. Step 5 of the ced UI plan; ced N-183
+  uses it.
 
 ## Validate
 
@@ -529,6 +552,16 @@ and `raised`.
     checks used an idle one;
   - the highlight colours read well on a light theme, and in an agent grid tile;
   - ⌘F in desktop Chrome on the user's machine opens cats' bar, not Chrome's.
+
+- **N-106** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
+  A pane is no longer sent halfway through a redraw (`synchold.go`): the frame
+  waits for the end of the program's synchronized output, for a second at most.
+  Checked with a real ced in a test cathost, wheel-scrolling, by its line
+  numbers: 4 and 7 torn frames in about 160 without it, none with it. It takes a
+  restarted cathost. Look at it there:
+  - scrolling in ced and in Claude Code's fullscreen renderer is steady;
+  - a program killed mid-frame does not leave its pane stuck: the shell prompt
+    is there within a second, and typing after that is not delayed.
 
 ## Roadmap
 
