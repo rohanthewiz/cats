@@ -42,14 +42,7 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-105** · raised `2026-1229-0048-find-yields-to-tools` · value medium
-  A focus move takes the highlight off the focused pane's row in AGENTS and
-  PLUGINS instead of moving it. `markFocusedAgent` (`17-agentlist.js`, called on
-  every layout) compares `li.dataset.pane`, always a string, with
-  `focusedPaneId()`, a number, so no row ever matches. The mark comes back at the
-  next full render of the list, which compares numbers. Found by reading the
-  code, not yet seen on screen. The fix is one conversion and a jstest that
-  moves the focus.
+None.
 
 ## Validate
 
@@ -600,6 +593,14 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-105** · raised `2026-1229-0048-find-yields-to-tools` ·
+  closed 2026-12-29, `2026-1229-1332-focus-mark-moves`.
+  `markFocusedAgent` compares numbers now, so a focus move moves the highlight
+  in AGENTS and PLUGINS. The jstest's DOM stub kept `dataset` values as numbers
+  and would have hidden it; it stores strings now, and a new test that moves the
+  focus fails without the fix. Seen on a scratch catway in headless Chrome,
+  lost before and moving after.
 
 - **N-103** · raised `2026-1226-1348-find-in-pane` ·
   closed 2026-12-26, `2026-1226-1817-scrollback-seven-megabytes`.
