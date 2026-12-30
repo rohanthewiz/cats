@@ -93,6 +93,7 @@ var subcommands = []subcommand{
 	{"forward", app.CmdNavForward, "forward", nil, "go forward in the pane & workspace focus history (primary window)", noParams},
 	{"swap", app.CmdPaneSwap, "swap <left|right|up|down>", []argKind{argDirection}, "swap with the neighbour in a direction", buildDir},
 	{"zoom", app.CmdPaneZoom, "zoom [pane]", []argKind{argPane}, "toggle pane zoom (focused by default)", buildOptPane},
+	{"fill", app.CmdPaneFill, "fill [on|off] [pane]", []argKind{argOnOff, argPane}, "give a pane the whole window, without the sidebar, tabs or header (toggles by default)", buildFill},
 	{"rename-pane", app.CmdPaneRename, "rename-pane <pane> <name...>", []argKind{argPane}, "rename a pane (empty name clears)", buildRenamePane},
 	{"flag", app.CmdPaneFlag, "flag <pane> <kind> [note...]", []argKind{argPane, argFlagKind}, "pin a flag (and an optional note) to a pane", buildFlagPane},
 	{"unflag", app.CmdPaneFlag, "unflag <pane>", []argKind{argPane}, "clear a pane's flag", buildUnflagPane},
@@ -294,6 +295,33 @@ func buildOptPane(args []string) (json.RawMessage, error) {
 		return nil, err
 	}
 	return marshal(app.OptPaneParams{Pane: &n})
+}
+
+// buildFill: fill [on|off] [pane]. The state comes first because it is the half
+// worth giving alone: with no pane it means the one being typed into, which from
+// a shell is usually the shell. The window's cells are left out, as they are for
+// agent-grid.
+func buildFill(args []string) (json.RawMessage, error) {
+	use := usageErr{"fill [on|off] [pane]"}
+	var p app.FillPaneParams
+	if len(args) > 2 {
+		return nil, use
+	}
+	if len(args) > 0 {
+		if args[0] != "on" && args[0] != "off" {
+			return nil, use
+		}
+		on := args[0] == "on"
+		p.On = &on
+	}
+	if len(args) == 2 {
+		n, err := parsePane(args[1])
+		if err != nil {
+			return nil, err
+		}
+		p.Pane = &n
+	}
+	return marshal(p)
 }
 
 // buildDir: <verb> <direction> — focus-dir, swap.

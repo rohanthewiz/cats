@@ -26,6 +26,9 @@
   // FONT_PX itself stays the workspace's size, and with it the sidebar's zoom.
   const GRID_FONT_DEFAULT = 10, GRID_FONT_MIN = 7, GRID_FONT_KEY = "cats.grid_font_px";
   let gridFontPx = GRID_FONT_DEFAULT, agentGrid = null;
+  // paneFill is the last layout's fill, null unless one pane has the whole window
+  // (43-fill.js). The layout sets at most one of the two.
+  let paneFill = null;
   try {
     const stored = parseInt(localStorage.getItem(GRID_FONT_KEY), 10);
     if (stored >= GRID_FONT_MIN && stored <= FONT_MAX) gridFontPx = stored;

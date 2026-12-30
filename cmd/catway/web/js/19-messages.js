@@ -36,7 +36,10 @@
         p.W = msg.w; p.H = msg.h; p.cells = msg.cells; p.links = msg.links || [];
         p.cur = msg.cur || null; p.defFg = msg.def_fg; p.defBg = msg.def_bg;
         p.scroll = msg.scroll || null;
-        if (resized && agentGrid && p.boxW) setInset(p, p.boxW, p.boxH); // a tile fits its frame
+        // The layout that says another window sizes this pane comes ahead of the
+        // frame in that size, so the fit is worked out again here. For a pane
+        // that needs none it comes to what it was.
+        if (resized && p.boxW) setInset(p, p.boxW, p.boxH);
         findOutput(p);
         scheduleDraw(p); break;
       }

@@ -101,7 +101,7 @@ func TestMarkupCarriesTheIdsTheFrontEndResolves(t *testing.T) {
 		"statusbar", "palhint", "gridbtn", "pluginsbtn", "chatbtn", "recbtn", "gear",
 		"chat", "chat-head", "chat-title", "chat-status", "chat-log",
 		"chat-compose", "chat-input", "chat-ctl", "chat-stop", "chat-clear",
-		"banner", "toasts",
+		"banner", "toasts", "fillhint",
 	} {
 		if !regexp.MustCompile(`\bid="` + regexp.QuoteMeta(id) + `"`).MatchString(page) {
 			t.Errorf("markup is missing id=%q — the front-end resolves it at start-up", id)

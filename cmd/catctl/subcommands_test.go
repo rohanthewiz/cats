@@ -63,6 +63,17 @@ func buildErr(t *testing.T, verb string, args []string) {
 
 func u32(v uint32) *uint32 { return &v }
 
+// fill: as agent-grid, plus a pane, which only comes after a state.
+func TestBuildFill(t *testing.T) {
+	on, off, pane := true, false, uint32(7)
+	buildOK(t, "fill", nil, app.FillPaneParams{})
+	buildOK(t, "fill", []string{"on"}, app.FillPaneParams{On: &on})
+	buildOK(t, "fill", []string{"off", "7"}, app.FillPaneParams{On: &off, Pane: &pane})
+	buildErr(t, "fill", []string{"7"})
+	buildErr(t, "fill", []string{"on", "left"})
+	buildErr(t, "fill", []string{"on", "7", "8"})
+}
+
 // agent-grid: no argument toggles, which is an absent `on` and not a false one.
 func TestBuildAgentGrid(t *testing.T) {
 	on, off := true, false

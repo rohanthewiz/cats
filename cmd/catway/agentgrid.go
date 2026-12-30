@@ -107,9 +107,12 @@ const (
 
 // --- the four answers -----------------------------------------------------------
 
-// viewPanes is the panes one window shows: its grid's tiles, or its workspace's
-// active tab.
+// viewPanes is the panes one window shows: its grid's tiles, the pane that fills
+// it, or its workspace's active tab.
 func (o *orch) viewPanes(c *client) []layout.PaneID {
+	if c != nil && c.view.fill != nil {
+		return []layout.PaneID{layout.PaneID(c.view.fill.pane)}
+	}
 	if c != nil && c.view.grid != nil {
 		panes := c.view.grid.slots.Panes()
 		out := make([]layout.PaneID, len(panes))
@@ -168,18 +171,30 @@ func (o *orch) gridLayout(c *client, msg *browserproto.Layout) {
 	}
 }
 
-// sizeGridTiles overrides the workspace-derived size of every pane that is a
-// tile, in place. A pane two windows show is sized by the one used most
-// recently; the other scales what it is sent to fit. Panes that are not tiles
-// are never touched, which is what makes opening a grid free for them.
-func (o *orch) sizeGridTiles(grids map[uint32][2]uint16) {
-	if !o.anyAgentGrid() {
+// sizeWindowPanes overrides the workspace-derived size of every pane that is a
+// tile or fills a window, in place. A pane two windows show is sized by the one
+// used most recently; the other scales what it is sent to fit. No other pane is
+// touched, which is what makes opening a grid, or filling a window, free for the
+// rest.
+func (o *orch) sizeWindowPanes(grids map[uint32][2]uint16) {
+	if !o.anyWindowSizes() {
 		return
 	}
 	claimed := map[uint32]bool{}
 	for _, c := range o.focusOrder { // most recently used first
 		if _, ok := o.conns[c]; !ok || c.viewer {
 			continue // a viewer owns no geometry
+		}
+		if f := c.view.fill; f != nil {
+			if _, live := grids[f.pane]; live && !claimed[f.pane] {
+				claimed[f.pane] = true
+				// Until the window has said how many cells it holds, the pane
+				// keeps the size it has. Guessing would resize it twice.
+				if f.area.Width > 0 && f.area.Height > 0 {
+					grids[f.pane] = [2]uint16{f.area.Width, f.area.Height} // no header row
+				}
+			}
+			continue
 		}
 		if c.view.grid == nil {
 			for _, id := range o.viewPanes(c) {
@@ -199,25 +214,25 @@ func (o *orch) sizeGridTiles(grids map[uint32][2]uint16) {
 	}
 }
 
-func (o *orch) anyAgentGrid() bool {
+func (o *orch) anyWindowSizes() bool {
 	for c := range o.conns {
-		if c.view.grid != nil {
+		if c.view.sizesPanes() {
 			return true
 		}
 	}
 	return false
 }
 
-// gridContested reports whether a window coming forward or going back can change
-// a pane's size because of a grid: some pane is on this window and on another
-// one, and at least one of the two shows it as a tile. It is
-// sharedSizerWorkspace's question for grids, asked for the same reason.
-func (o *orch) gridContested(c *client) bool {
-	if c.viewer || !o.anyAgentGrid() {
+// sizeContested reports whether a window coming forward or going back can change
+// a pane's size because of a grid or a fill: some pane is on this window and on
+// another one, and at least one of the two gives it a size of its own. It is
+// sharedSizerWorkspace's question for those, asked for the same reason.
+func (o *orch) sizeContested(c *client) bool {
+	if c.viewer || !o.anyWindowSizes() {
 		return false
 	}
 	for x := range o.conns {
-		if x == c || x.viewer || (c.view.grid == nil && x.view.grid == nil) {
+		if x == c || x.viewer || (!c.view.sizesPanes() && !x.view.sizesPanes()) {
 			continue
 		}
 		for pid := range c.view.visible {
@@ -444,6 +459,7 @@ func (o *orch) openAgentGrid(c *client, area layout.Rect, tiles int, focus uint3
 		return false
 	}
 	c.view.gridWant = nil
+	c.view.fill = nil // the grid is the other thing a window can be given over to
 	c.view.grid = g
 	switch {
 	case g.slots.Index(focus) >= 0:

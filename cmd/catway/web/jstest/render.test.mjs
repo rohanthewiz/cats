@@ -131,7 +131,7 @@ const R = loadFns({
   names: ["scheduleDraw", "markRow", "requestPaint", "paint", "cursorRow", "beginFrame", "draw",
     "drawBand", "paintCells", "paintLines", "drawUnderline", "cursorShape", "drawCursor", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
     "drawCopyCursor", "drawSelection", "rgbOf", "css", "blend", "dimCss", "onMessage",
-    "sameScroll", "setInset", "placePane"],
+    "sameScroll", "setInset", "outsizedFrame", "placePane"],
   consts: ["M_BOLD", "UL_SINGLE", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
   env,
   stubs: ["findOutput"], // the find bar's hook in onMessage; no pane here has one open

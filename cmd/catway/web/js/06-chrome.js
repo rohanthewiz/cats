@@ -11,6 +11,7 @@
   function renderChrome(p) {
     p.chromeInfo.innerHTML = "";
     p.el.classList.toggle("dead", p.exited !== null && p.exited !== undefined);
+    p.el.classList.toggle("copying", !!p.cm); // shows the header of a pane that fills the window
     const add = (cls, text) => {
       const s = document.createElement("span");
       if (cls) s.className = cls;

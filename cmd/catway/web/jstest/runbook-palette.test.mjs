@@ -117,7 +117,7 @@ const { paletteCommands, fuzzyScore } = loadFns({
     // No layout: the pane, tab and workspace sections drop out and what is left
     // is the command list this test is about.
     layoutMsg: null,
-    agentGrid: null,
+    agentGrid: null, paneFill: null, fillLabel: () => "",
     focusedPaneId: () => null,
     activeTab: () => null,
     activeWorkspace: () => null,
@@ -131,10 +131,10 @@ const { paletteCommands, fuzzyScore } = loadFns({
     previewRunbook: (rb) => previewed.push(rb.name),
   },
   stubs: [
-    "toggleAgentGrid",
+    "toggleAgentGrid", "toggleFill", "toggleSidebar",
     "newWorkspace", "openNewWorktreeDialog", "openWorktreeOpenDialog", "openPluginsDialog",
     "startRecording", "openStopRecordingDialog", "confirmCancelRecording", "openSettings",
-    "openHelp", "confirmStopServer", "setSidebarHidden", "sendCmd", "renamePane",
+    "openHelp", "confirmStopServer", "sendCmd", "renamePane",
     "openFlagDialog", "paneFlagTarget", "enterCopyMode", "copyScrollback", "renameTab",
     "renameWorkspace", "toggleWorkspaceLock", "wsFlagTarget", "confirmCloseWorkspace",
     // The palette's "peers / sync…" entry (43-peers.js) names this eagerly, in

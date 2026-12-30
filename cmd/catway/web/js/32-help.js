@@ -29,6 +29,7 @@
         // editor's own file history instead; the mouse buttons below never
         // do, so cats' history is always one gesture away.
         ["agent grid: up to eight running agents at once", ["⌘J", "Ctrl+Alt+J"]],
+        ["fill the window with the pane, and back", ["⌘⇧⏎", "Ctrl+Alt+⏎"]],
         // Over an app such as ced or cats-todo both spellings are the app's ⌘F.
         ["find in a terminal: its scrollback, or an agent's whole session", ["⌘F", "Ctrl+Alt+F"]],
         ["… older / newer match", ["Enter", "Shift+Enter", "⌘G", "⌘⇧G"]],
@@ -63,6 +64,7 @@
         ["resize splits", ["drag the border"]],
         ["hide the sidebar", ["drag its gutter to the left edge"]],
         ["show it again", ["click the handle at the left edge"]],
+        ["out of a pane that fills the window", ["top edge of the window, click the note"]],
         ["swap panes", ["drag a pane header or sidebar row onto a pane"]],
         // The sidebar's pane lists live under each workspace row (08-panelist.js).
         ["show / hide a workspace's panes", ["▶ at the right of its row"]],

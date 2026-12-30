@@ -178,6 +178,21 @@ type Layout struct {
 	// of the focused tile. A client that does not know the field draws the same
 	// panes at the same rects.
 	AgentGrid *AgentGridInfo `json:"agent_grid,omitempty"`
+	// Fill is present while one pane fills this window (pane.fill). Panes is then
+	// that pane alone, with no header row (Inner is Rect), and there are no
+	// Borders. Workspaces and Tabs still describe the workspace it is in: a
+	// client hides them, and has them for its palette and for when they come
+	// back. Never set together with AgentGrid.
+	Fill *FillInfo `json:"fill,omitempty"`
+}
+
+// FillInfo is the cell grid the filling pane was laid out for, zero when the
+// server does not know it: the pane asked for the window itself, and only the
+// window can say how many cells it holds without its chrome. A client whose own
+// grid differs owes a resize, as with AgentGridInfo.
+type FillInfo struct {
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
 }
 
 // AgentGridInfo is what a client needs to draw an agent grid beyond its tiles.
@@ -258,6 +273,12 @@ type PaneRectInfo struct {
 	// a badge only while the session has more than one host — with one, the
 	// answer is the same for every pane and says nothing.
 	Host string `json:"host,omitempty"`
+	// Fit: the pane's terminal is bigger than Inner, because another window shows
+	// the same pane larger (it fills that window, or is a tile there) and was
+	// used last. A terminal has one size, so this window has to draw it scaled
+	// down. Without the field a client cannot tell this from a resize that is
+	// still on its way, which it should not scale for.
+	Fit bool `json:"fit,omitempty"`
 	// FlagInfo is the user's annotation on this pane (pane.flag), drawn as a
 	// chip in the pane header. It rides the layout because the header is
 	// redrawn from it; the sidebar's copies of the same fact come from the

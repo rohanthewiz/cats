@@ -1412,6 +1412,9 @@ func (d *daemon) dispatch(mt orchestration.MessageType, payload []byte) {
 			o.resolveWaitersOnExit(ev.PaneID) // no more output will come
 			o.clearHookOnExit(rt)             // a late hook packet must not resurrect a dead agent
 			o.gridsDirty = true               // an agent grid holds a dead agent's tile only briefly
+			if o.dropStaleFills() {           // the exit is reported in a header, so it has to have one
+				o.applyModel()
+			}
 		})
 
 	case orchestration.MsgPaneSelection:

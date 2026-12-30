@@ -29,7 +29,7 @@ const fns = loadFns({
   names: ["wsPathItems", "paneWsFor", "wsOf", "activeWorkspaceID", "tabMenuItems",
     "paneMenuItems", "wsMenuItems", "flagRowLabel", "flagMenuItems", "otherWorkspaces"],
   env: {
-    layoutMsg, panes, agentItems, paneInv, agentGrid: null,
+    layoutMsg, panes, agentItems, paneInv, agentGrid: null, paneFill: null, fillLabel: () => "",
     multiHost: () => false,
     appHasFind: () => false,
     windowsOnWorkspace: () => 0,
@@ -43,7 +43,7 @@ const fns = loadFns({
   stubs: ["pasteText", "sendCmd", "enterCopyMode", "copyScrollback", "renamePane", "renameTab",
     "newWorkspace", "renameWorkspace", "openWindow", "toggleWorkspaceLock",
     "openWorkspaceSettings", "wakeWorkspace", "cleanWorkspace", "sleepWorkspace",
-    "confirmCloseWorkspace", "openNewWorktreeDialog", "openWorktreeOpenDialog", "removeWorktreeFor"],
+    "confirmCloseWorkspace", "openNewWorktreeDialog", "openWorktreeOpenDialog", "removeWorktreeFor", "toggleFill"],
 });
 const { wsPathItems, paneWsFor, tabMenuItems, paneMenuItems, wsMenuItems } = fns;
 

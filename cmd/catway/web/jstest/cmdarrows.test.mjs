@@ -17,7 +17,7 @@ function world(kitty) {
     files: ["20-keys.js"],
     names: ["onKey", "zoomChord", "cmdGoesToPane", "mods"],
     consts: ["CMD_TO_PANE"],
-    stubs: ["zoomStep", "findKey"],
+    stubs: ["zoomStep", "findKey", "fillKey"],
     env: {
       chatEl: { contains: () => false },
       document: { activeElement: null },

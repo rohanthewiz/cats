@@ -108,6 +108,13 @@
     // discrete step, not a stream of pointer moves.
     sidebarResized(true);
   }
+  // toggleSidebar is ⌘B and its palette entry. Under a pane that fills the window
+  // the column is off screen whether it is folded or not, so asking for it means
+  // giving the window back, with the column there.
+  function toggleSidebar() {
+    if (paneFill) { setSidebarHidden(false); toggleFill(); return; }
+    setSidebarHidden(!sidebarHidden());
+  }
   function syncSplitterTitle() {
     splitterEl.title = sidebarHidden()
       ? "click to show the sidebar (⌘B / Ctrl+Alt+B)"

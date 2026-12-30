@@ -26,8 +26,9 @@
       ] : [
         { label: "split left/right", fn: () => sendCmd("pane.split", { direction: "h" }) },
         { label: "split top/bottom", fn: () => sendCmd("pane.split", { direction: "v" }) },
-        { label: "toggle zoom", fn: () => sendCmd("pane.zoom", {}) },
+        ...(paneFill ? [] : [{ label: "toggle zoom", fn: () => sendCmd("pane.zoom", {}) }]),
       ]),
+      { label: fillLabel(), fn: () => toggleFill() },
       { label: "close pane", fn: () => sendCmd("pane.close", {}) },
       { label: "new worktree", fn: openNewWorktreeDialog },
       { label: "open worktree", fn: openWorktreeOpenDialog },
@@ -40,7 +41,7 @@
       recState.recording
         ? { label: "stop recording…", fn: openStopRecordingDialog }
         : { label: "start recording (macro)", fn: startRecording },
-      { label: sidebarHidden() ? "show sidebar" : "hide sidebar", fn: () => setSidebarHidden(!sidebarHidden()) },
+      { label: paneFill || sidebarHidden() ? "show sidebar" : "hide sidebar", fn: () => toggleSidebar() },
       { label: "settings", fn: openSettings },
       { label: "reload config", fn: () => sendCmd("server.reload_config", {}) },
       { label: "keyboard shortcuts", fn: openHelp },

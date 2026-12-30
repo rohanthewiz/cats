@@ -90,7 +90,10 @@
       }
     }
     agentAttn = next;
-    if (!pop) { if (sidebarHidden()) paintSplitterAttention(); return; }
+    // Nothing is reopened under a pane that fills the window, where it could not
+    // be seen: the agent's own notification says it instead (handleNotify), and
+    // the folded gutter carries the mark for when the window comes back.
+    if (!pop || paneFill) { if (sidebarHidden()) paintSplitterAttention(); return; }
     if (!sidebarHidden()) return;
     setSidebarHidden(false);
     // A column that reappears by itself is a surprise unless it says why, and

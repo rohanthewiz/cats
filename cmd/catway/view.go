@@ -47,8 +47,8 @@ type view struct {
 	// which declares no geometry and renders whatever the sizers settled on.
 	area layout.Rect
 	// visible is the pane set this window streams: its workspace's active tab's
-	// leaves, or just the focused pane when that tab is zoomed, or the tiles of
-	// its agent grid when that is on. The orch's
+	// leaves, or just the focused pane when that tab is zoomed or fills the
+	// window, or the tiles of its agent grid when that is on. The orch's
 	// o.visible is the union of these (decision 6) — "is anyone looking".
 	visible map[uint32]bool
 	// title is the browser-tab title last sent to this window. The title is a
@@ -68,7 +68,15 @@ type view struct {
 	// gridWant is a grid this connection asked to open with, while no agent is
 	// known to put on it.
 	gridWant *gridWant
+	// fill is the pane that has the whole window, nil unless one does
+	// (panefill.go). Never set together with grid. ws and area keep describing
+	// the workspace with its chrome, which is what the window goes back to.
+	fill *paneFill
 }
+
+// sizesPanes reports whether the window gives the panes it shows sizes of its
+// own, rather than the ones their workspace's layout does.
+func (v *view) sizesPanes() bool { return v.grid != nil || v.fill != nil }
 
 // --- resolving a view ---------------------------------------------------------
 

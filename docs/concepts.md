@@ -178,6 +178,42 @@ foldable or a tablet. It is for looking: the desk's terminals keep their size an
 its focus stays put, so opening it at the bus stop changes nothing on the screen
 at home. Tap a tile to open that agent and reply to it.
 
+### A pane that fills the window
+
+Zoom gives a pane its tab. **Filling the window** goes one step further and takes
+away what zoom leaves: the sidebar, the tab bar, the chat panel and the pane's own
+header. What is left is the terminal, edge to edge.
+
+```
+ split                  zoomed                 filling the window
+┌────┬───────────┐     ┌────┬───────────┐     ┌────────────────┐
+│    │ tabs      │     │    │ tabs      │     │                │
+│side├─────┬─────┤     │side├───────────┤     │                │
+│bar │     │     │     │bar │           │     │                │
+│    │     │     │     │    │           │     │                │
+└────┴─────┴─────┘     └────┴───────────┘     └────────────────┘
+```
+
+* **Getting in.** ⌘⇧⏎ (Ctrl+Alt+⏎), *fill the window* in the ⌘K palette or the
+  pane's right-click menu, or `catctl fill`. A program can ask as well, with
+  [`pane.fill`](protocols/control-api.md#filling-the-window), so an editor's focus
+  mode can have the window and not just its pane. It gets it only while a window is
+  typing into it.
+* **Getting out.** The same chord. The page takes it before the pane sees it, so no
+  program can keep it from you. A note says so when the pane takes the window, and
+  clicking the note does the same. It comes back when the pointer touches the
+  window's top edge. ⌘B also gives the window back, with the sidebar showing.
+* **What ends it.** The focus leaving the pane, by any route: another pane, tab or
+  workspace, a split, the pane closing or its program exiting. The program can
+  end it too.
+* **Find and copy mode** need the header, so it lies over the top line of the
+  terminal while they are on.
+
+Like the agent grid it is a mode of one window, never saved: other windows on the
+same workspace keep their sidebar, tabs and splits. A terminal has one size, so the
+window used last sets it, and one that shows the pane smaller draws it scaled to
+fit. Notifications still show, which is how you hear from an agent meanwhile.
+
 ## Agents
 
 A pane is an agent pane when detection or a hook says a coding agent (claude,

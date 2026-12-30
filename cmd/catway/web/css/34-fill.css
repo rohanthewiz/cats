@@ -1,0 +1,36 @@
+
+  /* ---- A pane that fills the window (pane.fill, js/43-fill.js) ----
+     body.filled is on exactly while one pane has the window. Everything round it
+     leaves the layout, not just the screen, because the front-end measures #panes
+     to know how many cells the terminal gets.
+
+     The column widths are zeroed the way body.sb-hidden does it, on <body> over
+     what is stored, so the sidebar and the chat come back at the width and in the
+     state they had. This sheet loads after the ones that set them for a folded
+     sidebar and an open chat, which it has to win against at equal specificity. */
+  body.filled { --sidebar-w:0px; --gutter-w:0px; --chat-w:0px; }
+  body.filled #sidebar, body.filled #splitter, body.filled #chat, body.filled #topbar { display:none; }
+  /* One row, or #panes would move up into the top bar's 30px. */
+  body.filled #main { grid-template-rows:1fr; }
+
+  /* The server gave the header's row to the terminal. Find and copy mode live in
+     the header, though, and a search with no field or a mode with no sign of it
+     would be worse than a covered line, so for them it is laid over the top row. */
+  body.filled .pane .chrome { display:none; }
+  body.filled .pane.finding .chrome, body.filled .pane.copying .chrome { display:flex; z-index:4;
+    box-shadow:0 2px 8px rgba(0,0,0,.4); }
+  /* The outline marks one pane out from its neighbours. */
+  body.filled .pane.focused canvas { outline:none; }
+
+  /* The note on how to get back. It lies over the terminal and is gone in a few
+     seconds, so it can afford to be plain. Under the banner (z-index 7), which
+     only shows here when the connection is down. Low enough to leave the first row
+     clear, which is where copy mode's keys and the find field are. */
+  #fillhint { display:none; position:fixed; top:28px; left:50%; transform:translateX(-50%); z-index:6;
+    align-items:center; gap:7px; padding:6px 12px; white-space:nowrap; cursor:pointer;
+    background:var(--panel2); color:var(--fg-strong); border:1px solid var(--accent); border-radius:5px;
+    font-size:12px; box-shadow:0 2px 10px rgba(0,0,0,.45); }
+  body.filled #fillhint.show { display:flex; }
+  #fillhint:hover { background:var(--panel); color:var(--fg-bright); } /* not --hover, which is see-through */
+  #fillhint .key { padding:1px 6px; border:1px solid var(--line); border-radius:3px;
+    background:var(--panel); color:var(--accent); }

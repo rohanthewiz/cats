@@ -67,6 +67,8 @@ type (
 	OptPaneParams            = wire.OptPaneParams
 	AgentGridParams          = wire.AgentGridParams
 	AgentGridResult          = wire.AgentGridResult
+	FillPaneParams           = wire.FillPaneParams
+	FillPaneResult           = wire.FillPaneResult
 	OptTabParams             = wire.OptTabParams
 	PaneInfo                 = wire.PaneInfo
 	PaneListResult           = wire.PaneListResult
@@ -197,6 +199,7 @@ const (
 	CmdPaneSwap              = wire.CmdPaneSwap
 	CmdPaneSwapWith          = wire.CmdPaneSwapWith
 	CmdPaneZoom              = wire.CmdPaneZoom
+	CmdPaneFill              = wire.CmdPaneFill
 	CmdPathList              = wire.CmdPathList
 	CmdPeerAttach            = wire.CmdPeerAttach
 	CmdPeerDetach            = wire.CmdPeerDetach

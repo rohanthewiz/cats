@@ -39,7 +39,15 @@ const (
 	CmdPaneSwap           = "pane.swap"
 	CmdPaneSwapWith       = "pane.swap_with"
 	CmdPaneZoom           = "pane.zoom"
-	CmdPaneRename         = "pane.rename"
+	// CmdPaneFill gives a pane the whole window (FillPaneParams): zoom gives it
+	// its tab, and leaves the sidebar, the tab bar and the pane's header on
+	// screen; this takes those away as well. It belongs to the window, where
+	// zoom belongs to the tab, so it is never in the session and other windows
+	// on the same workspace keep their chrome. A command rather than
+	// browser-local state for agents.grid's reason (the terminal is resized to
+	// the window), and because a program in the pane can ask for it.
+	CmdPaneFill   = "pane.fill"
+	CmdPaneRename = "pane.rename"
 	// CmdPaneFlag pins a persistent annotation to a pane — a glyph with a
 	// meaning plus an optional note (internal/flags). Its usual subject is the
 	// agent running in the pane, which is why the browser offers it from the
@@ -426,6 +434,9 @@ var commandSpecs = []CommandSpec{
 	{Name: CmdPaneSwap, Params: DirParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdPaneSwapWith, Params: SwapWithParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdPaneZoom, Params: OptPaneParams{}, Recorded: true},
+	// Not Recorded, as agents.grid is not: it changes what one window displays
+	// and nothing about the session.
+	{Name: CmdPaneFill, Params: FillPaneParams{}, Result: FillPaneResult{}},
 	{Name: CmdPaneRename, Params: RenamePaneParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdPaneFlag, Params: FlagPaneParams{}, ParamsRequired: true, Recorded: true},
 	{Name: CmdPaneResizeBorder, Params: ResizeBorderParams{}, ParamsRequired: true, Recorded: true},
@@ -706,6 +717,37 @@ type PaneParams struct {
 // OptPaneParams: pane.close, pane.zoom. Pane nil = the focused pane.
 type OptPaneParams struct {
 	Pane *uint32 `json:"pane,omitempty" cats:"handle=pane"`
+}
+
+// FillPaneParams: pane.fill. On nil toggles; that is what a key wants, while a
+// program says which it means.
+//
+// Pane is the pane to give the window to, nil for the one the window types into.
+// From a window it is focused on the way, as pane.zoom does. A caller with no
+// window (a program in a pane, catctl, a hook) has to name a pane that some
+// window is already typing into, or name none and get the window the user touched
+// last: a program may enlarge itself under the user's hands, and may not take
+// over a window the user is doing something else in. Off with a pane named ends
+// it in every window that pane fills, and is not an error when there is none, so
+// a program can always give the window back on its way out.
+//
+// Cols/Rows are the window's cell grid in the mode being switched TO, exactly as
+// in AgentGridParams: hiding the chrome makes room for more cells, and sending
+// them along means the terminal is resized once. Only the window knows them, so
+// they are ignored from a caller without one; the window reports them itself when
+// the layout reaches it, and the terminal keeps its size until then.
+type FillPaneParams struct {
+	On   *bool   `json:"on,omitempty"`
+	Pane *uint32 `json:"pane,omitempty" cats:"handle=pane"`
+	Cols uint16  `json:"cols,omitempty"`
+	Rows uint16  `json:"rows,omitempty"`
+}
+
+// FillPaneResult is CmdResult.Data for pane.fill: whether a pane fills the window
+// now, and which.
+type FillPaneResult struct {
+	On   bool   `json:"on"`
+	Pane uint32 `json:"pane,omitempty"`
 }
 
 // DirParams: pane.focus_direction, pane.swap.

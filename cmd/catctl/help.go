@@ -52,6 +52,13 @@ area of the window you touched last, as live terminals. With no agent running
 it fails. The tiles are resized to fit, so each agent redraws when the grid
 opens and again when it closes.`,
 
+	"fill": `Goes one step past zoom: the pane gets the window, not just the tab. It is
+the window you touched last, and with no pane named, the pane you are typing
+into there. Naming a pane works only when some window is typing into it, so a
+script cannot take a window over. It ends when the focus moves to another
+pane, on ` + "`fill off`" + `, and in the window itself on ⌘⇧⏎ (Ctrl+Alt+⏎),
+which no program in the pane can catch.`,
+
 	"wait": `The pattern is a plain substring, and the command blocks until it appears
 in the pane's output or the timeout elapses (fractional seconds are fine).
 The round-trip deadline is widened to cover the wait, so --timeout rarely

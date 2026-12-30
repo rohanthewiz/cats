@@ -54,6 +54,11 @@ type Init struct {
 	// the page has to say what it was showing. Nil, or an older server, opens on
 	// the workspace.
 	AgentGrid *AgentGridArea `json:"agent_grid,omitempty"`
+	// Fill asks for a pane to go on filling the window (pane.fill), for the same
+	// reason: the program in it outlives the socket, and still believes it has
+	// the window. It is ignored unless the pane is the one this window types
+	// into. Cols/Rows above stay the grid the window has with its chrome.
+	Fill *FillArea `json:"fill,omitempty"`
 }
 
 // AgentGridArea is a cell grid measured at the agent grid's font size, and the
@@ -66,6 +71,14 @@ type AgentGridArea struct {
 	Pane uint32 `json:"pane,omitempty"`
 	// Max is AgentGridParams.Max.
 	Max int `json:"max,omitempty"`
+}
+
+// FillArea is the pane that filled the window, and the cell grid of the window
+// with nothing else in it.
+type FillArea struct {
+	Pane uint32 `json:"pane"`
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
 }
 
 // Client features, listed in Init.Features.

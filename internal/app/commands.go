@@ -593,6 +593,14 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		d.backend.ApplyModel() // viewport pane set + zoomed pane size changed
 		r.OK(nil)
 
+	case CmdPaneFill:
+		var p FillPaneParams
+		if err := decodeOptional(dec, &p); err != nil {
+			bad(err)
+			return
+		}
+		d.setPaneFill(p, r)
+
 	case CmdPaneResizeBorder:
 		var p ResizeBorderParams
 		if err := dec.Decode(&p); err != nil {

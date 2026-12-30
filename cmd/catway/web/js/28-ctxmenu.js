@@ -250,7 +250,9 @@
     // plugin.list round trip either way, and two rows would add a second
     // always-visible line to a menu that most right-clicks use for paste.
     if (!agentGrid) items.push({ label: "run plugin…", sub: (done) => pluginSplitMenu(id, done) });
-    if (onScreen && !agentGrid) items.push({ label: "toggle zoom", fn: () => sendCmd("pane.zoom", { pane: id }) });
+    // Zoom under a pane that fills the window would change nothing anyone can see.
+    if (onScreen && !agentGrid && !paneFill) items.push({ label: "toggle zoom", fn: () => sendCmd("pane.zoom", { pane: id }) });
+    if (onScreen) items.push({ label: fillLabel(), fn: () => toggleFill(id) });
     items.push("-");
     // Not over an app such as ced: its text is its own to search (appHasFind).
     if (onScreen && !appHasFind(p)) items.push({ label: "find…", fn: () => openFind(id) });

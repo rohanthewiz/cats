@@ -203,6 +203,10 @@
       if (d !== null) { e.preventDefault(); zoomStep(d); }
       return;
     }
+    // The way out of a pane that fills the window, and in (43-fill.js). Ahead of
+    // everything that can hold the keyboard with such a pane on screen: the find
+    // bar, copy mode and the pane itself.
+    if (fillKey(e)) return;
     // The find bar: its own keys while it holds the focus, and the chords that
     // open it (23-find.js). Ahead of the composition branch, since a composition
     // in the bar's field is no business of the text sink's.
@@ -269,7 +273,7 @@
     // matched on e.code so a non-QWERTY layout still gets the physical key.
     if (e.type === "keydown" && e.code === "KeyB" &&
         ((e.metaKey && !e.ctrlKey) || (e.ctrlKey && e.altKey))) {
-      e.preventDefault(); setSidebarHidden(!sidebarHidden()); return;
+      e.preventDefault(); toggleSidebar(); return;
     }
     // ⌘J (or Ctrl+Alt+J) turns the agent grid on and off. No pane can want it:
     // it is not in CMD_TO_PANE, so no program has ever been sent it.

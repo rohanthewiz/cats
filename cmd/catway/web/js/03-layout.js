@@ -8,7 +8,10 @@
     p.el.style.top = (ry * cellH) + "px";
     p.el.style.width = (rw * cellW) + "px";
     p.el.style.height = (rh * cellH) + "px";
-    p.chrome.style.height = ((iy - ry) * cellH) + "px";
+    // A pane that fills the window has no row for a header (inner is rect). The
+    // element keeps a row's height all the same: find and copy mode still need
+    // it, and lay it over the terminal for as long as they last (34-fill.css).
+    p.chrome.style.height = (((iy - ry) || 1) * cellH) + "px";
     p.canvas.style.left = ((ix - rx) * cellW) + "px";
     p.canvas.style.top = ((iy - ry) * cellH) + "px";
     p.canvas.style.width = (iw * cellW) + "px";
@@ -81,7 +84,7 @@
 
   function applyLayout(msg) {
     layoutMsg = msg;
-    syncAgentGrid(msg); // first: it sets the cell size everything below places by
+    const owed = syncWindowMode(msg); // first: it sets the cell size everything below places by
     // Under the agent grid the "active" workspace is only the focused tile's, so
     // the URL keeps naming the one the window goes back to.
     if (!agentGrid) syncWindowURL(msg);
@@ -112,6 +115,9 @@
     markLockedAgents(); // a lock flip rebroadcasts the layout, not the rollup
     renderTabbar(msg);
     renderBorders(msg);
+    // The page just changed shape and this layout is still cut for the old one.
+    // The right one is a round trip away.
+    if (owed) refitLayout();
   }
 
   // ---- Pane text inset ------------------------------------------------------
@@ -143,13 +149,20 @@
   // a pane has one size, and when another window shows it and was used last, that
   // window sets it. The grid inside the canvas is then scaled down to fit as a
   // whole, past the floor, since half a screen of an agent is no use to anybody.
-  // Everywhere else a frame that does not match its pane is one that is about to
-  // be replaced (a resize in flight) and is drawn as it always was.
+  // The same goes for a pane the server marks fit: it fills another window, or
+  // is a bigger tile there. And for one whose program has exited: its terminal is
+  // gone, so the last frame keeps the size it was drawn at, which is the whole
+  // window's when the pane was filling that. Everywhere else a frame that does not
+  // match its pane is one that is about to be replaced (a resize in flight) and is
+  // drawn as it always was.
+  function outsizedFrame(p) {
+    return !!agentGrid || !!(p.info && p.info.fit) || (p.exited !== null && p.exited !== undefined);
+  }
   function setInset(p, boxW, boxH) {
     let s = Math.max(MIN_INSET_SCALE,
       Math.min(1, boxW > 0 ? 1 - (2 * PAD_X) / boxW : 1, boxH > 0 ? 1 - (2 * PAD_Y) / boxH : 1));
     let gridW = boxW, gridH = boxH;
-    if (agentGrid && p.W && p.H && (p.W * cellW > boxW + 1 || p.H * cellH > boxH + 1)) {
+    if (outsizedFrame(p) && p.W && p.H && (p.W * cellW > boxW + 1 || p.H * cellH > boxH + 1)) {
       gridW = p.W * cellW; gridH = p.H * cellH;
       s *= Math.min(boxW / gridW, boxH / gridH);
     }

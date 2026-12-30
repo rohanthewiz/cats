@@ -12,15 +12,39 @@
   //   the toolbar item  on/off, and how many agents have no tile
   //
   // agentGrid (01-bootstrap.js) is the last layout's agent_grid, null when off.
-  // It changes only here, and only when a layout says so: pressing ⌘J asks, and
-  // the server's answer is what turns the grid on. That way catctl, a click on a
-  // workspace row and the last agent quitting all switch the page over by the one
-  // route.
+  // It changes only in syncWindowMode, and only when a layout says so: pressing ⌘J
+  // asks, and the server's answer is what turns the grid on. That way catctl, a
+  // click on a workspace row and the last agent quitting all switch the page over
+  // by the one route.
+
+  // ---- What this window is given over to ----
+  //
+  // The grid is one of two things a layout can hand the whole window to; the other
+  // is a single pane (43-fill.js). Both change how many cells the window holds,
+  // so the switching between them is one piece of code. windowMode names the mode
+  // on screen by the class <body> wears for it, "" being an ordinary workspace.
+  const WINDOW_MODES = ["agentgrid", "filled"];
+  function windowMode() { return agentGrid ? "agentgrid" : paneFill ? "filled" : ""; }
+  function wearMode(mode) {
+    for (const m of WINDOW_MODES) document.body.classList.toggle(m, m === mode);
+  }
+
+  // cellsIn is the cell grid this window would hold in a mode, on screen or not.
+  // How much room the pane area has with its chrome gone, or back, is for the
+  // stylesheet to say, so the page puts the mode on, measures and takes it off
+  // again. It all happens between two frames and is never painted.
+  function cellsIn(mode) {
+    wearMode(mode);
+    const grid = mode === "agentgrid";
+    const area = cellsAt(grid ? gridFontPx : FONT_PX, grid);
+    wearMode(windowMode());
+    return area;
+  }
 
   // workspaceArea is the ordinary cell grid the server last heard from this
-  // window. While the agent grid is on, cols/rows are the grid's own, so this is
-  // what tells syncAgentGrid whether the window was resized in the meantime and
-  // the server needs to hear about it on the way out.
+  // window. In the other two modes cols/rows are the mode's own, so this is what
+  // tells syncWindowMode whether the window was resized in the meantime and the
+  // server needs to hear about it on the way out.
   let workspaceArea = null;
 
   // toggleAgentGrid asks for the grid to go on or off, and sends the cells of
@@ -30,30 +54,39 @@
   // layout came back would resize every terminal twice per press.
   function toggleAgentGrid() {
     const on = !agentGrid;
-    const area = cellsAt(on ? gridFontPx : FONT_PX, on);
+    const area = cellsIn(on ? "agentgrid" : "");
     if (!on) workspaceArea = area;
     sendCmdAwait("agents.grid", { on, cols: area.cols, rows: area.rows }, (res) => {
       if (!res.ok) toast(res.error || "the agent grid did not open", { ms: FAIL_TOAST_MS });
     });
   }
 
-  // syncAgentGrid takes a layout's word for whether the grid is on, before the
-  // layout is applied: placing the panes needs the right cell size.
-  function syncAgentGrid(msg) {
-    const was = agentGrid;
+  // syncWindowMode takes a layout's word for what the window is given over to,
+  // before the layout is applied: placing the panes needs the right cell size. It
+  // returns true when that layout was cut for a different number of cells than
+  // the window now holds, and the resize that says so has just been sent.
+  function syncWindowMode(msg) {
+    const was = windowMode();
     agentGrid = msg.agent_grid || null;
+    paneFill = msg.fill || null;
     renderGridButton();
-    if (!was === !agentGrid) return;
+    const now = windowMode();
+    if (was === now) return false;
     if (copyModePane) exitCopyMode(); // its pane is about to change size, or go
-    document.body.classList.toggle("agentgrid", !!agentGrid);
-    if (agentGrid) workspaceArea = { cols, rows };
+    wearMode(now);
+    if (now === "filled") fillStarted(); else hideFillHint();
+    // From one mode straight to the other, cols/rows are not the workspace's.
+    if (!was) workspaceArea = { cols, rows };
     measure();
     gridSize();
     // What the server laid out against, versus what this window holds. They
-    // differ when the grid came on from somewhere that does not know this
-    // window's type size (catctl), or went off after the window was resized.
-    const theirs = agentGrid || workspaceArea;
-    if (theirs && (theirs.cols !== cols || theirs.rows !== rows)) sendMsg({ t: "resize", cols, rows });
+    // differ when the mode came on from somewhere that does not know this
+    // window's cells (catctl, or the program in the pane), or went off after the
+    // window was resized.
+    const theirs = agentGrid || paneFill || workspaceArea;
+    if (!theirs || (theirs.cols === cols && theirs.rows === rows)) return false;
+    sendMsg({ t: "resize", cols, rows });
+    return true;
   }
 
   // setGridFontSize is setFontSize for the grid. The size is remembered by this

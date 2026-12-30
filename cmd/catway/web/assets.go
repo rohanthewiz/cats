@@ -85,6 +85,7 @@ var cssFiles = []string{
 	"31-conns.css",      // the connections dialog behind the brand row's "n conns" link
 	"32-agentgrid.css",  // the agent grid's tiles and its toolbar item
 	"33-find.css",       // the find bar in a pane header, and an agent pane's result list
+	"34-fill.css",       // a pane that fills the window: what it hides, and the note on how to leave
 }
 
 // jsFiles is the front-end, in evaluation order. Order matters twice: `const`
@@ -140,6 +141,7 @@ var jsFiles = []string{
 	"42-textsink.js",    // hidden textarea: dictation / IME / emoji text -> the focused pane
 	"43-agentgrid.js",   // the agent grid: its type size, tile headers and toolbar item
 	"43-conns.js",       // the brand row's "n conns" link and its connections dialog (census + pairing)
+	"43-fill.js",        // a pane that fills the window: its chord, and the note on how to leave
 	"43-peers.js",       // peers: the roster, the sync dialog and its report (peer.*)
 	"44-boot.js",        // toolbar wiring, then the three calls that start the app
 }

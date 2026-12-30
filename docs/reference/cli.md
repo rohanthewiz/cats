@@ -173,6 +173,7 @@ catctl cycle [prev]
 catctl last                     # the previously focused pane
 catctl swap <left|right|up|down>
 catctl zoom [pane]
+catctl fill [on | off] [pane]   # the whole window: no sidebar, tabs or header
 catctl rename-pane <pane> <name...>
 catctl flag <pane> <kind> [note...]
 catctl unflag <pane>

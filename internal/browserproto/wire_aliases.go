@@ -100,6 +100,10 @@ type (
 	AgentGridInfo            = wire.AgentGridInfo
 	AgentGridParams          = wire.AgentGridParams
 	AgentGridResult          = wire.AgentGridResult
+	FillArea                 = wire.FillArea
+	FillInfo                 = wire.FillInfo
+	FillPaneParams           = wire.FillPaneParams
+	FillPaneResult           = wire.FillPaneResult
 	OptTabParams             = wire.OptTabParams
 	PaneAgent                = wire.PaneAgent
 	PaneBranch               = wire.PaneBranch
@@ -256,6 +260,7 @@ const (
 	CmdPaneSwap           = wire.CmdPaneSwap
 	CmdPaneSwapWith       = wire.CmdPaneSwapWith
 	CmdPaneZoom           = wire.CmdPaneZoom
+	CmdPaneFill           = wire.CmdPaneFill
 	CmdPathList           = wire.CmdPathList
 	CmdPluginList         = wire.CmdPluginList
 	CmdPluginUninstall    = wire.CmdPluginUninstall

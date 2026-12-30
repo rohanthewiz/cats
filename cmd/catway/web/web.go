@@ -66,6 +66,16 @@ func Page() []byte {
 			nl(b, 0),
 			b.Div("id", "toasts").R(),
 			nl(b, 0),
+			// How to leave a pane that fills the window (js/43-fill.js). In the
+			// document from the start, and with no layout to wait for: it is
+			// the only thing on screen that says there is a way out.
+			b.Div("id", "fillhint", "title", "click to bring the sidebar, the tabs and the pane's header back").R(
+				b.SpanClass("key").T("⌘⇧⏎"),
+				b.T("or"),
+				b.SpanClass("key").T("Ctrl+Alt+⏎"),
+				b.T("brings the rest of the window back"),
+			),
+			nl(b, 0),
 			Script{}.Render(b),
 			nl(b, 0),
 		),

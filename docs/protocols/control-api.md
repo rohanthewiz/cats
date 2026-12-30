@@ -403,6 +403,7 @@ channel, since a result with nowhere to go is not worth producing.
 | `pane.swap` | `swap <left\|right\|up\|down>` |
 | `pane.swap_with` | — (raw only) |
 | `pane.zoom` | `zoom [pane]` |
+| `pane.fill` | `fill [on\|off] [pane]` — see [filling the window](#filling-the-window) |
 | `pane.rename` | `rename-pane <pane> <name...>` |
 | `pane.flag` | `flag <pane> <kind> [note...]` / `unflag <pane>` |
 | `pane.resize_border` | `resize <border> <ratio>` |
@@ -415,6 +416,38 @@ channel, since a result with nowhere to go is not worth producing.
 
 `send` stages text without submitting; `run` types it and presses Enter. Both map
 to `pane.send_input` — the difference is one flag.
+
+#### Filling the window
+
+`pane.fill` gives a pane [the whole of a window](../concepts.md#a-pane-that-fills-the-window),
+without the sidebar, the tab bar or the pane's header. `{"on": true}` and
+`{"on": false}` say which, and no `on` toggles. The reply is `{"on", "pane"}`.
+
+It is for a window to do or for the program in the pane, and they mean slightly
+different things:
+
+| Sent by | `pane` | Effect |
+|---------|--------|--------|
+| a window | optional, the focused pane by default | that window; the pane is focused first if it has to be |
+| anything else, with a `pane` | the pane to enlarge | the window that is typing into that pane, the one used last if there are two. **Refused** when there is none, so a program in the background cannot take a window over |
+| anything else, without one | — | the pane being typed into in the window used last |
+
+A program that wants the window for a mode of its own sends its own pane both ways:
+
+```json
+{"method": "pane.fill", "params": {"on": true,  "pane": 12}}
+{"method": "pane.fill", "params": {"on": false, "pane": 12}}
+```
+
+Giving the window back when it does not have it succeeds and does nothing, so it
+can be sent on every way out. The pane is resized once, a moment after the reply,
+when the window has reported how many cells it holds. The user can leave at any
+time and the program is not told, other than by the resize. It also ends when the
+focus moves to another pane and when the pane's shell exits.
+
+`cols` / `rows` are the window's cell grid in the mode being switched to, which
+only a browser knows; they are ignored from anything else. A viewer is refused.
+Like `agents.grid`, it is not recorded into runbooks.
 
 `pane.send_keys` is the typed twin of `pane.send_input`. `send_input` pastes:
 its text goes through the pane's paste encoder, so an app with bracketed paste on
@@ -956,6 +989,7 @@ something else (a viewer's mean what they always do):
 | `pane.focus`, `agent.focus` | focus the tile, or leave the grid when the pane has none |
 | `pane.focus_direction`, `pane.cycle` | move among the tiles |
 | `pane.zoom` | leave the grid for that agent's workspace |
+| `pane.fill` | the same, and the agent fills the window |
 | `workspace.focus`, `tab.focus`, `workspace.create`, `tab.create`, `worktree.create`, `worktree.open` | leave the grid, then as usual |
 | `nav.back` | close the grid |
 | `pane.split`, `pane.swap`, `pane.swap_with`, `pane.resize_border` | refused |

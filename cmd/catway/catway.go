@@ -886,12 +886,25 @@ func (o *orch) viewportLayoutFor(c *client) browserproto.Layout {
 	wsID := o.viewWS(c)
 	idx, area := o.workspaceIndexOf(wsID), o.areaFor(wsID)
 	msg := browserproto.BuildLayout(o.session.Workspaces(), idx, area)
-	if c != nil && c.view.grid != nil {
+	filled := c != nil && c.view.fill != nil
+	switch {
+	case filled:
+		o.fillLayout(c, &msg)
+	case c != nil && c.view.grid != nil:
 		o.gridLayout(c, &msg)
 	}
 	for i := range msg.Panes {
 		cols, rows := innerGrid(msg.Panes[i].Rect)
 		msg.Panes[i].Inner = browserproto.Rect{msg.Panes[i].Rect[0], msg.Panes[i].Rect[1] + chromeRows, cols, rows}
+		if filled {
+			msg.Panes[i].Inner = msg.Panes[i].Rect // no header, so no row for one
+		}
+		// The terminal has whatever size syncDaemon last gave it, which is this
+		// window's only when no other one took the pane over (sizeWindowPanes).
+		if rt := o.panes[msg.Panes[i].Pane]; rt != nil {
+			in := msg.Panes[i].Inner
+			msg.Panes[i].Fit = rt.cols > in[2] || rt.rows > in[3]
+		}
 		// Patched here rather than in BuildLayout for the same reason the tab
 		// names are: resolving a host needs the roster, which is the runtime's
 		// and not the workspace package's. The value is always the resolved id,
@@ -1068,7 +1081,7 @@ func (o *orch) desiredGrids() map[uint32][2]uint16 {
 			}
 		}
 	}
-	o.sizeGridTiles(grids)
+	o.sizeWindowPanes(grids)
 	return grids
 }
 
@@ -1644,6 +1657,9 @@ func (o *orch) refreshViewport() (added []uint32, perClient map[*client][]uint32
 // newly-visible panes (chrome + full frame), emit any structural events, and
 // arm the debounced session save.
 func (o *orch) applyModel() {
+	// A fill that the mutation moved the focus away from ends here, before
+	// anything below asks what its window shows.
+	o.dropStaleFills()
 	// Agent grids first: a pane this mutation closed must not still be a tile
 	// when the terminals are sized and the layouts built, and a grid that loses
 	// its last tile moves its window, which everything below resolves through.
@@ -2498,6 +2514,12 @@ func (o *orch) ApplyModel() { o.applyModel() }
 // here without touching the pane set (rename is a no-op diff). Focus and names
 // are durable state, so the debounced save is armed too.
 func (o *orch) BroadcastLayout() {
+	if o.dropStaleFills() {
+		// The focus left a pane that filled its window. It goes back to its
+		// split's size, and sizes are what this function does not deal in.
+		o.applyModel()
+		return
+	}
 	o.syncPrimaryActive()
 	// Moving focus can move a window's pane set even though the session's is
 	// unchanged — pane.focus onto a pane in another workspace takes that window
@@ -3428,6 +3450,13 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 		if !o.openAgentGrid(c, area, a.Max, a.Pane) {
 			c.view.gridWant = &gridWant{area: area, max: a.Max, pane: a.Pane, until: time.Now().Add(gridWantFor)}
 		}
+	} else if f := init.Fill; f != nil && !c.viewer {
+		// Likewise a page that a pane was filling. Only if the pane is still the
+		// one it types into: this restores what was on screen and moves nothing.
+		c.view.fill = &paneFill{pane: f.Pane, area: layout.Rect{Width: f.Cols, Height: f.Rows}}
+		if !o.fillHolds(c) {
+			c.view.fill = nil
+		}
 	}
 	o.syncPrimaryActive()
 	// Seed the window's focus-location history: entry zero is "where the
@@ -3645,9 +3674,9 @@ func (o *orch) handleUp(c *client, up any) {
 		}
 		if c.focused == m.Focused {
 			// Recency alone decides who sizes a pane that is a tile in one window
-			// and a split in another (sizeGridTiles), so a window that came
+			// and a split in another (sizeWindowPanes), so a window that came
 			// forward without its focus bit moving still has to be reconciled.
-			if cameForward && o.gridContested(c) {
+			if cameForward && o.sizeContested(c) {
 				o.applyModel()
 			}
 			return
@@ -3659,7 +3688,7 @@ func (o *orch) handleUp(c *client, up any) {
 		// Reconciled only in that case: a focus report is otherwise pure
 		// bookkeeping, and reflowing every pane on every alt-tab would be a
 		// resize storm for a session that has one window, which is most of them.
-		if o.sharedSizerWorkspace(o.viewWS(c)) || o.gridContested(c) {
+		if o.sharedSizerWorkspace(o.viewWS(c)) || o.sizeContested(c) {
 			o.applyModel()
 		}
 		o.syncAppFocus()
@@ -3690,9 +3719,13 @@ func (o *orch) handleUp(c *client, up any) {
 		// (decision 5).
 		//
 		// With the agent grid on, the report is of the grid's cells: it has its
-		// own font size, and the workspace underneath keeps the area it had.
+		// own font size, and the workspace underneath keeps the area it had. The
+		// same goes for a pane that fills the window: these are the window's cells
+		// without its chrome, and only that pane is laid out against them.
 		if g := c.view.grid; g != nil {
 			g.area = layout.Rect{Width: m.Cols, Height: m.Rows}
+		} else if f := c.view.fill; f != nil {
+			f.area = layout.Rect{Width: m.Cols, Height: m.Rows}
 		} else {
 			c.view.area = layout.Rect{Width: m.Cols, Height: m.Rows}
 			o.noteViewArea(c)

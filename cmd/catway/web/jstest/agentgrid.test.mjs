@@ -22,7 +22,7 @@ function world(o = {}) {
   const count = { textContent: "" }, btnClasses = new Set();
   const cls = (set) => ({ toggle: (c, on) => { if (on) set.add(c); else set.delete(c); } });
   const env = {
-    agentGrid: o.agentGrid || null, workspaceArea: null, copyModePane: null,
+    agentGrid: o.agentGrid || null, paneFill: null, workspaceArea: null, copyModePane: null,
     gridFontPx: GRID, FONT_PX: FONT, GRID_FRAME: FRAME, FAIL_TOAST_MS: 1,
     cols: cells(FONT).cols, rows: cells(FONT).rows, cellW: 0, cellH: 0,
     LINE: 1.25,
@@ -43,8 +43,9 @@ function world(o = {}) {
   const f = loadFns({
     files: ["01-bootstrap.js", "43-agentgrid.js"],
     names: ["cellSizeAt", "measure", "cellsAt", "gridSize", "termFontPx",
-      "toggleAgentGrid", "syncAgentGrid", "renderGridButton", "focusPane"],
-    env, lets: ["agentGrid", "workspaceArea", "cols", "rows", "cellW", "cellH"],
+      "toggleAgentGrid", "syncWindowMode", "windowMode", "wearMode", "cellsIn", "renderGridButton", "focusPane"],
+    consts: ["WINDOW_MODES"], stubs: ["fillStarted", "hideFillHint"],
+    env, lets: ["agentGrid", "paneFill", "workspaceArea", "cols", "rows", "cellW", "cellH"],
   });
   return { f, env, sent, cmds, toasts, classes, btnClasses, count };
 }
@@ -57,14 +58,14 @@ function world(o = {}) {
   eq(cmds, [["agents.grid", { on: true, ...cells(GRID) }]], "⌘J asks with the grid's own cells");
   eq(f.termFontPx(), FONT, "and changes nothing until a layout says it is on");
 
-  f.syncAgentGrid({ agent_grid: { ...cells(GRID) } });
+  f.syncWindowMode({ agent_grid: { ...cells(GRID) } });
   eq(f.termFontPx(), GRID, "the layout switches the type size");
   ok(classes.has("agentgrid"), "and the page's mode");
   eq(sent, [], "the server already laid out for these cells: no second resize");
 
   f.toggleAgentGrid();
   eq(cmds[1], ["agents.grid", { on: false, ...cells(FONT) }], "off reports the workspace's cells");
-  f.syncAgentGrid({});
+  f.syncWindowMode({});
   eq(f.termFontPx(), FONT, "back to the workspace's size");
   ok(!classes.has("agentgrid"), "and out of the mode");
   eq(sent, [], "again with no second resize");
@@ -81,7 +82,7 @@ function world(o = {}) {
   const unframed = cells(GRID, 0), framed = cells(GRID);
   ok(framed.cols < unframed.cols, "the frame costs the grid at least a column here");
   eq(f.cellsAt(GRID, true), framed, "the grid's cells leave room for a frame that is not up yet");
-  f.syncAgentGrid({ agent_grid: { ...framed } });
+  f.syncWindowMode({ agent_grid: { ...framed } });
   eq(f.cellsAt(GRID), framed, "and are the same once it is");
   eq(f.cellsAt(FONT, false), cells(FONT), "a workspace's cells are the whole area, even from the grid");
 }
@@ -92,22 +93,22 @@ function world(o = {}) {
   // catctl does not know this window's type size, so the server laid the tiles
   // out for the workspace's cells and is owed the real ones.
   const { f, sent } = world();
-  f.syncAgentGrid({ agent_grid: { cols: 0, rows: 0 } });
+  f.syncWindowMode({ agent_grid: { cols: 0, rows: 0 } });
   eq(sent, [{ t: "resize", ...cells(GRID) }], "turned on by catctl: one resize, in grid cells");
   sent.length = 0;
-  f.syncAgentGrid({ agent_grid: { cols: 0, rows: 0 } });
+  f.syncWindowMode({ agent_grid: { cols: 0, rows: 0 } });
   eq(sent, [], "and only on the switch, or a stale layout would echo forever");
 }
 {
   // A click on a workspace row leaves the grid. Nothing was resized meanwhile, so
   // the server still has the right area for the workspace.
   const { f, env, sent } = world();
-  f.syncAgentGrid({ agent_grid: { ...cells(GRID) } });
-  f.syncAgentGrid({});
+  f.syncWindowMode({ agent_grid: { ...cells(GRID) } });
+  f.syncWindowMode({});
   eq(sent, [], "left without a resize in between: nothing to report");
-  f.syncAgentGrid({ agent_grid: { ...cells(GRID) } });
+  f.syncWindowMode({ agent_grid: { ...cells(GRID) } });
   env.panesEl.offsetWidth = 900; // the window was narrowed while the grid was up
-  f.syncAgentGrid({});
+  f.syncWindowMode({});
   eq(sent, [{ t: "resize", cols: Math.floor(900 / (FONT * 0.6)), rows: cells(FONT).rows }],
     "resized in between: the workspace's new cells are reported on the way out");
 }
@@ -116,11 +117,11 @@ function world(o = {}) {
 
 {
   const { f, count, btnClasses, env } = world();
-  f.syncAgentGrid({ agent_grid: { ...cells(GRID), more: 3, more_blocked: true } });
+  f.syncWindowMode({ agent_grid: { ...cells(GRID), more: 3, more_blocked: true } });
   eq(count.textContent, "+3 more", "agents without a tile are counted");
   ok(btnClasses.has("on") && btnClasses.has("blocked"), "and a blocked one among them is marked");
   has(env.gridBtnEl.title, "3 more agents without a tile", "the tooltip spells it out");
-  f.syncAgentGrid({ agent_grid: { ...cells(GRID) } });
+  f.syncWindowMode({ agent_grid: { ...cells(GRID) } });
   eq(count.textContent, "", "nobody left out: no count");
   ok(!btnClasses.has("blocked"), "and no mark");
 }
@@ -196,7 +197,7 @@ function world(o = {}) {
 
 {
   const inset = (agentGrid, W, H) => {
-    const { setInset } = loadFns({ files: ["03-layout.js"], names: ["setInset"], consts: ["MIN_INSET_SCALE"],
+    const { setInset } = loadFns({ files: ["03-layout.js"], names: ["setInset", "outsizedFrame"], consts: ["MIN_INSET_SCALE"],
       env: { agentGrid, cellW: 10, cellH: 20, PAD_X: 6, PAD_Y: 4 } });
     const p = { W, H };
     setInset(p, 400, 200); // a 40x10 tile
@@ -216,9 +217,9 @@ function world(o = {}) {
 {
   const menu = (agentGrid) => {
     const { paneMenuItems } = loadFns({ files: ["28-ctxmenu.js"], names: ["paneMenuItems"],
-      env: { agentGrid, panes: new Map([[1, { info: {} }]]), wsPathItems: () => [], paneWsFor: () => "w1",
+      env: { agentGrid, paneFill: null, fillLabel: () => "fill the window", panes: new Map([[1, { info: {} }]]), wsPathItems: () => [], paneWsFor: () => "w1",
         multiHost: () => true, hostChoices: () => [], appHasFind: () => false, branchCopyText: () => "", paneFlagFor: () => null, paneFlagTarget: () => ({ flag: null }) },
-      stubs: ["pasteText", "sendCmd", "enterCopyMode", "copyScrollback", "renamePane", "openTile", "pluginSplitMenu",
+      stubs: ["pasteText", "sendCmd", "enterCopyMode", "copyScrollback", "renamePane", "openTile", "toggleFill", "pluginSplitMenu",
         "flagRowLabel", "flagMenuItems"] });
     return paneMenuItems(1, false).map((i) => i.label || "").join("|");
   };
@@ -234,7 +235,7 @@ function world(o = {}) {
 {
   let toggled = 0; const sent = [];
   const { onKey } = loadFns({ files: ["20-keys.js"], names: ["onKey", "zoomChord", "cmdGoesToPane", "mods"],
-    consts: ["CMD_TO_PANE"], stubs: ["zoomStep", "clearStaleSelections", "findKey"],
+    consts: ["CMD_TO_PANE"], stubs: ["zoomStep", "clearStaleSelections", "findKey", "fillKey"],
     env: { chatEl: { contains: () => false }, document: { activeElement: null }, composedCodes: new Set(),
       uiOpen: () => false, copyModePane: null, focusedPaneKitty: () => true,
       toggleAgentGrid: () => { toggled++; }, sendMsg: (m) => sent.push(m) } });
