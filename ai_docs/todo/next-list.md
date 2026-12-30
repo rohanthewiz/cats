@@ -38,16 +38,11 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-112
+**Next ID:** N-113
 
 ## Open
 
-- **N-111** · raised `2026-1229-1850-pictures-in-panes` · value low
-  **cats-mobile shows no pictures.** A pane's frames now list the pictures on it
-  (`wire.PaneImage`) and `GET /pane-image/<pane>/<key>` has the pixels. The mobile
-  client is pinned to an older cats and would ignore the list, so a picture is a
-  blank there. It needs the newer pin, a fetch kept by key, and a draw in its
-  terminal view. The protocol doc has the layers.
+None.
 
 ## Validate
 
@@ -586,6 +581,20 @@ and `raised`.
   - in a pane on a remote cathost, typing stays quick while a large one loads.
   ced N-183 can build on it now.
 
+- **N-111** · raised `2026-1229-1850-pictures-in-panes` · value low
+  The phone shows a pane's pictures (cats-mobile, `app: a pane shows its pictures`):
+  a strip of thumbnails over the terminal, each opening full width with a tap. The
+  cells under a picture stay blank there; drawing it in place is N-112. Concealed
+  text is blank too. Seen in the browser build against a scratch desk, with a photo
+  from `kitten icat`: one fetch, the thumbnail, opened and closed. It takes a rebuilt
+  app, and a desk with pictures (N-109). On the Fold:
+  - the strip appears with a picture and goes when the program clears it, and the
+    terminal under it keeps its scroll position;
+  - a tap opens the picture sharp, on the cover screen and unfolded, and the ✕, a tap
+    outside and system back each close it (back must not close the pane as well);
+  - a large screenshot does not make the app stutter when it arrives;
+  - over cellular or Tailscale, a reply still goes out while one loads.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -620,6 +629,14 @@ unchanged.
   there are more than fit, which is past eight at the desk but past two on a
   phone, where there is no paging to the others either. The grid on the phone,
   listed here at first, was built in `2026-1222-1108-phone-agent-grid`.
+
+- **N-112** · raised `2026-1230-0200-n110-n111-concealed-text-and-phone-pictures` · value low
+  Pictures in place on the phone, over the cells they cover, instead of the strip
+  above the terminal (N-111). It needs a picture layer in grmob's `core.TextGrid`,
+  drawn by each of its four renderers from the cell size it measured: the grid
+  scrolls sideways within itself, and only the platform knows how big a cell is. On
+  the web it is an absolutely placed `<img>` in `ch` and `em`. **The user's call:**
+  whether grmob should have it, since it is new API to keep on four platforms.
 
 ## Non-goals
 
