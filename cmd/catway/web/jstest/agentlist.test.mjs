@@ -135,6 +135,10 @@ const plug = (pane, id, title, type) => ({
   eq([1, 2, 3, 4, 5, 6].filter(fns.isToolPane), [3, 4, 5, 6], "and those panes are the tools");
   fns.renderAgents([agent(3, "idle")], []);
   ok(!fns.isToolPane(3), "until the next rollup says otherwise");
+  // dbc and gonotes report a state, so they have a row in AGENTS, and a type.
+  fns.renderAgents([agent(1, "idle"), { ...agent(7, "idle"), agent: "dbc", type: "db_client" }], []);
+  eq(rows().map((r) => r.dataset.pane), ["1", "7"], "a tool with a state stays an agent row");
+  eq([1, 7].filter(fns.isToolPane), [7], "and is a tool");
 }
 
 // The shape of PLUGINS: each plugin's panes together, a rule under each. Two

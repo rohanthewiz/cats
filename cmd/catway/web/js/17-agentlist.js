@@ -35,7 +35,8 @@
     const plugs = plugins || [];
     const agentPlugs = plugs.filter(isAgentPlugin);
     const toolPlugs = plugs.filter((p) => !isAgentPlugin(p));
-    toolPanes = new Set(toolPlugs.map((p) => p.pane));
+    // A tool that reports a state (dbc, gonotes) is an agent row with a type.
+    toolPanes = new Set([...toolPlugs, ...agentItems.filter((it) => it.type)].map((p) => p.pane));
     yieldFind(); // a tool that has just started in the pane being searched
     agentAttentionSweep(agentItems);
     // Workspace badges and tab markers derive from the rollup. The workspace
@@ -78,8 +79,8 @@
   // editor, a todo list, a database client) and not a coding agent. An agent
   // label does not settle that: ced reports itself as agent "ced", because that is
   // how pane.open_file finds it. The server has already sorted the two out
-  // (agentsMsg, from editor.agents and the plugin's declared type), so this reads
-  // its answer and the page keeps no list of editors of its own.
+  // (agentsMsg, from editor.agents, tools.types and the plugin's declared type), so
+  // this reads its answer and the page keeps no list of editors of its own.
   function isToolPane(id) { return toolPanes.has(id); }
 
   // appendPluginBlocks draws plugin rows into list, one block per plugin, each

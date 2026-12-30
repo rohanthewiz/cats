@@ -1783,6 +1783,10 @@ func (o *orch) resyncPane(pid uint32) {
 // is the launch's CATS_PLUGIN_ID when there is one ("rohanthewiz.ced") and the
 // agent label otherwise, so a ced typed into a shell is still a row.
 //
+// A tool that reports a state of its own (dbc, gonotes) stays an agent row, for the
+// state is worth a row, and carries its type so that the page knows there is no
+// conversation behind it (AgentItem.Type).
+//
 // Every plugin pane carries its resolved type (EditorInfo.ResolvePluginType):
 // "editor" for an editor however it was started, the manifest's declared type
 // otherwise. The client splits the section on it — agent-typed plugins stay in
@@ -1829,6 +1833,10 @@ func (o *orch) agentsMsg() browserproto.Agents {
 				items = append(items, browserproto.AgentItem{
 					Pane: rt.id, Pub: pub, Workspace: ws.ID, Tab: tab.Number,
 					Agent: agent, State: state, Model: rt.agentModel,
+					// From the label and not from typ, which falls back to the
+					// launching plugin's type: a todo list that starts a claude
+					// in a pane does not make that claude a todo list.
+					Type: o.cfg.Tools.TypeFor(agent),
 					Seen: !rt.unseen, SinceMs: since, Blank: rt.blank,
 					Origin: origin.origin, OriginMs: originAgeMs(origin.began),
 					// The flag is the user's, not the runtime's, so it comes off

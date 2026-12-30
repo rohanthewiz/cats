@@ -108,7 +108,13 @@ isolate() {
   # A pane of the live cats exports its own pane id; a scratch catctl must not
   # inherit it, or verbs that default to "this pane" aim at a pane the scratch
   # server has never heard of.
-  unset CATS_PANE_ID
+  #
+  # The hook socket goes with it. catway writes these three into a pane only when
+  # it has a hook socket, and the default below is none, so an inherited value
+  # would reach every scratch pane and name the LIVE catway's socket. Without a
+  # pane id the hooks stay quiet, but that is one half of the pair, and the other
+  # should not be lying there for a test that sets an id of its own.
+  unset CATS_PANE_ID CATS_SOCKET_PATH CATS_ENV
 }
 
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
@@ -191,7 +197,7 @@ env)
     CATS_PLUGINS_DIR CATS_BIN_DIR CATS_CONFIG CATS_NO_DEFAULT_PLUGINS CATS_CONTROL_SOCKET; do
     printf 'export %s=%q\n' "$v" "${!v}"
   done
-  echo "unset CATS_PANE_ID"
+  echo "unset CATS_PANE_ID CATS_SOCKET_PATH CATS_ENV"
   printf 'export PATH=%q:"$PATH"\n' "$dir/bin"
   # A relative control socket only resolves from <dir>.
   [ -z "$relative" ] || printf 'cd %q\n' "$dir"

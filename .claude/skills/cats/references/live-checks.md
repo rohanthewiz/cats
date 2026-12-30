@@ -33,6 +33,10 @@ What `up` gives you:
   to it to test config behaviour, such as `"panes": {"autoclose_exited": "30s"}`.
 - Arguments after the port go to catway, after the script's own flags, so they
   can also override one: `up "$S" 8532 --auth password` tests the login page.
+- No hook socket, so a pane has no `CATS_PANE_ID`, and a program in it can't tell it
+  is in cats. ced, dbc, gonotes and cats-todo then leave their ⌘ chords and status
+  reports off, and an agent's hooks stay quiet. To test those, give it a socket of
+  its own: `up "$S" 8532 --hook-socket "$S/k.sock"`.
 - `--tls-dir $S/tls`, always. See [TLS on a scratch catway](#tls-on-a-scratch-catway).
 - Logs in `$S/cathost.log` and `$S/catway.log`. Read them when something does
   not appear.

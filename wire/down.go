@@ -337,6 +337,11 @@ type AgentItem struct {
 	Tab       int    `json:"tab"` // owning tab's stable number (tab-bar activity markers)
 	Agent     string `json:"agent"`
 	State     string `json:"state"`
+	// Type is set when the label is not a coding agent's but a tool's: the
+	// PluginType* that tools.types gives it ("db_client" for dbc). Such a pane is
+	// in this list because it reports a state, and has no conversation behind it, so
+	// a client must not offer to search or list one. Omitted for an agent.
+	Type string `json:"type,omitempty"`
 	// Model is the LLM the agent is running under, in the same display spelling
 	// PaneAgent carries ("claude-opus-5 · high") — the sidebar's agent rows name
 	// the model rather than repeat the agent's own name, which every row shares.

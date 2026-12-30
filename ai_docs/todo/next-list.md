@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-113
+**Next ID:** N-114
 
 ## Open
 
@@ -522,12 +522,16 @@ and `raised`.
   - ⌘F, ⌘G and ⇧⌘G go to the app in a ced or cats-todo pane, each with a build
     that has a find (cats-todo's was not committed when this was written). ced and
     cats-todo both passed in headless Chrome;
-  - ⌘F over dbc, gonotes, roman and Neovim goes to them, and over a fish prompt
-    opens cats' bar. None of the five has been tried;
+  - ⌘F over Neovim goes to it, and over a fish prompt opens cats' bar (neither is
+    installed here). dbc, gonotes and roman were tried on 2026-12-30 in headless
+    Chrome, and N-113 came out of it. In dbc it finds; in gonotes it flags the note,
+    which is gonotes' own choice; roman has no find and ignores it;
   - Esc closes the bar and does not interrupt a **working** Claude;
   - Enter finds messages in a long live session while Claude is streaming. The
     checks used an idle one;
-  - the highlight colours read well on a light theme, and in an agent grid tile;
+  - the highlight colours read well on a light theme, and in an agent grid tile, on
+    the screen used day to day. Both did in headless Chrome on 2026-12-30
+    (solarized-light);
   - ⌘F in desktop Chrome on the user's machine opens cats' bar, not Chrome's.
 
 - **N-106** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
@@ -543,14 +547,13 @@ and `raised`.
 - **N-107** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
   Underlines keep their kind (double, curly, dotted, dashed) and their own
   colour, strikethrough is drawn, and the cursor is the bar, underline or block
-  the program asked for. Seen on a scratch cats in headless Chrome. It takes a
-  rebuilt catway and a restarted cathost. Look at it there:
-  - in ced, the line under a tab group's members is in the group's colour
-    (ced already sends it to cats);
-  - in vim or another editor that sets it, the cursor is a bar in insert mode
-    and a block again as soon as Esc is pressed;
-  - the curl reads well at the size and on the screen used day to day, and on a
-    light theme.
+  the program asked for. It takes a rebuilt catway and a restarted cathost. Seen on
+  a scratch cats in headless Chrome, and on 2026-12-30 with the real programs: the
+  line under a ced tab group's members is in the group's colour, vim's cursor is a
+  bar in insert mode and a block again on Esc, and all five kinds of underline read
+  well on solarized-light and in an agent grid tile. What is left is a look in the
+  rebuilt Cats.app, at the size and on the screen used day to day, at the curl above
+  all.
   ced N-180 can build on it now.
 
 - **N-108** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
@@ -570,14 +573,13 @@ and `raised`.
 
 - **N-109** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value low
   A program can show pictures in a pane with the Kitty graphics protocol, Unicode
-  placeholders included (`18-images.js`, `paneimage.go`, `ghostty_images.go`). Seen
-  on a scratch cats in headless Chrome, drawn by a script. It takes a rebuilt catway
-  and a restarted cathost. Look at it there:
-  - a real program shows a photo at the right size and shape: `kitten icat
-    --transfer-mode=stream`, `chafa -f kitty`, `timg -pk` or yazi;
-  - scrolling back and forth over it is smooth, in Cats.app too;
-  - ⌘= and ⌘- keep it the right shape, and the program's next picture fits the new
-    cells;
+  placeholders included (`18-images.js`, `paneimage.go`, `ghostty_images.go`). It
+  takes a rebuilt catway and a restarted cathost. Seen on a scratch cats in headless
+  Chrome, and on 2026-12-30 with real programs in a container: `kitten icat`, `chafa
+  -f kitty` and yazi each show a photo at the right size and shape, yazi's goes when
+  it quits, ⌘= keeps the shape and the next picture fits the new cells, and scrolling
+  one out of sight and back dropped no frame. Left to look at:
+  - scrolling over one is smooth in Cats.app;
   - in a pane on a remote cathost, typing stays quick while a large one loads.
   ced N-183 can build on it now.
 
@@ -666,6 +668,16 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-113** · raised `2026-1230-0240-n113-cmd-f-tools-and-validate-checks` · value medium ·
+  closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`
+  ⌘F over dbc or gonotes opened cats' find bar, on an agent conversation that isn't
+  there. Both report a state over the hook API, so the page took them for agents; only
+  editors were told apart. An agent row now carries the type `tools.types` gives its
+  label (`AgentItem.type`), and such a pane counts as a tool. dbc ignored ⌘F and now
+  finds with it (dbc, `⌘F finds, inside cats`). Go and jstest tests; seen on a scratch
+  cats with the real programs. `scratch-cats.sh` also passed the live catway's hook
+  socket on to scratch panes. It no longer does, and nothing had used it.
 
 - **N-110** · raised `2026-1229-1648-text-styles-reach-the-page` ·
   closed 2026-12-30, `2026-1230-0200-n110-n111-concealed-text-and-phone-pictures`.

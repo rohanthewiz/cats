@@ -198,7 +198,8 @@ pane where the search scrolled it.
 A pane running an app is not searched. ced, cats-todo and other plugin tools get
 ⌘F themselves, as `super+f`, and so does any full-screen program that asked for the
 kitty keyboard protocol and is not a coding agent (agents ask for it too, but bind
-nothing to ⌘F). Ctrl+Alt+F, for keyboards without a ⌘ key, reaches the app as the
+nothing to ⌘F). A tool that reports a state, and so has a row under AGENTS, is still
+a tool here when `tools.types` names it, as it does dbc and gonotes. Ctrl+Alt+F, for keyboards without a ⌘ key, reaches the app as the
 same `super+f`, and the menu and palette leave **find…** out over such a pane. A
 full-screen program that did not ask for the protocol cannot be sent the chord, so
 the bar opens there and searches the screen.

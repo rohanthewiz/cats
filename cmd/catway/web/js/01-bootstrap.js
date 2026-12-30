@@ -225,7 +225,7 @@
   let winFocused = document.hasFocus(); // window in OS foreground (see onWinFocus)
   let copyModePane = null;       // the pane in keyboard copy-mode, or null
   let agentItems = [];           // last agents rollup (drives sidebar + workspace summaries)
-  let toolPanes = new Set();     // panes the same rollup files under PLUGINS: ced, cats-todo, … (isToolPane)
+  let toolPanes = new Set();     // panes the same rollup calls tools: ced, cats-todo, dbc, … (isToolPane)
   // Last ws_git rollup, keyed by workspace id: the colour of each workspace
   // row's dot (see renderWorkspaces). A Map rather than the raw array because
   // every read is "what about THIS workspace", once per row per render, and the

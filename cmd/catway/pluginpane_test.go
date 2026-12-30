@@ -563,3 +563,36 @@ func TestAgentsRollupListsHandStartedScriptPlugins(t *testing.T) {
 		t.Fatalf("a different sh job kept the plugin row: %+v", rows)
 	}
 }
+
+// A tool that reports a state is an agent row, since the state is worth one, but a
+// typed one: the page must not take it for an agent with a conversation to search.
+// The type is the label's own (tools.types). An agent that a plugin started has the
+// plugin's id and type on its pane, and is an agent all the same.
+func TestAgentsRollupTypesToolsThatReport(t *testing.T) {
+	o, err := newOrch(filepath.Join(t.TempDir(), "s.sock"), t.TempDir())
+	if err != nil {
+		t.Fatalf("newOrch: %v", err)
+	}
+	o.cfg = config.Default() // tools.types names dbc
+	tool := layout.PaneID(o.session.AllPaneIDs()[0])
+	agent, err := o.session.SplitPane(nil, layout.Horizontal)
+	if err != nil {
+		t.Fatalf("SplitPane: %v", err)
+	}
+	o.syncDaemon()
+	o.panes[uint32(tool)].hook = &hookAuthority{source: "dbc", agent: "dbc", state: "idle", reportedAt: time.Now()}
+	o.session.SetPanePlugin(agent, "rohanthewiz.cats-todo", "todos_mgr")
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: uint32(agent), Agent: "claude", State: "working"})
+
+	msg := o.agentsMsg()
+	if len(msg.Items) != 2 || len(msg.Plugins) != 0 {
+		t.Fatalf("both report a state, so both are agent rows: %+v", msg)
+	}
+	types := map[string]string{}
+	for _, it := range msg.Items {
+		types[it.Agent] = it.Type
+	}
+	if types["dbc"] != "db_client" || types["claude"] != "" {
+		t.Errorf("types = %v, want dbc a db_client and claude none", types)
+	}
+}
