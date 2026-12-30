@@ -42,13 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-108** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
-  **A pane that fills the window.** Zoom gives a pane its tab; the sidebar, tab
-  bar and pane header stay. Wanted: a command that hides those as well, for a
-  pane that asks (ced's focus mode, ced N-181) or for the user from the
-  palette. It is per window, not per session, and it needs a way out that the
-  pane can't take, shown when it starts. Step 3 of the ced UI plan.
-
 - **N-109** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value low
   **Kitty graphics in panes.** The vendored libghostty-vt is built with it
   (`GetBuildInfo` says so) and the Go bindings expose images and placements;
@@ -574,6 +567,21 @@ and `raised`.
   - the curl reads well at the size and on the screen used day to day, and on a
     light theme.
   ced N-180 can build on it now.
+
+- **N-108** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value medium
+  A pane can fill its window (`pane.fill`, `panefill.go`): no sidebar, tab bar or
+  pane header. ⌘⇧⏎ / Ctrl+Alt+⏎ goes in and out, and the page takes it before the
+  pane does. Seen on a scratch cats in headless Chrome. It takes a rebuilt catway
+  only. Look at it there:
+  - ⌘⇧⏎ reaches the page in Cats.app and in desktop Chrome, over a shell, ced and
+    Claude Code, and goes both ways;
+  - the note is readable, is gone in about six seconds, and comes back with the
+    pointer at the top edge of the window, in Cats.app right under its title bar;
+  - on a real touch screen, a tap at the top edge brings the note and a tap on the
+    note gives the window back;
+  - with a second window on the same workspace, the one behind shows the pane
+    scaled down whole.
+  ced N-185 (its focus mode asking for the window) can build on it now.
 
 ## Roadmap
 
