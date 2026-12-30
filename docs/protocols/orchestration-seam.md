@@ -91,6 +91,7 @@ without racing the daemon's own post-hello replay. Unknown pane ids are ignored.
 | `request_worktree` | `id`, `req` (`op`, `cwd`, `path`, `branch`, `root`, `force`) | run one git-worktree operation **on the daemon's machine**; answered with `worktree_result` carrying the same `id`. Capability: `worktree` |
 | `request_git_sync` | `id`, `dir` | is `dir`'s trunk branch level with its remote, **on the daemon's machine**; answered with `git_sync_result` carrying the same `id`. Capability: `git_sync` |
 | `request_file` | `id`, `req` (`op`, `path`, `base`, `offset`, `length`, `data`, `more`, `mode`, `overwrite`) | stat, read a slice of, or write a slice of a file **on the daemon's filesystem**; answered with `file_result` carrying the same `id`. Capability: `file_transfer` |
+| `request_image` | `id`, `pane_id`, `key` | the pixels of a picture that a frame of this pane named; answered with `image_data` carrying the same `id`. Capability: `images` |
 | `hook_reply` | `id`, `payload` | the answer to a `hook_report`, written back to the waiting hook client verbatim |
 | `control_reply` | `id`, `payload` | bytes from the orchestrator's control server, written to the relayed client verbatim |
 | `shutdown` | — | ask a persistent daemon to exit and tear down all panes |
@@ -122,6 +123,7 @@ without racing the daemon's own post-hello replay. Unknown pane ids are ignored.
 | `git_sync_result` | `id`, `status` | reply to `request_git_sync`, matched by `id` rather than by order — the answer ends in a network round trip to a forge, so two directories asked about in one order routinely answer in the other. `status` is a `gitsync.Status` (`state` of `synced` / `ahead` / `behind`, plus the `branch` and `remote` compared and, for `ahead`, a count). There is no error field: every failure is already the zero status, which is what the sidebar draws as "nothing to say" |
 | `worktree_result` | `id`, `result` | reply to `request_worktree`, matched by `id` rather than by order — git runs off the dispatch goroutine, so two operations finish in whichever order git finishes them. A git failure is `result.error` (with `result.dirty` for the escalation), not an error event |
 | `file_result` | `id`, `result` | reply to `request_file`, matched by `id` rather than by order — a transfer is a loop of independent chunks, so several are outstanding at once and each finishes when its disk does. A filesystem failure is `result.error`, not an error event |
+| `image_data` | `id`, `data` (base64), `more`, `error` | reply to `request_image`: a PNG file in pieces of 256 KiB, `more` on all but the last. One picture is sent at a time, and it waits while frames are queued, so a large one doesn't hold up typing. `error` ends it, usually because the picture has left the terminal since the frame that named it |
 | `hook_report` | `id`, `payload` | one agent hook request that arrived on the daemon's own hook socket, forwarded **verbatim**. Capability: `hook_relay` |
 | `control_open` | `id` | a connection arrived on the daemon's control relay socket. Capability: `control_relay` |
 | `control_data` | `id`, `payload` | bytes from that connection, forwarded **verbatim** |
@@ -176,6 +178,7 @@ reads correctly as "the base protocol only".
 | `command_ledger` | `request_command_marks` / `command_start` / `command_end` | the command history, read out of this machine's panes — see below |
 | `file_transfer` | `request_file` / `file_result` | `file.stat` / `file.get` / `file.put` and `catctl cp` reaching this machine's disk — see below |
 | `frame_gate` | `set_frame_panes` / `pane_activity` | frames only for the panes on screen — see below |
+| `images` | `request_image` / `image_data` | the pictures that frames place on the grid; also says that a `resize` that changes only the cell's pixel size is worth sending. See [Frame shape](#frame-shape) |
 
 ### Client features
 
@@ -617,6 +620,12 @@ flowchart LR
   dashed); `underline_color` is SGR 58, packed like `fg`, with palette entries
   already resolved. Neither needs a feature string: a daemon or a catway that
   doesn't know them is left with the plain underline it always had.
+* `images` lists the pictures on the grid (Kitty graphics), each with its number
+  `id`, its `key`, its place `x`, `y`, `w`, `h` in cells, `src` when only part of it
+  is shown, and its layer `z`. It is always the whole list. Absent means none on a
+  full frame and no change on a diff; an empty list on a diff means they have gone.
+  The pixels are never in a frame: the key is a hash of them, and `request_image`
+  fetches them once.
 * Colours are packed into a `u32`. `nil` foreground/background are resolved
   against the snapshot defaults before they hit the wire, so the consumer always
   receives concrete colours.

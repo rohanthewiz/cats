@@ -343,6 +343,16 @@ typedef enum GHOSTTY_ENUM_TYPED {
    */
   GHOSTTY_KITTY_IMAGE_DATA_DATA_LEN = 8,
 
+  /**
+   * (cats) A number no other image has or had in this process, set when the
+   * image is stored. It changes when a program sends new data under an id it
+   * has already used, so a copy of an image is current for as long as its
+   * generation is.
+   *
+   * Output type: uint64_t *
+   */
+  GHOSTTY_KITTY_IMAGE_DATA_GENERATION = 9,
+
   GHOSTTY_KITTY_IMAGE_DATA_MAX_VALUE = GHOSTTY_ENUM_MAX_VALUE,
 } GhosttyKittyGraphicsImageData;
 

@@ -175,10 +175,16 @@ type Image struct {
 
 // Resize reports the browser window's new grid; the server relayouts (a new
 // Layout follows) and resizes panes over β.
+//
+// CellWPx and CellHPx are Init's, sent again when the type size changes them. A
+// program showing a picture works out its size in cells from them. 0/omitted
+// means they are as they were.
 type Resize struct {
-	T    Type   `json:"t"`
-	Cols uint16 `json:"cols"`
-	Rows uint16 `json:"rows"`
+	T       Type   `json:"t"`
+	Cols    uint16 `json:"cols"`
+	Rows    uint16 `json:"rows"`
+	CellWPx uint32 `json:"cell_w_px,omitempty"`
+	CellHPx uint32 `json:"cell_h_px,omitempty"`
 }
 
 // Focus reports the client *window's* focus — the OS-level "is this app in

@@ -395,8 +395,18 @@ pub fn reset(self: *Screen) void {
 
     if (comptime build_options.kitty_graphics) {
         // Reset kitty graphics storage
+        //
+        // (cats) But keep its limits, which are the embedder's and not the
+        // program's: with the defaults back, any program could lift them by
+        // sending ESC c.
+        const total_limit = self.kitty_images.total_limit;
+        const image_limits = self.kitty_images.image_limits;
         self.kitty_images.deinit(self.alloc, self);
-        self.kitty_images = .{ .dirty = true };
+        self.kitty_images = .{
+            .dirty = true,
+            .total_limit = total_limit,
+            .image_limits = image_limits,
+        };
     }
 
     // Reset our basic state

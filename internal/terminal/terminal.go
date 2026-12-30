@@ -97,6 +97,10 @@ type Snapshot struct {
 
 	// Scroll is the scrollback position at snapshot time.
 	Scroll ScrollMetrics
+
+	// Images is where the pictures on the viewport are, lowest first (Kitty
+	// graphics; see image.go). nil when there are none.
+	Images []ImagePlacement
 }
 
 // ScrollMetrics describes a pane's scrollback position, mirroring cats's
@@ -210,11 +214,18 @@ type Mark interface {
 type Emulator interface {
 	io.Writer // feed raw VT-encoded bytes (PTY output)
 
-	// Resize changes the grid dimensions in cells.
-	Resize(cols, rows uint16) error
+	// Resize changes the grid dimensions in cells. cellW and cellH are the size
+	// of a cell in pixels, which is how a program works out how big a picture to
+	// send, and the terminal how many cells one covers. 0 leaves it as it was.
+	Resize(cols, rows uint16, cellW, cellH uint32) error
 
 	// Snapshot returns a copied view of the current grid + cursor.
 	Snapshot() (*Snapshot, error)
+
+	// Image returns the pixels of a picture in the last Snapshot, by its
+	// ImagePlacement.Key. ok is false once the terminal no longer has it: another
+	// may have taken its place, or the program deleted it.
+	Image(key string) (img *Image, ok bool)
 
 	// Title returns the window/icon title set via OSC 0/2, or "" if none.
 	Title() (string, error)

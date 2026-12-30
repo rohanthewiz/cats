@@ -117,7 +117,7 @@ fn query(
 
     // Attempt to load the image. If we cannot, then set an appropriate error.
     const storage = &terminal.screens.active.kitty_images;
-    var loading = LoadingImage.init(alloc, cmd, storage.image_limits) catch |err| {
+    var loading = LoadingImage.init(alloc, cmd, storage.loadingLimits()) catch |err| {
         encodeError(&result, err);
         return result;
     };
@@ -143,6 +143,17 @@ fn transmit(
     };
     if (t.image_id > 0 and t.image_number > 0) {
         return .{ .message = "EINVAL: image ID and number are mutually exclusive" };
+    }
+
+    // (cats) Only the first chunk of an upload names the image, so an error
+    // on a later one, where most show up, has to take the name from there.
+    // A response without one is never sent, and the program would wait for it.
+    if (terminal.screens.active.kitty_images.loading) |loading| {
+        if (result.id == 0 and result.image_number == 0 and !loading.image.implicit_id) {
+            result.id = loading.image.id;
+            result.image_number = loading.image.number;
+            if (loading.display) |d| result.placement_id = d.placement_id;
+        }
     }
 
     const load = loadAndAddImage(alloc, terminal, cmd) catch |err| {
@@ -200,6 +211,12 @@ fn display(
 
     // Verify the requested image exists if we have an ID
     const storage = &terminal.screens.active.kitty_images;
+
+    // (cats) Before the lookup, because it can evict the image.
+    storage.makePlacementRoom(alloc, terminal.screens.active) catch |err| {
+        encodeError(&result, err);
+        return result;
+    };
     const img_: ?Image = if (d.image_id != 0)
         storage.imageById(d.image_id)
     else
@@ -226,9 +243,14 @@ fn display(
 
         // Track a new pin for our cursor. The cursor is always tracked but we
         // don't want this one to move with the cursor.
-        const pin = terminal.screens.active.pages.trackPin(
-            terminal.screens.active.cursor.page_pin.*,
-        ) catch |err| {
+        //
+        // (cats) Nor to inherit its garbage flag. A reset (ESC c) sets that on
+        // every tracked pin, the cursor's included, and nothing clears it. The
+        // cursor doesn't care, but a placement so marked counts as scrolled
+        // out of the buffer, and no image would show again in that terminal.
+        var at = terminal.screens.active.cursor.page_pin.*;
+        at.garbage = false;
+        const pin = terminal.screens.active.pages.trackPin(at) catch |err| {
             log.warn("failed to create pin for Kitty graphics err={}", .{err});
             result.message = "EINVAL: failed to prepare terminal state";
             return result;
@@ -236,17 +258,29 @@ fn display(
         break :location .{ .pin = pin };
     };
 
+    // (cats) A placement sent again under its id is moved, not added.
+    if (result.placement_id != 0) storage.removePlacement(
+        terminal.screens.active,
+        img.id,
+        result.placement_id,
+    );
+
     // Add the placement
+    //
+    // (cats) Every size is clamped here, where it comes in from the program.
+    // They are multiplied together later, in a build that does not check for
+    // overflow. The image's own size is the most a source rect can cover.
+    const max_cells = ImageStorage.max_cells;
     const p: ImageStorage.Placement = .{
         .location = location,
-        .x_offset = d.x_offset,
-        .y_offset = d.y_offset,
-        .source_x = d.x,
-        .source_y = d.y,
-        .source_width = d.width,
-        .source_height = d.height,
-        .columns = d.columns,
-        .rows = d.rows,
+        .x_offset = @min(d.x_offset, max_cells),
+        .y_offset = @min(d.y_offset, max_cells),
+        .source_x = @min(d.x, img.width),
+        .source_y = @min(d.y, img.height),
+        .source_width = @min(d.width, img.width),
+        .source_height = @min(d.height, img.height),
+        .columns = @min(d.columns, max_cells),
+        .rows = @min(d.rows, max_cells),
         .z = d.z,
     };
     storage.addPlacement(
@@ -267,8 +301,12 @@ fn display(
             .none => {},
             .after => {
                 // We use terminal.index to properly handle scroll regions.
+                //
+                // (cats) Clamped as well: a height worked out from the aspect
+                // ratio can be far more than any the program could ask for,
+                // and this is a loop over it.
                 const size = p.gridSize(img, terminal);
-                for (0..size.rows) |_| terminal.index() catch |err| {
+                for (0..@min(size.rows, max_cells)) |_| terminal.index() catch |err| {
                     log.warn("failed to move cursor: {}", .{err});
                     break;
                 };
@@ -291,6 +329,17 @@ fn delete(
     cmd: *const Command,
 ) Response {
     const storage = &terminal.screens.active.kitty_images;
+
+    // (cats) The spec: "If an image is being loaded in chunks and the upload
+    // is not complete when any delete command is received, the partial
+    // upload must be aborted." It is also the only way out for a terminal
+    // whose program died mid-upload, since the next image would be read as
+    // the rest of that one.
+    if (storage.loading) |loading| {
+        loading.destroy(alloc);
+        storage.loading = null;
+    }
+
     storage.delete(alloc, terminal, cmd.control.delete);
 
     // Delete never responds on success
@@ -313,7 +362,13 @@ fn loadAndAddImage(
     var loading: LoadingImage = if (storage.loading) |loading| loading: {
         // Note: we do NOT want to call "cmd.toOwnedData" here because
         // we're _copying_ the data. We want the command data to be freed.
-        try loading.addData(alloc, cmd.data);
+        loading.addData(alloc, cmd.data) catch |err| {
+            // (cats) Give the upload up. Left in place it would take every
+            // later image for another chunk of itself, and fail that too.
+            loading.destroy(alloc);
+            storage.loading = null;
+            return err;
+        };
 
         // If we have more then we're done
         if (t.more_chunks) return .{ .image = loading.image, .more = true };
@@ -327,7 +382,7 @@ fn loadAndAddImage(
         }
 
         break :loading loading.*;
-    } else try .init(alloc, cmd, storage.image_limits);
+    } else try .init(alloc, cmd, storage.loadingLimits());
 
     // We only want to deinit on error. If we're chunking, then we don't
     // want to deinit at all. If we're not chunking, then we'll deinit
@@ -362,6 +417,7 @@ fn loadAndAddImage(
     // Validate and store our image
     var img = try loading.complete(alloc);
     errdefer img.deinit(alloc);
+    try storage.makeImageRoom(alloc, terminal.screens.active, img.id, img.data.len);
     try storage.addImage(alloc, img);
 
     // Get our display settings
@@ -572,4 +628,134 @@ test "kittygfx no response with no image ID or number load and display" {
         const resp = execute(alloc, &t, &cmd);
         try testing.expect(resp == null);
     }
+}
+
+// (cats) Tests for the changes marked "(cats)" above and in the storage.
+
+fn testExec(t: *Terminal, s: []const u8) !?Response {
+    const alloc = std.testing.allocator;
+    const cmd = try command.Parser.parseString(alloc, s);
+    defer cmd.deinit(alloc);
+    return execute(alloc, t, &cmd);
+}
+
+test "kittygfx image sent again under its id replaces the old one" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    const storage = &t.screens.active.kitty_images;
+    const tracked = t.screens.active.pages.countTrackedPins();
+
+    try testing.expect((try testExec(&t, "a=T,f=24,i=1,s=1,v=1,c=1,r=1;////")).?.ok());
+    const first = storage.imageById(1).?.generation;
+    try testing.expect((try testExec(&t, "a=T,f=24,i=1,s=1,v=1,c=1,r=1;AAAA")).?.ok());
+
+    // One placement, one pin, and a generation that says the pixels changed.
+    try testing.expectEqual(1, storage.placements.count());
+    try testing.expectEqual(tracked + 1, t.screens.active.pages.countTrackedPins());
+    try testing.expect(storage.imageById(1).?.generation > first);
+
+    // A placement moved under its id does not leave its pin behind either.
+    _ = try testExec(&t, "a=p,i=1,p=7,c=1,r=1");
+    _ = try testExec(&t, "a=p,i=1,p=7,c=1,r=1");
+    try testing.expectEqual(2, storage.placements.count());
+    try testing.expectEqual(tracked + 2, t.screens.active.pages.countTrackedPins());
+}
+
+test "kittygfx upload is bounded by the storage limit and can fail" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    const storage = &t.screens.active.kitty_images;
+    try storage.setLimit(alloc, t.screens.active, 6);
+
+    // The second chunk goes over. The error names the image, though the chunk
+    // that caused it does not, and the upload is given up.
+    try testing.expect(try testExec(&t, "a=t,f=24,i=1,s=3,v=1,m=1;////") == null);
+    const resp = (try testExec(&t, "m=1;////////")).?;
+    try testing.expect(!resp.ok());
+    try testing.expectEqual(1, resp.id);
+    try testing.expect(storage.loading == null);
+
+    // So the next image is an image, not another chunk.
+    try testing.expect((try testExec(&t, "a=t,f=24,i=2,s=1,v=1;////")).?.ok());
+}
+
+test "kittygfx upload error without an id stays silent" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    try testing.expect(try testExec(&t, "a=t,f=24,s=9,v=9,m=1;////") == null);
+    try testing.expect(try testExec(&t, "m=0;////") == null);
+}
+
+test "kittygfx delete aborts an upload" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    _ = try testExec(&t, "a=t,f=24,i=1,s=2,v=1,m=1;////");
+    _ = try testExec(&t, "a=d");
+    try testing.expect(t.screens.active.kitty_images.loading == null);
+    try testing.expect((try testExec(&t, "a=t,f=24,i=2,s=1,v=1;////")).?.ok());
+}
+
+test "kittygfx placement sizes are clamped" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    t.width_px = 5 * 8;
+    t.height_px = 5 * 16;
+    const storage = &t.screens.active.kitty_images;
+
+    // Unclamped, the first moves the cursor down four billion times, and the
+    // second overflows working out the height from a one pixel wide source.
+    _ = try testExec(&t, "a=T,f=24,i=1,p=1,s=1,v=1,c=4294967295,r=4294967295,X=4294967295;////");
+    _ = try testExec(&t, "a=T,f=24,i=2,p=1,s=1,v=2,w=1,h=4294967295,c=4294967295;////////");
+    var it = storage.placements.valueIterator();
+    while (it.next()) |p| {
+        try testing.expect(p.columns <= ImageStorage.max_cells);
+        try testing.expect(p.rows <= ImageStorage.max_cells);
+        try testing.expect(p.x_offset <= ImageStorage.max_cells);
+        try testing.expect(p.source_height <= 2);
+    }
+}
+
+test "kittygfx count of images and placements is bounded" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    const storage = &t.screens.active.kitty_images;
+    const tracked = t.screens.active.pages.countTrackedPins();
+
+    // Images without an id, each placed once: the oldest go, pins and all.
+    for (0..ImageStorage.max_count + 10) |_| {
+        _ = try testExec(&t, "a=T,f=24,s=1,v=1,c=1,r=1,C=1;////");
+    }
+    try testing.expectEqual(ImageStorage.max_count, storage.images.count());
+    try testing.expectEqual(ImageStorage.max_count, storage.placements.count());
+    try testing.expectEqual(
+        tracked + ImageStorage.max_count,
+        t.screens.active.pages.countTrackedPins(),
+    );
+}
+
+test "kittygfx reset keeps the limits" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try Terminal.init(alloc, .{ .rows = 5, .cols = 5 });
+    defer t.deinit(alloc);
+    try t.screens.active.kitty_images.setLimit(alloc, t.screens.active, 1234);
+    t.fullReset();
+    try testing.expectEqual(1234, t.screens.active.kitty_images.total_limit);
+
+    // And a placement made after it is where the cursor is, not garbage.
+    try testing.expect((try testExec(&t, "a=T,f=24,i=1,s=1,v=1,c=1,r=1;////")).?.ok());
+    var it = t.screens.active.kitty_images.placements.valueIterator();
+    try testing.expect(!it.next().?.location.pin.garbage);
 }

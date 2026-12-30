@@ -418,6 +418,9 @@ type Host struct {
 	mu    sync.Mutex
 	panes map[uint32]*pane
 
+	// imageMu is held by the one picture being sent (images.go).
+	imageMu sync.Mutex
+
 	// OutboxBudget is how many bytes of encoded events may wait for an attached
 	// client before cathost gives up on it (see emit). Zero selects
 	// DefaultOutboxBudget; a field so tests can shrink it.
@@ -896,6 +899,15 @@ func (h *Host) dispatch(typ MessageType, payload []byte) error {
 		go func() {
 			h.emit(NewFileResult(c.ID, filexfer.Do(c.Req)))
 		}()
+	case MsgRequestImage:
+		var c RequestImage
+		if err := json.Unmarshal(payload, &c); err != nil {
+			h.emit(NewError(0, "bad request_image: "+err.Error()))
+			return nil
+		}
+		// Off the dispatch goroutine: encoding takes a while, and sending waits
+		// for the connection (images.go).
+		go h.sendImage(c)
 	case MsgRequestBlock:
 		var c RequestBlock
 		if err := json.Unmarshal(payload, &c); err != nil {
@@ -1136,7 +1148,8 @@ func (h *Host) createPane(c CreatePane) error {
 		cmd.Dir = cwd
 	}
 
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: c.Cols, Rows: c.Rows})
+	size := winsize(c.Cols, c.Rows, c.CellWidthPx, c.CellHeightPx)
+	ptmx, err := pty.StartWithSize(cmd, size)
 	if err != nil && c.Command != "" {
 		// A pane with an explicit command (an agent-session resume) degrades to
 		// the default shell rather than a dead pane — cats types the resume
@@ -1148,7 +1161,7 @@ func (h *Host) createPane(c CreatePane) error {
 		if cwd != "" {
 			cmd.Dir = cwd
 		}
-		ptmx, err = pty.StartWithSize(cmd, &pty.Winsize{Cols: c.Cols, Rows: c.Rows})
+		ptmx, err = pty.StartWithSize(cmd, size)
 	}
 	if err != nil {
 		return fmt.Errorf("start pty: %w", err)
@@ -1171,7 +1184,7 @@ func (h *Host) createPane(c CreatePane) error {
 	p.cols.Store(uint32(c.Cols))
 	emu, err := terminal.New(c.Cols, c.Rows, terminal.WithWritePTY(func(d []byte) {
 		_ = p.writePTY(d)
-	}))
+	}), terminal.WithCellPixels(c.CellWidthPx, c.CellHeightPx))
 	if err != nil {
 		p.input.close()
 		_ = ptmx.Close()
@@ -1657,7 +1670,7 @@ func (h *Host) resizePane(c Resize) error {
 		return errors.New(ErrNoSuchPane)
 	}
 	p.ptyMu.Lock()
-	err := pty.Setsize(p.ptmx, &pty.Winsize{Cols: c.Cols, Rows: c.Rows})
+	err := pty.Setsize(p.ptmx, winsize(c.Cols, c.Rows, c.CellWidthPx, c.CellHeightPx))
 	p.ptyMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("pty resize: %w", err)
@@ -1666,7 +1679,7 @@ func (h *Host) resizePane(c Resize) error {
 	p.emuMu.Lock()
 	if !p.closed {
 		p.cols.Store(uint32(c.Cols))
-		err = p.emu.Resize(c.Cols, c.Rows)
+		err = p.emu.Resize(c.Cols, c.Rows, c.CellWidthPx, c.CellHeightPx)
 	}
 	p.emuMu.Unlock()
 	if err != nil {

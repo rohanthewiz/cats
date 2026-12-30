@@ -67,6 +67,12 @@ type FrameView struct {
 	// Shift is the rows the grid scrolled up by before Changed applied
 	// (orchestration.Shift); 0 for none.
 	Shift int
+	// Images is every picture on the grid after this frame, and ImagesChanged
+	// whether this frame said so. Both, for the reason Cells and Changed are:
+	// a diff that leaves the pictures alone doesn't list them, and may still
+	// have to be answered with a full frame, which does.
+	Images        []orchestration.ImagePlacement
+	ImagesChanged bool
 }
 
 // DenseView is the view of a frame that carries its own grid: a full frame,
@@ -75,6 +81,9 @@ func DenseView(f *orchestration.Frame) FrameView {
 	v := FrameView{Frame: f, Cells: f.Cells}
 	if f.Shift != nil && !f.Full {
 		v.Shift = f.Shift.Rows
+	}
+	if f.Images != nil {
+		v.Images, v.ImagesChanged = *f.Images, true
 	}
 	if !f.Full {
 		for i := range f.Cells {
@@ -105,6 +114,19 @@ type Grid struct {
 	cursor *orchestration.Cursor
 	scroll *orchestration.ScrollInfo
 	links  []string
+	images []orchestration.ImagePlacement
+}
+
+// applyImages folds a frame's picture list into the grid's and puts the result
+// in the view. A full frame without one has no pictures; a diff without one has
+// the ones there were.
+func (g *Grid) applyImages(f *orchestration.Frame, v *FrameView) {
+	if f.Images != nil {
+		g.images, v.ImagesChanged = *f.Images, true
+	} else if f.Full {
+		g.images = nil
+	}
+	v.Images = g.images
 }
 
 // Invalidate records that a frame went by unapplied.
@@ -126,7 +148,9 @@ func (g *Grid) Apply(f *orchestration.Frame) (v FrameView, ok bool) {
 		}
 		g.cols, g.rows, g.cells, g.valid = f.Cols, f.Rows, f.Cells, true
 		g.cursor, g.scroll, g.links = f.Cursor, f.Scroll, f.Hyperlinks
-		return DenseView(f), true
+		v = DenseView(f)
+		g.applyImages(f, &v)
+		return v, true
 	}
 	if !g.valid || f.Full || f.Cols != g.cols || f.Rows != g.rows {
 		g.valid = false
@@ -165,6 +189,7 @@ func (g *Grid) Apply(f *orchestration.Frame) (v FrameView, ok bool) {
 	// Links only ever ride full frames (and the frame after them is full too),
 	// so a diff means none are on screen.
 	g.cursor, g.scroll, g.links = f.Cursor, f.Scroll, nil
+	g.applyImages(f, &v)
 	return v, true
 }
 
@@ -180,7 +205,7 @@ func (g *Grid) FullView() (FrameView, bool) {
 	}
 	f := &orchestration.Frame{Cols: g.cols, Rows: g.rows, Full: true,
 		Cursor: g.cursor, Scroll: g.scroll, Hyperlinks: g.links}
-	return FrameView{Frame: f, Cells: g.cells}, true
+	return FrameView{Frame: f, Cells: g.cells, Images: g.images}, true
 }
 
 // ScreenText is the grid's current screen as plain text, one line per row,
@@ -266,6 +291,7 @@ func (t *FrameTranslator) translateFull(v *FrameView) *PaneFrame {
 		DefBg:  bg,
 		Cells:  make([]Cell, len(v.Cells)),
 		Scroll: scrollFrom(f.Scroll),
+		Images: imagesFrom(v.Images),
 	}
 	if f.Cursor != nil {
 		out.Cur = cursorFrom(f.Cursor)
@@ -291,6 +317,10 @@ func (t *FrameTranslator) translateDiff(v *FrameView) *PaneDiff {
 	if f.Cursor != nil {
 		cur := cursorFrom(f.Cursor)
 		out.Cur = &cur
+	}
+	if v.ImagesChanged {
+		images := imagesFrom(v.Images)
+		out.Images = &images
 	}
 	if v.Shift == 0 {
 		for _, i := range v.Changed {
@@ -376,6 +406,16 @@ func cellFrom(c orchestration.Cell, defFg, defBg uint32) Cell {
 	}
 	if c.Hyperlink != nil {
 		out.H = *c.Hyperlink + 1
+	}
+	return out
+}
+
+// imagesFrom translates a picture list. Never nil: in a diff that would be
+// null, which a client reads as no change where an empty list says none are left.
+func imagesFrom(list []orchestration.ImagePlacement) []PaneImage {
+	out := make([]PaneImage, 0, len(list))
+	for _, p := range list {
+		out = append(out, PaneImage{ID: p.ID, Key: p.Key, X: p.X, Y: p.Y, W: p.W, H: p.H, Src: p.Src, Z: p.Z})
 	}
 	return out
 }

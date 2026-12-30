@@ -87,6 +87,25 @@ The cursor's `shape` is the DECSCUSR number: `2` a block, `4` an underline, `6` 
 bar. The page draws the shape while its window has the keyboard, and the outline
 of a block when it doesn't.
 
+`images`, on either message, lists the pictures a program has put on the grid with
+the Kitty graphics protocol. It is always the whole list. On a `pane_diff` it is there
+only when it changed (empty: they have gone); on a `pane_frame` its absence means there
+are none. Each picture is:
+
+| Field | Meaning | Omitted |
+|-------|---------|---------|
+| `id` | the picture's number, which stays the same when a program replaces it | |
+| `key` | names the pixels: the same key is the same picture, in any pane | |
+| `x`, `y`, `w`, `h` | where it goes, in cells. May be fractional and may hang off any edge | |
+| `src` | `[x, y, w, h]`, the part of the picture to show, in its own pixels | all of it |
+| `z` | the layer: 0 and up over the text, below 0 under it, and below -2^30 under the cells' background colours too. The list is in drawing order | 0 |
+
+The pixels come over HTTP, not this socket, so a large picture never holds up a
+frame: `GET /pane-image/<pane>/<key>`, with the same authentication as the page,
+answers a PNG. A client keeps what it has fetched by key. A 404 means the picture has
+left the pane since; a new frame will say so. A client that ignores `images` shows the
+text around them, as it did before.
+
 See [Keystroke to pixel](../architecture/request-lifecycle.md#two-layers-of-diffing)
 for when the server picks which.
 
@@ -121,7 +140,7 @@ Input is **structured**; the browser never pre-encodes VT bytes.
 | `mouse` | kind, button, cell coordinates within a pane, modifier bitmask, and wheel deltas in lines. The browser converts pixels → cells with its own metrics; the server applies the pane's reported mouse encoding. The bitmask carries ⌘ like a key does, but the mouse wire has no bit for it, so the server spells a ⌘-modified pointer event as **ctrl+alt** (see [Mouse modifiers](../subsystems/terminal.md#mouse-modifiers)) |
 | `paste` | plain text. The server applies bracketed-paste wrapping per the focused pane's mode |
 | `image` | a clipboard image paste (base64) |
-| `resize` | the new grid. The server relayouts, sends a fresh `layout`, and resizes panes over the seam. While the window's agent grid is on this is the grid's own cells (it has its own font size), and the workspace underneath keeps the size it had. Likewise while a pane fills the window: the cells are the window's without its chrome |
+| `resize` | the new grid, and optionally the cell's size in device pixels (`cell_w_px`, `cell_h_px`) when that changed too, which programs that show pictures scale them by. The server relayouts, sends a fresh `layout`, and resizes panes over the seam. While the window's agent grid is on this is the grid's own cells (it has its own font size), and the workspace underneath keeps the size it had. Likewise while a pane fills the window: the cells are the window's without its chrome |
 | `raw` | pre-encoded bytes. **Deprecated** — a transition escape hatch from the pre-Phase-C protocol |
 
 Why the server encodes: it owns the pane's live mode state and it uses ghostty's
@@ -275,6 +294,6 @@ the browser path gets exercised in CI without a browser.
 
 ## Deferred for v1
 
-Binary cell encoding (same semantics, WebSocket binary frames), kitty graphics,
-and client-side layout computation. All three are version-bump territory, not
+Binary cell encoding (same semantics, WebSocket binary frames) and client-side
+layout computation. Both are version-bump territory, not
 compatible additions.

@@ -137,26 +137,36 @@
   // whole and fall to the same clip, so each lands in the band exactly once —
   // which matters for the scrollbar's translucent track, which would darken
   // with every repaint if it were layered over pixels that were not cleared.
+  //
+  // The band is cut in whole device pixels. A pane's grid is scaled a little to fit
+  // its margin (setInset), so the edge of a row usually falls partway into a pixel,
+  // and a clip there is soft: that pixel is cleared in part, painted in part, and
+  // keeps some of the old. Over plain background that comes to the same colour.
+  // Across a picture or a coloured background it leaves a faint line, one for each
+  // band that ever ended there. Rounding outwards takes in a sliver of the next row,
+  // which is painted anyway.
   function drawBand(p, ctx, y0, y1) {
     const defFg = p.defFg || THEME_FG, defBg = p.defBg || THEME_BG;
-    const s = p.gs || 1, ox = p.ox || 0, oy = p.oy || 0;
+    const s = (p.gs || 1) * dpr, oy = (p.oy || 0) * dpr; // as beginFrame sets them
     const c0 = Math.max(0, y0 - 1), c1 = Math.min(p.H - 1, y1 + 1); // the cleared rows
-    const left = -ox / s, right = (p.canvas.width / dpr - ox) / s;
-    const top = c0 === 0 ? -oy / s : c0 * cellH;
-    const bottom = c1 >= p.H - 1 ? (p.canvas.height / dpr - oy) / s : (c1 + 1) * cellH;
+    const top = c0 === 0 ? 0 : Math.floor(c0 * cellH * s + oy);
+    const bottom = c1 >= p.H - 1 ? p.canvas.height : Math.ceil((c1 + 1) * cellH * s + oy);
     ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
-    ctx.rect(left, top, right - left, bottom - top);
+    ctx.rect(0, top, p.canvas.width, bottom - top);
     ctx.clip();
     ctx.fillStyle = css(defBg);
-    ctx.fillRect(left, top, right - left, bottom - top);
+    ctx.fillRect(0, top, p.canvas.width, bottom - top);
+    beginFrame(p, ctx);
     paintCells(p, ctx, Math.max(0, c0 - 1), Math.min(p.H - 1, c1 + 1), defFg, defBg);
     drawOverlays(p, ctx, defFg);
     ctx.restore();
   }
 
   // paintCells draws rows y0..y1 (inclusive) of the grid, backgrounds first,
-  // then glyphs.
+  // then glyphs, with the pane's pictures under, between and over them
+  // (drawImages in 18-images).
   //
   // The grid is drawn in two passes — every background first, then every
   // glyph — because a glyph is not confined to the cell it is anchored in.
@@ -187,6 +197,7 @@
   // one-colored text now costs one fillStyle and one font for the whole run.
   function paintCells(p, ctx, y0, y1, defFg, defBg) {
     const W = p.W, cells = p.cells;
+    drawImages(p, ctx, -Infinity, IMG_UNDER_CELLS);
     let fill = null; // the fillStyle string this call last wrote
     for (let y = y0; y <= y1; y++) {
       for (let x = 0; x < W; x++) {
@@ -202,6 +213,7 @@
         }
       }
     }
+    drawImages(p, ctx, IMG_UNDER_CELLS, 0);
     const fonts = cellFonts();
     let font = -1; // the bold/italic bits the font was last set for
     for (let y = y0; y <= y1; y++) {
@@ -233,6 +245,7 @@
       // don't. The lines set their own colours, so the fill cache starts over.
       if (lines) { paintLines(p, ctx, y, defFg, defBg); fill = null; }
     }
+    drawImages(p, ctx, 0, Infinity);
   }
 
   // ---- Underlines and strikethrough -----------------------------------------

@@ -1,6 +1,7 @@
 package browserproto
 
 import (
+	"encoding/json"
 	"strconv"
 	"unicode/utf8"
 )
@@ -83,6 +84,9 @@ func appendPaneFrame(b []byte, f *PaneFrame) []byte {
 		b = append(b, `,"scroll":`...)
 		b = appendScroll(b, f.Scroll)
 	}
+	if len(f.Images) > 0 {
+		b = appendImages(b, f.Images)
+	}
 	return append(b, '}')
 }
 
@@ -121,7 +125,24 @@ func appendPaneDiff(b []byte, d *PaneDiff) []byte {
 		b = append(b, `,"scroll":`...)
 		b = appendScroll(b, d.Scroll)
 	}
+	if d.Images != nil {
+		b = appendImages(b, *d.Images)
+	}
 	return append(b, '}')
+}
+
+// appendImages writes the images field. encoding/json does the list itself: nearly
+// every frame has none, the longest are a small part of a frame's cells, and
+// floats have formatting rules that are not worth repeating here.
+func appendImages(b []byte, images []PaneImage) []byte {
+	list, err := json.Marshal(images)
+	if err != nil {
+		// Only a NaN or an infinity fails, which no frame off the wire can hold,
+		// since JSON has no way to write one.
+		return b
+	}
+	b = append(b, `,"images":`...)
+	return append(b, list...)
 }
 
 // appendCellFields writes a Cell's fields without the braces, so DiffCell can

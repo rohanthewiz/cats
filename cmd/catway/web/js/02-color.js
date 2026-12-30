@@ -82,7 +82,10 @@
       // draw on the next frame, rows holds the rows a diff touched, and
       // curRow/curCol are where the cursor was last painted (-1: none painted)
       // and curShape the shape it was painted in.
-      full: true, rows: new Set(), curRow: -1, curCol: -1, curShape: "" };
+      full: true, rows: new Set(), curRow: -1, curCol: -1, curShape: "",
+      // Pictures (18-images): what the last frame placed, and for each picture
+      // number the last key that has loaded.
+      images: [], imgShown: new Map() };
     // Clicking the header (not its buttons) focuses the pane; double-click
     // renames, right-click opens the pane menu (chrome or canvas); holding
     // and moving drags the pane onto another to swap slots. The sidebar pane

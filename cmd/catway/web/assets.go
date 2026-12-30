@@ -112,6 +112,7 @@ var jsFiles = []string{
 	"15-history.js",     // HISTORY: the command ledger
 	"16-hostdialog.js",  // attach-host dialog, host menu, HOSTS rendering
 	"17-agentlist.js",   // AGENTS + PLUGINS rendering, focus and lock marking
+	"18-images.js",      // pictures in panes: fetching, keeping and drawing them
 	"18-render.js",      // canvas painting: cells, scrollbar, copy cursor, selection
 	"19-messages.js",    // inbound message dispatch and the send helpers
 	"20-keys.js",        // keyboard: modifiers, routing, the global keymap

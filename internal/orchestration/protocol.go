@@ -107,6 +107,9 @@ const (
 	// MsgRequestFile asks for one file operation on the daemon's own disk —
 	// stat, a ranged read, a ranged write.
 	MsgRequestFile MessageType = "request_file"
+	// MsgRequestImage asks for the pixels of a picture a frame placed
+	// (Frame.Images); see RequestImage.
+	MsgRequestImage MessageType = "request_image"
 	// MsgSetFramePanes names the panes the client wants frames for; see
 	// FeatureFrameGate.
 	MsgSetFramePanes MessageType = "set_frame_panes"
@@ -139,6 +142,7 @@ const (
 	MsgWorktreeResult MessageType = "worktree_result"
 	MsgGitSyncResult  MessageType = "git_sync_result"
 	MsgFileResult     MessageType = "file_result"
+	MsgImageData      MessageType = "image_data"
 	// MsgPaneActivity says a pane outside the frame gate produced output.
 	MsgPaneActivity MessageType = "pane_activity"
 	MsgHookReport   MessageType = "hook_report"
@@ -250,6 +254,11 @@ const (
 	// Opt-in per session: until the client sends the list, every pane streams,
 	// which is what an older client (and a probe) expects.
 	FeatureFrameGate = "frame_gate"
+	// FeatureImages: the daemon draws Kitty graphics. Its frames list the
+	// pictures on screen (Frame.Images), and it answers MsgRequestImage with one's
+	// pixels. It also means it puts Create/Resize's cell size to use, which a
+	// daemon without it accepts and ignores.
+	FeatureImages = "images"
 )
 
 // --- Commands (Rust → Go) ---------------------------------------------------
@@ -724,7 +733,7 @@ func NewWelcomeAt(version int, errMsg string, panes []uint32) Welcome {
 func Features() []string {
 	return []string{FeaturePing, FeatureHostStats, FeatureListDir, FeatureWorktree,
 		FeatureGitSync, FeatureHookRelay, FeatureControlRelay, FeatureCommandLedger,
-		FeatureFileTransfer, FeatureFrameGate}
+		FeatureFileTransfer, FeatureFrameGate, FeatureImages}
 }
 
 type PaneFrame struct {
@@ -1285,6 +1294,48 @@ func NewFileResult(id uint64, res filexfer.OpResult) FileResult {
 	return FileResult{Type: MsgFileResult, ID: id, Result: res}
 }
 
+// RequestImage asks for the pixels behind an ImagePlacement's key. The answer is
+// one or more ImageData with the same ID.
+//
+// Id-matched like a file request, and for the same reason: a client asks for
+// every new picture on a screen at once.
+type RequestImage struct {
+	Type   MessageType `json:"type"`
+	ID     uint64      `json:"id"`
+	PaneID uint32      `json:"pane_id"`
+	Key    string      `json:"key"`
+}
+
+func NewRequestImage(id uint64, pane uint32, key string) RequestImage {
+	return RequestImage{Type: MsgRequestImage, ID: id, PaneID: pane, Key: key}
+}
+
+// ImageData is a piece of a picture, as a PNG file cut into parts that arrive in
+// order; More is set on all but the last. In parts because one message can hold
+// 8 MiB and a picture can be more, and so that frames get their turn on the
+// connection in between (see Host.sendImage).
+//
+// Error ends the request instead. The usual one is ErrImageGone: the picture was
+// on a frame, and by the time it was asked for the program had replaced it.
+type ImageData struct {
+	Type  MessageType `json:"type"`
+	ID    uint64      `json:"id"`
+	Data  []byte      `json:"data,omitempty"`
+	More  bool        `json:"more,omitempty"`
+	Error string      `json:"error,omitempty"`
+}
+
+func NewImageData(id uint64, data []byte, more bool) ImageData {
+	return ImageData{Type: MsgImageData, ID: id, Data: data, More: more}
+}
+
+func NewImageError(id uint64, msg string) ImageData {
+	return ImageData{Type: MsgImageData, ID: id, Error: msg}
+}
+
+// ErrImageGone is ImageData.Error for a key the pane no longer has.
+const ErrImageGone = "the picture is no longer on the pane's screen"
+
 // HookReport forwards one request that arrived on the daemon's hook socket,
 // verbatim. The daemon does not parse it and does not act on it: the agent
 // state it describes belongs to a pane the orchestrator owns, and the hook API
@@ -1398,6 +1449,37 @@ type Frame struct {
 	// top. Only sent to a client that advertised ClientFeatureShiftFrames. See
 	// Shift for the exact semantics.
 	Shift *Shift `json:"shift,omitempty"`
+	// Images is where the pictures on the grid are, lowest first. nil means none
+	// on a full frame and "as they were" on a diff, so a pane with no pictures
+	// never mentions them, and one whose picture stays put while text changes
+	// around it says nothing about it. A non-nil list replaces the last one
+	// outright, and an empty one is how the last picture leaves.
+	//
+	// Needs no client feature: a client that doesn't know the field draws the
+	// text, as it always has.
+	Images *[]ImagePlacement `json:"images,omitempty"`
+}
+
+// ImagePlacement is one picture, or part of one, on a frame's grid
+// (terminal.ImagePlacement, where the fields are explained in full).
+//
+// It names the picture and doesn't carry it. Pixels are fetched by key with
+// RequestImage, once, by a client that hasn't seen that key before. A frame is
+// sent up to 60 times a second and a picture can be megabytes.
+type ImagePlacement struct {
+	ID  uint32 `json:"id"`  // the program's number for it, reused for new pixels
+	Key string `json:"key"` // these exact pixels
+	// Position and size in cells, from the grid's top left. May be fractional,
+	// negative, or past the edge.
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+	// Src is the part to show, [x, y, w, h] in image pixels; nil for all of it.
+	Src *[4]float64 `json:"src,omitempty"`
+	// Z below 0 is under the text, and below terminal.ImageZUnderCells under the
+	// cell backgrounds too.
+	Z int32 `json:"z,omitempty"`
 }
 
 // Shift is a whole-grid scroll folded into a diff frame.
@@ -1564,6 +1646,11 @@ func frameFromSnapshot(cur, prev *terminal.Snapshot, allowShift bool) *Frame {
 		Cursor: frameCursor(cur),
 		Scroll: frameScroll(cur),
 	}
+	if full {
+		f.Images = frameImages(cur, nil)
+	} else {
+		f.Images = frameImages(cur, prev)
+	}
 
 	var hlIndex map[string]uint32 // URI → table index, built only when links present
 	if cur.HasHyperlinks {
@@ -1629,6 +1716,29 @@ func frameScroll(cur *terminal.Snapshot) *ScrollInfo {
 		MaxOffsetFromBottom: cur.Scroll.MaxOffsetFromBottom,
 		ViewportRows:        cur.Scroll.ViewportRows,
 	}
+}
+
+// frameImages is cur's picture list for a frame: nil if a receiver that holds
+// prev's list, or none when prev is nil, has it right already.
+func frameImages(cur, prev *terminal.Snapshot) *[]ImagePlacement {
+	var before []terminal.ImagePlacement
+	if prev != nil {
+		before = prev.Images
+	}
+	if slices.Equal(cur.Images, before) {
+		return nil
+	}
+	// Never a nil slice: that is null in JSON, which decodes as no list at all,
+	// and the last picture would stay on screen after it had gone.
+	list := make([]ImagePlacement, 0, len(cur.Images))
+	for _, p := range cur.Images {
+		out := ImagePlacement{ID: p.ID, Key: p.Key, X: p.X, Y: p.Y, W: p.W, H: p.H, Z: p.Z}
+		if p.SrcW > 0 && p.SrcH > 0 {
+			out.Src = &[4]float64{p.SrcX, p.SrcY, p.SrcW, p.SrcH}
+		}
+		list = append(list, out)
+	}
+	return &list
 }
 
 // resolveCells resolves every cell of snap, row-major, without links: it is

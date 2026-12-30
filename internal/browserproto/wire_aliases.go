@@ -111,6 +111,7 @@ type (
 	PaneDiff                 = wire.PaneDiff
 	PaneExited               = wire.PaneExited
 	PaneFrame                = wire.PaneFrame
+	PaneImage                = wire.PaneImage
 	PaneInfo                 = wire.PaneInfo
 	PaneListResult           = wire.PaneListResult
 	PaneMeta                 = wire.PaneMeta

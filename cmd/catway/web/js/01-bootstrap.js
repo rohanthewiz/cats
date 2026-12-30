@@ -350,6 +350,15 @@
     return { cols: Math.max(20, Math.floor(w / cw)), rows: Math.max(6, Math.floor(h / ch)) };
   }
 
+  // cellPixels is the size of a cell in device pixels, as init and resize report
+  // it. Always at the workspace's own type size, the agent grid's smaller type
+  // included: the panes are the same programs in both, and a size that changed
+  // with the view would have each of them redraw its pictures on every toggle.
+  function cellPixels() {
+    const [cw, ch] = cellSizeAt(FONT_PX);
+    return { cell_w_px: Math.round(cw * dpr), cell_h_px: Math.round(ch * dpr) };
+  }
+
   // The grid is the size of the #panes container (chrome is real HTML around
   // it), so the server's layout rects map straight onto it.
   function gridSize() { ({ cols, rows } = cellsAt(termFontPx())); }
@@ -359,8 +368,8 @@
   // telling the server the new cols/rows is the whole job: the last layout is
   // re-applied against the new cell size to keep the frame correct until the
   // server's relayout lands (a bigger font means fewer cells, so its rects
-  // change too). Cell pixel metrics reported at init aren't resent — β only
-  // consumes them when a pane is created.
+  // change too). The size of a cell goes along with them, because programs that
+  // show pictures scale them by it.
   //
   // The sidebar zooms along with the type (applyUIZoom), and it goes first:
   // a wider sidebar column narrows #panes, and gridSize has to see that.
@@ -373,7 +382,7 @@
     applyUIZoom();
     measure();
     gridSize();
-    sendMsg({ t: "resize", cols, rows });
+    sendMsg({ t: "resize", cols, rows, ...cellPixels() });
     if (layoutMsg) applyLayout(layoutMsg);
     toast(`font ${px}px`);
   }

@@ -56,7 +56,7 @@ func TestSnapshotRowCacheMatchesAFreshRead(t *testing.T) {
 	for step := range 3000 {
 		switch k := rng.Intn(40); {
 		case k == 0:
-			if err := e.Resize(uint16(20+rng.Intn(20)), uint16(5+rng.Intn(6))); err != nil {
+			if err := e.Resize(uint16(20+rng.Intn(20)), uint16(5+rng.Intn(6)), 0, 0); err != nil {
 				t.Fatal(err)
 			}
 		case k < 3:

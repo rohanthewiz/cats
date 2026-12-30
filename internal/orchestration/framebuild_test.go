@@ -64,6 +64,12 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 		func() string { return "\x1b]8;;https://example.com\x1b\\L\x1b]8;;\x1b\\" },
 		func() string { return []string{"\x1b]11;#102030\x1b\\", "\x1b]11;#000000\x1b\\"}[rng.Intn(2)] },
 		func() string { return "界" },
+		// Pictures: one of three, moved and replaced by its next placement, and
+		// now and then all of them deleted.
+		func() string {
+			return fmt.Sprintf("\x1b_Ga=T,q=2,f=24,s=1,v=1,c=2,r=1,C=1,i=%d,p=1;%s\x1b\\", 1+rng.Intn(3), []string{"////", "AAAA"}[rng.Intn(2)])
+		},
+		func() string { return "\x1b_Ga=d\x1b\\" },
 	}
 
 	type variant struct {
@@ -73,12 +79,12 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 	vs := []*variant{{false, false, FrameBuilder{}}, {true, false, FrameBuilder{}},
 		{false, true, FrameBuilder{}}, {true, true, FrameBuilder{}}}
 	var prev *terminal.Snapshot
-	shifts, sharedSteps, empties := 0, 0, 0
+	shifts, sharedSteps, empties, pictures, pictureOnly := 0, 0, 0, 0, 0
 
 	for step := range 1500 {
 		switch k := rng.Intn(50); {
 		case k == 0:
-			_ = e.Resize(uint16(16+rng.Intn(16)), uint16(4+rng.Intn(6)))
+			_ = e.Resize(uint16(16+rng.Intn(16)), uint16(4+rng.Intn(6)), 0, 0)
 		case k == 1:
 			_ = e.Scroll(rng.Intn(7) - 3)
 		case k == 2:
@@ -116,19 +122,28 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 			if got == nil {
 				// Suppressed as empty: the reference must agree there was
 				// nothing to say — no cell, and the same cursor and scroll.
-				if want.Full || want.Shift != nil || len(changedCells(t, want)) != 0 ||
+				if want.Full || want.Shift != nil || want.Images != nil || len(changedCells(t, want)) != 0 ||
 					*frameCursor(prev) != *want.Cursor || !reflect.DeepEqual(frameScroll(prev), want.Scroll) {
 					t.Fatalf("%s: builder sent nothing, the reference sent a change", name)
 				}
 				empties++
 				continue
 			}
-			if !want.Full && want.Shift == nil && len(changedCells(t, want)) == 0 &&
+			if !want.Full && want.Shift == nil && want.Images == nil && len(changedCells(t, want)) == 0 &&
 				*frameCursor(prev) == *want.Cursor && reflect.DeepEqual(frameScroll(prev), want.Scroll) {
 				t.Fatalf("%s: an empty diff was sent", name)
 			}
 			if got.Full != want.Full || got.Sparse != want.Sparse || got.Cols != want.Cols || got.Rows != want.Rows {
 				t.Fatalf("%s: full=%v/%v sparse=%v/%v", name, got.Full, want.Full, got.Sparse, want.Sparse)
+			}
+			if !reflect.DeepEqual(got.Images, want.Images) {
+				t.Fatalf("%s: images %+v, want %+v", name, got.Images, want.Images)
+			}
+			if got.Images != nil && !got.Full {
+				pictures++
+				if got.Shift == nil && len(changedCells(t, got)) == 0 {
+					pictureOnly++
+				}
 			}
 			if !reflect.DeepEqual(got.Shift, want.Shift) {
 				t.Fatalf("%s: shift %+v, want %+v", name, got.Shift, want.Shift)
@@ -153,8 +168,9 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 		}
 		prev = cur
 	}
-	if shifts < 5 || sharedSteps < 100 || empties < 20 {
-		t.Fatalf("weak coverage: %d shifted sparse diffs, %d steps with shared rows, %d empty diffs",
-			shifts, sharedSteps, empties)
+	if shifts < 5 || sharedSteps < 100 || empties < 20 || pictures < 50 || pictureOnly < 5 {
+		t.Fatalf("weak coverage: %d shifted sparse diffs, %d steps with shared rows, %d empty diffs, "+
+			"%d diffs with pictures, %d with nothing else",
+			shifts, sharedSteps, empties, pictures, pictureOnly)
 	}
 }

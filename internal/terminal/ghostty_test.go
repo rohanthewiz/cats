@@ -224,7 +224,7 @@ func TestCursorPosition(t *testing.T) {
 
 func TestResize(t *testing.T) {
 	e, _ := newEmu(t, 80, 24, "hello")
-	if err := e.Resize(40, 10); err != nil {
+	if err := e.Resize(40, 10, 0, 0); err != nil {
 		t.Fatalf("Resize: %v", err)
 	}
 	snap, err := e.Snapshot()

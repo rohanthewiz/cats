@@ -31,7 +31,7 @@ A reload alone serves the old bytes.
 |---|---|---|
 | boot / WS connect | `01-bootstrap.js`, `44-boot.js` | |
 | messages in, `sendCmd` / `sendCmdAwait` out | `19-messages.js` | |
-| pane rendering (canvas) | `18-render.js`, `03-layout.js`, `04-borders.js` | `12-main.css`, `16-splits.css` |
+| pane rendering (canvas) | `18-render.js`, `18-images.js` (pictures), `03-layout.js`, `04-borders.js` | `12-main.css`, `16-splits.css` |
 | tab bar, workspaces sidebar | `07-workspaces.js`, `08-panelist.js` | `07-workspaces.css`, `10-panelist.css` |
 | keys, ⌘-chord routing (`CMD_TO_PANE`) | `20-keys.js` | |
 | mouse, URL click | `22-mouse.js` | |

@@ -1038,6 +1038,9 @@ func (d *daemon) reconcile(alivePanes []uint32) {
 			// welcome's replay sends every survivor a full frame, and until
 			// that lands a sparse diff must not be applied to a stale base.
 			rt.grid.Invalidate()
+			// Nor is it known what cell size a survivor was last told: this catway
+			// may not be the one that told it, or a resize may have been lost.
+			rt.cellW, rt.cellH = 0, 0
 			if alive[pid] {
 				// An adopted survivor keeps its live PTY, real scrollback, and
 				// real cwd — the restored seeds would be stale duplicates, and
@@ -1152,6 +1155,12 @@ func (d *daemon) dispatch(mt orchestration.MessageType, payload []byte) {
 		// AND each answer waits on a network round trip of its own, so the order
 		// they come back in says nothing at all about the order they were asked.
 		o.post(func() { o.resolvePending(gitSyncKey(d.id, ev.ID), ev.Status) })
+	case orchestration.MsgImageData:
+		var ev orchestration.ImageData
+		if err := json.Unmarshal(payload, &ev); err != nil {
+			return
+		}
+		o.post(func() { o.noteImageData(d.id, ev) })
 	case orchestration.MsgFileResult:
 		var ev orchestration.FileResult
 		if err := json.Unmarshal(payload, &ev); err != nil {

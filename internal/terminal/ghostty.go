@@ -14,12 +14,17 @@ import (
 	libghostty "go.mitchellh.com/libghostty"
 )
 
-// Default cell pixel size reported to libghostty on resize. The cell grid we
-// read back is independent of these; they only matter for pixel-based reports
-// (e.g. Kitty graphics, which Phase B doesn't render yet).
+// Default cell pixel size, for a terminal whose client hasn't said. The cell
+// grid we read back is independent of it; it matters for what is measured in
+// pixels: Kitty graphics, and the size reports programs scale them by.
 const (
 	defaultCellWidthPx  = 8
 	defaultCellHeightPx = 16
+
+	// maxCellPx is the most a client may say a cell measures, far above any
+	// real font. It keeps the pixel arithmetic in the engine, which is done in
+	// 32 bits, away from its limits.
+	maxCellPx = 512
 
 	// maxScrollbackBytes is how much memory one pane's history may take.
 	// libghostty defaults to 0 (no scrollback), so the Host must opt in for the
@@ -70,28 +75,53 @@ type ghosttyEmulator struct {
 	rs *libghostty.RenderState
 	ri *libghostty.RenderStateRowIterator
 	rc *libghostty.RenderStateRowCells
+	pi *libghostty.KittyGraphicsPlacementIterator
+
+	// The terminal's size as last set, for size reports and for turning image
+	// pixels into cells. Kept here because a report is asked for from inside a
+	// Write, where calling back into the terminal for it would be reentrant.
+	cols, rows   uint16
+	cellW, cellH uint32
+
+	// imageMetas is what the last snapshot found out about the images on it, by
+	// generation (see imageMeta).
+	imageMetas map[uint64]imageMeta
 
 	// The rows of the last snapshot, reused for rows libghostty reports
 	// clean (see Snapshot). lastLinks[y] records whether row y carries an
 	// OSC 8 link, since a reused row skips the check that finds out.
+	// lastRuns[y] is row y's image placeholders, kept for the same reason.
 	// lastScroll and lastCols are what the cache was taken at: a viewport that
 	// moved or a width that changed invalidates it outright.
 	lastRows   [][]Cell
 	lastLinks  []bool
+	lastRuns   [][]placeholderRun
 	lastCols   uint16
 	lastScroll ScrollMetrics
 }
 
+// options is what New builds a terminal from: libghostty's own, and ours.
+type options struct {
+	term         []libghostty.TerminalOption
+	cellW, cellH uint32
+}
+
 // Option configures a new Emulator.
-type Option func(*[]libghostty.TerminalOption)
+type Option func(*options)
+
+// WithCellPixels sets the size of a cell in pixels (see Emulator.Resize). 0
+// keeps the default.
+func WithCellPixels(w, h uint32) Option {
+	return func(o *options) { o.cellW, o.cellH = w, h }
+}
 
 // WithWritePTY registers a callback the terminal invokes when it needs to write
 // bytes back to the PTY (e.g. responses to device-attribute / cursor-position
 // queries). The Host wires this to the pane's PTY master so query responses are
 // handled entirely within Go.
 func WithWritePTY(fn func(data []byte)) Option {
-	return func(opts *[]libghostty.TerminalOption) {
-		*opts = append(*opts, libghostty.WithWritePty(func(_ *libghostty.Terminal, data []byte) {
+	return func(opts *options) {
+		opts.term = append(opts.term, libghostty.WithWritePty(func(_ *libghostty.Terminal, data []byte) {
 			// Copy: the slice is only valid for the duration of the callback.
 			fn(append([]byte(nil), data...))
 		}))
@@ -100,16 +130,37 @@ func WithWritePTY(fn func(data []byte)) Option {
 
 // New creates a go-libghostty-backed Emulator of the given cell dimensions.
 func New(cols, rows uint16, opts ...Option) (Emulator, error) {
-	topts := []libghostty.TerminalOption{
+	if err := installPNGDecoder(); err != nil {
+		return nil, fmt.Errorf("terminal: png decoder: %w", err)
+	}
+	e := &ghosttyEmulator{cellW: defaultCellWidthPx, cellH: defaultCellHeightPx}
+	o := options{term: []libghostty.TerminalOption{
 		libghostty.WithSize(cols, rows),
 		libghostty.WithMaxScrollback(maxScrollbackBytes),
+		// CSI 14/16/18 t. A program with a picture to show asks this way when it
+		// can't ask the PTY (over ssh, mostly), and gives up when nobody answers.
+		libghostty.WithSizeReport(func(*libghostty.Terminal) (libghostty.SizeReportSize, bool) {
+			return libghostty.SizeReportSize{Rows: e.rows, Columns: e.cols,
+				CellWidth: e.cellW, CellHeight: e.cellH}, true
+		}),
+	}}
+	for _, opt := range opts {
+		opt(&o)
 	}
-	for _, o := range opts {
-		o(&topts)
-	}
-	term, err := libghostty.NewTerminal(topts...)
+	term, err := libghostty.NewTerminal(o.term...)
 	if err != nil {
 		return nil, fmt.Errorf("terminal: new: %w", err)
+	}
+	e.term = term
+	if err := setupImages(term); err != nil {
+		term.Close()
+		return nil, fmt.Errorf("terminal: images: %w", err)
+	}
+	// The engine takes no pixel size when it is created, and with none every
+	// picture would be zero cells tall.
+	if err := e.Resize(cols, rows, o.cellW, o.cellH); err != nil {
+		term.Close()
+		return nil, err
 	}
 
 	rs, err := libghostty.NewRenderState()
@@ -130,8 +181,17 @@ func New(cols, rows uint16, opts ...Option) (Emulator, error) {
 		term.Close()
 		return nil, fmt.Errorf("terminal: row cells: %w", err)
 	}
+	pi, err := libghostty.NewKittyGraphicsPlacementIterator()
+	if err != nil {
+		rc.Close()
+		ri.Close()
+		rs.Close()
+		term.Close()
+		return nil, fmt.Errorf("terminal: placement iterator: %w", err)
+	}
 
-	return &ghosttyEmulator{term: term, rs: rs, ri: ri, rc: rc}, nil
+	e.rs, e.ri, e.rc, e.pi = rs, ri, rc, pi
+	return e, nil
 }
 
 // Write feeds raw VT bytes through the parser. It always consumes all bytes.
@@ -378,10 +438,15 @@ func (e *ghosttyEmulator) InputModes() (InputModes, error) {
 	}, nil
 }
 
-func (e *ghosttyEmulator) Resize(cols, rows uint16) error {
-	if err := e.term.Resize(cols, rows, defaultCellWidthPx, defaultCellHeightPx); err != nil {
+func (e *ghosttyEmulator) Resize(cols, rows uint16, cellW, cellH uint32) error {
+	if cellW == 0 || cellH == 0 {
+		cellW, cellH = e.cellW, e.cellH
+	}
+	cellW, cellH = min(cellW, maxCellPx), min(cellH, maxCellPx)
+	if err := e.term.Resize(cols, rows, cellW, cellH); err != nil {
 		return fmt.Errorf("terminal: resize: %w", err)
 	}
+	e.cols, e.rows, e.cellW, e.cellH = cols, rows, cellW, cellH
 	return nil
 }
 
@@ -457,12 +522,16 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 	buf := make([]byte, 0, 8)
 	var linkRows []uint32 // viewport rows the iterator flags as containing OSC 8 links
 	rowLinks := make([]bool, 0, rows)
+	rowRuns := make([][]placeholderRun, 0, rows)
+	hasRuns := false
 	for e.ri.Next() {
 		y := len(snap.Cells)
 		if reuse && y < len(e.lastRows) {
 			if dirty, err := e.ri.Dirty(); err == nil && !dirty {
 				snap.Cells = append(snap.Cells, e.lastRows[y])
 				rowLinks = append(rowLinks, e.lastLinks[y])
+				rowRuns = append(rowRuns, e.lastRuns[y])
+				hasRuns = hasRuns || len(e.lastRuns[y]) > 0
 				if e.lastLinks[y] {
 					snap.HasHyperlinks = true
 				}
@@ -474,6 +543,7 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 			return nil, fmt.Errorf("terminal: cells: %w", err)
 		}
 		row := make([]Cell, 0, cols)
+		var runs []placeholderRun
 		for e.rc.Next() {
 			g, err := e.rc.AppendGraphemes(buf[:0])
 			if err != nil {
@@ -485,6 +555,13 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 				return nil, fmt.Errorf("terminal: style: %w", err)
 			}
 			c := toCell(string(g), &style)
+			if ph, ok := e.placeholder(c.Rune); ok {
+				// A piece of a picture, not a character: no font has it, and what
+				// a browser draws for it is a box. The cell keeps its background,
+				// which the picture goes on top of.
+				runs = appendPlaceholder(runs, len(row), ph)
+				c.Rune = ""
+			}
 			if c.Underline {
 				if err := e.underline(&c, &colors.Palette); err != nil {
 					e.lastRows = nil
@@ -505,6 +582,8 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 		_ = e.ri.SetDirty(false)
 		snap.Cells = append(snap.Cells, row)
 		rowLinks = append(rowLinks, false)
+		rowRuns = append(rowRuns, runs)
+		hasRuns = hasRuns || len(runs) > 0
 	}
 	_ = e.rs.SetDirty(libghostty.RenderStateDirtyFalse)
 
@@ -534,6 +613,11 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 	}
 
 	e.lastRows, e.lastLinks, e.lastCols, e.lastScroll = snap.Cells, rowLinks, cols, snap.Scroll
+	e.lastRuns = rowRuns
+	if !hasRuns {
+		rowRuns = nil
+	}
+	snap.Images = e.images(rowRuns)
 	return snap, nil
 }
 
@@ -587,6 +671,7 @@ func (e *ghosttyEmulator) cursor() (Cursor, error) {
 }
 
 func (e *ghosttyEmulator) Close() error {
+	e.pi.Close()
 	e.rc.Close()
 	e.ri.Close()
 	e.rs.Close()

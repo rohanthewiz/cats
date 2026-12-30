@@ -44,8 +44,16 @@ function fakeCanvas(w, h) {
     const [a, d, e, f] = st.t;
     return [x * a + e, y * d + f, (x + w2) * a + e, (y + h2) * d + f];
   };
-  // A pixel is covered when its centre is inside the rect — deterministic,
-  // and identical for the same op whichever path issued it.
+  // How much of pixel i the span a..b covers, 0 to 1. A sliver under a thousandth
+  // is rounding in the transform, not coverage.
+  const cover = (i, a, b) => {
+    const c = Math.min(i + 1, b) - Math.max(i, a);
+    return c < 0.001 ? 0 : c > 0.999 ? 1 : c;
+  };
+  // A pixel the rect covers in part keeps some of what was under it, as a real
+  // canvas's does, so there the paint is added to the stack with its share. That is
+  // what shows a clip whose edge falls between two pixels: painting the same thing
+  // through it a second time does not give the same pixel.
   function paint(r, tag) {
     let [x0, y0, x1, y1] = r;
     if (st.clip) {
@@ -53,11 +61,13 @@ function fakeCanvas(w, h) {
       x1 = Math.min(x1, st.clip[2]); y1 = Math.min(y1, st.clip[3]);
     }
     const opaque = st.globalAlpha === 1 && !/^rgba/.test(tag);
-    for (let y = Math.max(0, Math.ceil(y0 - 0.5)); y < Math.min(h, Math.ceil(y1 - 0.5)); y++) {
-      for (let x = Math.max(0, Math.ceil(x0 - 0.5)); x < Math.min(w, Math.ceil(x1 - 0.5)); x++) {
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(h, Math.ceil(y1)); y++) {
+      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(w, Math.ceil(x1)); x++) {
+        const share = cover(y, y0, y1) * cover(x, x0, x1);
+        if (!share) continue;
         const i = y * w + x;
-        const v = st.globalAlpha === 1 ? tag : `${tag}@${st.globalAlpha}`;
-        px[i] = opaque && !tag.startsWith("glyph") ? v : `${px[i]}+${v}`;
+        const v = (st.globalAlpha === 1 ? tag : `${tag}@${st.globalAlpha}`) + (share < 1 ? `%${share.toFixed(2)}` : "");
+        px[i] = opaque && share === 1 && !/^(glyph|img)/.test(tag) ? v : `${px[i]}+${v}`;
       }
     }
   }
@@ -94,6 +104,8 @@ function fakeCanvas(w, h) {
         Math.min(st.clip[2], path[2]), Math.min(st.clip[3], path[3])] : path;
     },
     fillRect(x, y, w2, h2) { paint(dev(x, y, w2, h2), String(st.fillStyle)); },
+    // A picture may have see-through parts, so like a glyph it adds to the stack.
+    drawImage(bmp, sx, sy, sw, sh, x, y, w2, h2) { paint(dev(x, y, w2, h2), `img:${bmp.name}:${sx},${sy},${sw},${sh}`); },
     strokeRect(x, y, w2, h2) { paint(dev(x, y, w2, h2), "stroke:" + st.strokeStyle); },
     fillText(ch, x, y) {
       stats.text++;
@@ -121,17 +133,20 @@ const env = {
   cellFontsPx: 0, cellFontsTab: null,
   panes: new Map(),
   // Single-line consts with trailing comments, which sliceConst cannot lift.
-  SB_W: 6, PAD_X: 6, PAD_Y: 4,
+  SB_W: 6, PAD_X: 6, PAD_Y: 4, IMG_UNDER_CELLS: -(2 ** 30),
+  // Three pictures that have loaded; images.test.mjs is about how they get here.
+  imgCache: new Map(["a", "b", "c"].map((name) => [name, { bmp: { name, width: 30, height: 20 }, bytes: 2400, tries: 1 }])),
+  loadImage: (_, key) => { throw new Error("tried to load " + key); },
 };
 let current = null; // the pane onMessage's pane() hands back
 env.pane = () => current;
 
 const R = loadFns({
-  files: ["01-bootstrap.js", "02-color.js", "03-layout.js", "18-render.js", "19-messages.js"],
+  files: ["01-bootstrap.js", "02-color.js", "03-layout.js", "18-images.js", "18-render.js", "19-messages.js"],
   names: ["scheduleDraw", "markRow", "requestPaint", "paint", "cursorRow", "beginFrame", "draw",
     "drawBand", "paintCells", "paintLines", "drawUnderline", "cursorShape", "drawCursor", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
     "drawCopyCursor", "drawSelection", "rgbOf", "css", "blend", "dimCss", "onMessage",
-    "sameScroll", "setInset", "outsizedFrame", "placePane"],
+    "setImages", "imageFor", "drawImages", "sameScroll", "setInset", "outsizedFrame", "placePane"],
   consts: ["M_BOLD", "UL_SINGLE", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
   env,
   stubs: ["findOutput"], // the find bar's hook in onMessage; no pane here has one open
@@ -166,6 +181,19 @@ function randCell() {
   return c;
 }
 
+// randImages is up to three pictures, in every layer and hanging off every edge.
+function randImages(W, H) {
+  const out = [];
+  for (let n = rnd(4); n > 0; n--) {
+    const im = { id: n, key: "abc"[rnd(3)], x: rnd(W + 4) - 4 + rnd(4) / 4, y: rnd(H + 3) - 3 + rnd(4) / 4, w: 1 + rnd(10), h: 1 + rnd(6) };
+    const z = [0, 0, 5, -1, -7, -(2 ** 30) - 1][rnd(6)];
+    if (z) im.z = z;
+    if (!rnd(3)) im.src = [1, 2, 10, 12];
+    out.push(im);
+  }
+  return out.sort((a, b) => (a.z || 0) - (b.z || 0));
+}
+
 function newTestPane(W, H) {
   const { canvas, ctx, px, stats } = fakeCanvas(W * CELL_W, H * CELL_H);
   const p = { id: "p1", canvas, ctx, px, stats, W, H, cells: [], links: [],
@@ -194,13 +222,16 @@ function firstDiff(a, b, w) {
 // ---- incremental == full, over a random walk --------------------------------
 
 {
-  const W = 24, H = 12;
+  // A size whose inset scale puts the rows on fractions of a pixel. At 24x12 each
+  // row came out exactly 15 pixels tall, and a band with a soft edge passed.
+  const W = 23, H = 11;
   const p = newTestPane(W, H);
+  ok((p.gs * CELL_H) % 1 > 0.01, `the walk's rows fall between pixels (${p.gs * CELL_H})`);
   current = p;
   R.scheduleDraw(p); flush();
   eq(firstDiff(p.px, reference(p), p.canvas.width), null, "the first full draw matches the reference");
 
-  let partial = 0, mismatches = 0, firstBad = null;
+  let partial = 0, pictured = 0, mismatches = 0, firstBad = null;
   for (let step = 0; step < 300; step++) {
     const cells = [];
     const kind = rnd(10);
@@ -226,6 +257,10 @@ function firstDiff(a, b, w) {
     if (rnd(25) === 0) { p.sel = p.sel ? null : { anchor: { x: 2, y: 3 }, cursor: { x: 9, y: 6 }, done: true }; R.scheduleDraw(p); }
     if (rnd(40) === 0) { p.cm = p.cm ? null : { cursor: { x: rnd(W), y: rnd(H) } }; R.scheduleDraw(p); }
 
+    // Pictures come, move and go now and then, and stay put under the rest.
+    if (rnd(10) === 0) msg.images = randImages(W, H);
+    if (p.images && p.images.length && !msg.images) pictured++;
+
     const before = p.stats.text;
     R.onMessage(msg);
     const wasFull = p.full;
@@ -236,6 +271,7 @@ function firstDiff(a, b, w) {
   }
   eq(firstBad, null, "every incremental repaint matches a from-scratch full draw");
   eq(mismatches, 0, "no step diverged");
+  ok(pictured > 100, `many of them with a picture on screen (${pictured})`);
   ok(partial > 100, `most small diffs took the band path (${partial} of 300)`);
 }
 
@@ -296,8 +332,9 @@ function firstDiff(a, b, w) {
       defFg: 0x02d0d0d0, defBg: 0x02101010, scroll: null, modes: { alt: false }, sel: null, cm: null,
       gs: 1, ox: 0, oy: 0, rows: new Set(), ...extra };
     R.draw(p);
-    // The topmost paint at (x, y): what the eye sees there.
-    return (x, y) => px[y * canvas.width + x].split("+").pop();
+    // The topmost paint at (x, y) that covers at least half of it: what the eye
+    // sees there.
+    return (x, y) => px[y * canvas.width + x].split("+").filter((s) => !/%0\.[0-4]/.test(s)).pop().replace(/%.*/, "");
   };
   // inked lists the rows of pixels of column x painted in the ink.
   const inked = (at, x, ink) => { const ys = []; for (let y = 0; y < CELL_H; y++) if (at(x, y) === ink) ys.push(y); return ys; };
@@ -364,6 +401,30 @@ function firstDiff(a, b, w) {
     at = cursor(s);
     eq([at(CELL_W, 0), cells(at)], [FG + "@0.7", CELL_W * CELL_H], `shape ${s} is a block that lets its character show`);
   }
+}
+
+// ---- where a picture goes in the stack ----------------------------------------
+{
+  const W = 4, H = 2, FG = "rgb(208,208,208)", BG = "rgb(16,16,16)", RED = "rgb(255,0,0)";
+  const stackAt = (images, x, y) => {
+    const { canvas, ctx, px } = fakeCanvas((W + 1) * CELL_W, H * CELL_H); // a margin of one cell on the right
+    const cells = new Array(W * H).fill({ s: " " });
+    cells[0] = { s: "q", b: 0x02ff0000 };
+    R.draw({ id: "pi", canvas, ctx, W, H, cells, links: [], cur: { x: 0, y: 0, vis: true }, info: { focused: true },
+      defFg: 0x02d0d0d0, defBg: 0x02101010, scroll: null, modes: { alt: false }, sel: null, cm: null,
+      gs: 1, ox: 0, oy: 0, rows: new Set(), images });
+    return px[y * canvas.width + x].split("+").map((s) => s.split(":").slice(0, 2).join(":"));
+  };
+  const pic = (z, o = {}) => [{ id: 1, key: "a", x: 0, y: 0, w: W, h: H, z, ...o }];
+  const cursor = FG + "@0.7";
+  eq(stackAt(pic(0), 3, 8), [RED, "glyph:q", "img:a", cursor], "z 0 is over the text and under the cursor");
+  eq(stackAt(pic(-1), 3, 8), [RED, "img:a", "glyph:q", cursor], "z -1 is under the text and over the background");
+  eq(stackAt(pic(-(2 ** 30)), 3, 8), [RED, "img:a", "glyph:q", cursor], "…down to the protocol's limit");
+  // An opaque background hides what is under it, so look at both kinds of cell.
+  eq(stackAt(pic(-(2 ** 30) - 1), 3, 8), [RED, "glyph:q", cursor], "past it, a cell's own background covers the picture");
+  eq(stackAt(pic(-(2 ** 30) - 1), 3 * CELL_W, 8), [BG, "img:a"], "…and the pane's does not");
+  eq(stackAt(pic(0, { x: 2, w: 9 }), W * CELL_W + 2, 8), [BG], "a picture wider than the grid stops at its edge");
+  eq(stackAt(pic(0, { key: "zz" }), 3, 8), [RED, "glyph:q", cursor], "one that has not loaded leaves the text alone");
 }
 
 // A cursor that changes shape without moving, and with no cell changed, is

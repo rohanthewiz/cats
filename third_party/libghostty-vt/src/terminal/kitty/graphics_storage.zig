@@ -16,6 +16,11 @@ const Command = command.Command;
 
 const log = std.log.scoped(.kitty_gfx);
 
+/// (cats) The last Image.generation handed out. One counter for the whole
+/// process rather than one per storage: a reset replaces the storage, and
+/// numbers that started over would make a new image look like an old one.
+var last_generation: std.atomic.Value(u64) = .init(0);
+
 /// An image storage is associated with a terminal screen (i.e. main
 /// screen, alt screen) and contains all the transmitted images and
 /// placements.
@@ -60,6 +65,18 @@ pub const ImageStorage = struct {
     total_bytes: usize = 0,
     total_limit: usize = 320 * 1000 * 1000, // 320MB
 
+    /// (cats) The most images, and the most placements, a screen holds. The
+    /// byte limit alone does not bound either: an image can be one pixel, and
+    /// a placement has no pixels at all, but every one is a tracked pin that
+    /// each scroll has to visit.
+    pub const max_count = 1024;
+
+    /// (cats) The most rows or columns a placement may ask for, and the
+    /// largest offset. Far beyond any screen (it is Kitty's largest image
+    /// dimension), and small enough that no arithmetic on a placement can
+    /// overflow: this library is built without overflow checks.
+    pub const max_cells = 10_000;
+
     pub fn deinit(
         self: *ImageStorage,
         alloc: Allocator,
@@ -101,12 +118,104 @@ pub const ImageStorage = struct {
         if (limit < self.total_bytes) {
             const req_bytes = self.total_bytes - limit;
             log.info("evicting images to lower limit, evicting={}", .{req_bytes});
-            if (!try self.evictImage(alloc, req_bytes)) {
+            if (!try self.evictImage(alloc, s, req_bytes)) {
                 log.warn("failed to evict enough images for required bytes", .{});
             }
         }
 
         self.total_limit = limit;
+    }
+
+    /// (cats) The limits for an image about to be loaded into this storage.
+    pub fn loadingLimits(self: *const ImageStorage) LoadingImage.Limits {
+        var limits = self.image_limits;
+        limits.max_bytes = @min(limits.max_bytes, self.total_limit);
+        return limits;
+    }
+
+    /// (cats) Get ready to store an image of the given size under id: drop
+    /// the image that has that id now, then evict until there is room.
+    ///
+    /// addImage makes room as well, but it isn't given the screen, so it
+    /// can't untrack the pins of the placements it evicts, nor remove the
+    /// placements of the image it replaces. The spec asks for the second:
+    /// "When re-transmitting image data for a specific id, the existing
+    /// image and all its placements must be deleted." Without it a program
+    /// that animates by sending frames under one id adds a placement with
+    /// every frame.
+    pub fn makeImageRoom(
+        self: *ImageStorage,
+        alloc: Allocator,
+        s: *terminal.Screen,
+        id: u32,
+        bytes: usize,
+    ) Allocator.Error!void {
+        // Too big whatever is evicted, so nothing is.
+        if (bytes > self.total_limit) return error.OutOfMemory;
+
+        if (self.images.contains(id)) self.removeImage(alloc, s, id);
+        while (self.images.count() >= max_count) {
+            if (!try self.evictImage(alloc, s, 1)) return error.OutOfMemory;
+        }
+        const total = self.total_bytes + bytes;
+        if (total > self.total_limit) {
+            if (!try self.evictImage(alloc, s, total - self.total_limit)) {
+                return error.OutOfMemory;
+            }
+        }
+    }
+
+    /// (cats) Get ready to add a placement: if there are too many, evict the
+    /// oldest images along with theirs. Call it before looking up the image
+    /// to place, which may be the one that goes.
+    pub fn makePlacementRoom(
+        self: *ImageStorage,
+        alloc: Allocator,
+        s: *terminal.Screen,
+    ) Allocator.Error!void {
+        while (self.placements.count() >= max_count) {
+            if (!try self.evictImage(alloc, s, 1)) return error.OutOfMemory;
+        }
+    }
+
+    /// (cats) Remove an image and every placement of it.
+    fn removeImage(
+        self: *ImageStorage,
+        alloc: Allocator,
+        s: ?*terminal.Screen,
+        id: u32,
+    ) void {
+        var it = self.placements.iterator();
+        while (it.next()) |entry| {
+            if (entry.key_ptr.image_id == id) {
+                if (s) |screen| entry.value_ptr.deinit(screen);
+                self.placements.removeByPtr(entry.key_ptr);
+            }
+        }
+        if (self.images.getEntry(id)) |entry| {
+            self.total_bytes -= entry.value_ptr.data.len;
+            entry.value_ptr.deinit(alloc);
+            self.images.removeByPtr(entry.key_ptr);
+        }
+        self.dirty = true;
+    }
+
+    /// (cats) Remove one placement by the id the program gave it, if it is
+    /// there. addPlacement overwrites a placement that has the same id, which
+    /// would leave the old one's pin tracked for good.
+    pub fn removePlacement(
+        self: *ImageStorage,
+        s: *terminal.Screen,
+        image_id: u32,
+        placement_id: u32,
+    ) void {
+        const entry = self.placements.getEntry(.{
+            .image_id = image_id,
+            .placement_id = .{ .tag = .external, .id = placement_id },
+        }) orelse return;
+        entry.value_ptr.deinit(s);
+        self.placements.removeByPtr(entry.key_ptr);
+        self.dirty = true;
     }
 
     /// Add an already-loaded image to the storage. This will automatically
@@ -120,7 +229,7 @@ pub const ImageStorage = struct {
         if (total_bytes > self.total_limit) {
             const req_bytes = total_bytes - self.total_limit;
             log.info("evicting images to make space for {} bytes", .{req_bytes});
-            if (!try self.evictImage(alloc, req_bytes)) {
+            if (!try self.evictImage(alloc, null, req_bytes)) {
                 log.warn("failed to evict enough images for required bytes", .{});
                 return error.OutOfMemory;
             }
@@ -142,6 +251,7 @@ pub const ImageStorage = struct {
         }
 
         gop.value_ptr.* = img;
+        gop.value_ptr.generation = last_generation.fetchAdd(1, .monotonic) + 1;
         self.total_bytes += img.data.len;
 
         self.dirty = true;
@@ -413,7 +523,9 @@ pub const ImageStorage = struct {
 
                 var it = self.placements.iterator();
                 while (it.next()) |entry| {
-                    if (entry.key_ptr.image_id >= v.first or entry.key_ptr.image_id <= v.last) {
+                    // (cats) "and", where upstream has "or", which every id
+                    // satisfies.
+                    if (entry.key_ptr.image_id >= v.first and entry.key_ptr.image_id <= v.last) {
                         const image_id = entry.key_ptr.image_id;
                         entry.value_ptr.deinit(t.screens.active);
                         self.placements.removeByPtr(entry.key_ptr);
@@ -518,7 +630,15 @@ pub const ImageStorage = struct {
     ///
     /// This will evict as many images as necessary to make space for
     /// req bytes.
-    fn evictImage(self: *ImageStorage, alloc: Allocator, req: usize) !bool {
+    ///
+    /// (cats) s is the screen the placements are on, and is needed to untrack
+    /// their pins. Without one the pins stay tracked.
+    fn evictImage(
+        self: *ImageStorage,
+        alloc: Allocator,
+        s: ?*terminal.Screen,
+        req: usize,
+    ) Allocator.Error!bool {
         assert(req <= self.total_limit);
 
         // Ironically we allocate to evict. We should probably redesign the
@@ -588,25 +708,15 @@ pub const ImageStorage = struct {
         // They're in order of best to evict.
         var evicted: usize = 0;
         for (candidates.items) |c| {
+            const len = (self.images.get(c.id) orelse continue).data.len;
+            log.info("evicting image id={} bytes={}", .{ c.id, len });
+
             // Delete all the placements for this image and the image.
-            var p_it = self.placements.iterator();
-            while (p_it.next()) |entry| {
-                if (entry.key_ptr.image_id == c.id) {
-                    self.placements.removeByPtr(entry.key_ptr);
-                }
-            }
+            self.removeImage(alloc, s, c.id);
+            evicted += len;
 
-            if (self.images.getEntry(c.id)) |entry| {
-                log.info("evicting image id={} bytes={}", .{ c.id, entry.value_ptr.data.len });
-
-                evicted += entry.value_ptr.data.len;
-                self.total_bytes -= entry.value_ptr.data.len;
-
-                entry.value_ptr.deinit(alloc);
-                self.images.removeByPtr(entry.key_ptr);
-
-                if (evicted > req) return true;
-            }
+            // (cats) ">=", where upstream has ">": exactly enough is enough.
+            if (evicted >= req) return true;
         }
 
         return false;
@@ -848,6 +958,29 @@ test "storage: add placement with zero placement id" {
         .image_id = 1,
         .placement_id = .{ .tag = .internal, .id = 1 },
     }) != null);
+}
+
+// (cats)
+test "storage: evicting exactly enough is enough" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t = try terminal.Terminal.init(alloc, .{ .rows = 3, .cols = 3 });
+    defer t.deinit(alloc);
+    var s: ImageStorage = .{ .total_limit = 8 };
+    defer s.deinit(alloc, t.screens.active);
+
+    for ([_]u32{ 1, 2, 3 }) |id| {
+        try s.makeImageRoom(alloc, t.screens.active, id, 4);
+        try s.addImage(alloc, .{ .id = id, .data = try alloc.dupe(u8, "abcd"), .transmit_time = try .now() });
+    }
+    try testing.expect(s.imageById(1) == null);
+    try testing.expect(s.imageById(2) != null);
+    try testing.expect(s.imageById(3) != null);
+    try testing.expectEqual(8, s.total_bytes);
+
+    // Too big for the limit: refused, and nothing is evicted for it.
+    try testing.expectError(error.OutOfMemory, s.makeImageRoom(alloc, t.screens.active, 4, 9));
+    try testing.expectEqual(2, s.images.count());
 }
 
 test "storage: delete all placements and images" {
@@ -1287,9 +1420,11 @@ test "storage: delete images by range 3" {
     s.dirty = false;
     s.delete(alloc, &t, .{ .range = .{ .delete = false, .first = 1, .last = 1 } });
     try testing.expect(s.dirty);
+    // (cats) Image 2 is outside the range, so it and its placement stay.
+    // Upstream expected them gone, which is what its "or" did.
     try testing.expectEqual(@as(usize, 3), s.images.count());
-    try testing.expectEqual(@as(usize, 0), s.placements.count());
-    try testing.expectEqual(tracked, t.screens.active.pages.countTrackedPins());
+    try testing.expectEqual(@as(usize, 1), s.placements.count());
+    try testing.expectEqual(tracked + 1, t.screens.active.pages.countTrackedPins());
 }
 
 test "storage: delete images by range 4" {
@@ -1312,9 +1447,11 @@ test "storage: delete images by range 4" {
     s.dirty = false;
     s.delete(alloc, &t, .{ .range = .{ .delete = true, .first = 1, .last = 1 } });
     try testing.expect(s.dirty);
-    try testing.expectEqual(@as(usize, 1), s.images.count());
-    try testing.expectEqual(@as(usize, 0), s.placements.count());
-    try testing.expectEqual(tracked, t.screens.active.pages.countTrackedPins());
+    // (cats) Image 2 is outside the range, so it and its placement stay.
+    // Upstream expected them gone, which is what its "or" did.
+    try testing.expectEqual(@as(usize, 2), s.images.count());
+    try testing.expectEqual(@as(usize, 1), s.placements.count());
+    try testing.expectEqual(tracked + 1, t.screens.active.pages.countTrackedPins());
 }
 
 test "storage: aspect ratio calculation when only columns or rows specified" {

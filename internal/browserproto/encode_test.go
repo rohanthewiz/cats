@@ -38,6 +38,21 @@ func randWireCell(rng *rand.Rand) Cell {
 	return c
 }
 
+// randWireImages is a picture list of any length, none included: in a diff an
+// empty list and no list are different messages.
+func randWireImages(rng *rand.Rand) []PaneImage {
+	out := []PaneImage{}
+	for range rng.Intn(4) {
+		p := PaneImage{ID: rng.Uint32(), Key: "00ff", X: float64(rng.Intn(9)) - 4.25, Y: rng.Float64() * 100, W: 3, H: 1.5,
+			Z: int32(rng.Uint32())}
+		if rng.Intn(2) == 0 {
+			p.Src = &[4]float64{0, 1.0625, rng.Float64(), 1e4}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // The appender's contract is exact equality with encoding/json, over random
 // values that exercise every optional field in both states.
 func TestMarshalFrameMatchesEncodingJSON(t *testing.T) {
@@ -65,6 +80,9 @@ func TestMarshalFrameMatchesEncodingJSON(t *testing.T) {
 			if rng.Intn(2) == 0 {
 				f.Scroll = &Scroll{Off: rng.Intn(1000) - 10, Max: rng.Intn(1000), Rows: rng.Intn(100)}
 			}
+			if rng.Intn(3) == 0 {
+				f.Images = randWireImages(rng)
+			}
 			if rng.Intn(4) == 0 {
 				f.T = "" // Marshal stamps it; so must the appender
 			}
@@ -88,6 +106,10 @@ func TestMarshalFrameMatchesEncodingJSON(t *testing.T) {
 			}
 			if rng.Intn(2) == 0 {
 				d.Scroll = &Scroll{Off: rng.Intn(10), Max: rng.Intn(1000), Rows: rng.Intn(100)}
+			}
+			if rng.Intn(3) == 0 {
+				images := randWireImages(rng)
+				d.Images = &images
 			}
 			if rng.Intn(4) == 0 {
 				d.T = ""

@@ -28,10 +28,9 @@
       // cols/rows/cell_* are the workspace's either way; the mode's own cells go
       // beside them.
       const area = windowMode() ? cellsIn("") : { cols, rows };
-      const [cw, ch] = cellSizeAt(FONT_PX);
       workspaceArea = area;
       sendMsg({ t: "init", v: PV, cols: area.cols, rows: area.rows, dpr,
-        cell_w_px: Math.round(cw * dpr), cell_h_px: Math.round(ch * dpr),
+        ...cellPixels(),
         agent_grid: agentGrid ? { cols, rows, pane: focusedPaneId() || 0 } : undefined,
         fill: paneFill ? { cols, rows, pane: focusedPaneId() || 0 } : undefined,
         workspace: urlWorkspace(), features: ["pane_shift"],

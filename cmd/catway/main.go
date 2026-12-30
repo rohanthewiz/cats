@@ -498,6 +498,9 @@ func registerRoutes(s *rweb.Server, o *orch, guard *authGuard) {
 	// URLs they are shown, and a GET that answered a prompt would be answered
 	// by whatever prefetched it.
 	s.Post(notifyActionPath+":token", o.handleNotifyAction)
+	// The pixels of pictures in panes, which the page fetches as frames name them
+	// (paneimage.go).
+	s.Get(wire.PathPaneImage+":pane/:key", o.handlePaneImage)
 	// The peer-sync surface another catway dials (peers.go). Behind the guard
 	// like everything but the three public paths above: the credential is
 	// this catway's own secret, presented as a bearer token.

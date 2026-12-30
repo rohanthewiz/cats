@@ -44,6 +44,10 @@ pub const LoadingImage = struct {
     /// used if q isn't set on subsequent chunks.
     quiet: command.Command.Quiet,
 
+    /// The most bytes this image may have, sent or decoded. See
+    /// Limits.max_bytes.
+    max_bytes: usize = max_size,
+
     /// The limits of the Kitty Graphics protocol we should allow.
     ///
     /// This can be used to restrict the type of images and other
@@ -54,6 +58,16 @@ pub const LoadingImage = struct {
         file: bool,
         temporary_file: bool,
         shared_memory: bool,
+
+        /// The most bytes one image may have while it is loading, counted
+        /// both as sent and as decoded.
+        ///
+        /// (cats) The storage limit is only checked once an image is
+        /// complete, so without this a program could hold 400MB of an
+        /// unfinished upload in a terminal whose limit is far smaller, or
+        /// inflate a few KB into as much. ImageStorage.loadingLimits sets
+        /// it from the storage limit.
+        max_bytes: usize = max_size,
 
         pub const all: Limits = .{
             .file = true,
@@ -92,6 +106,7 @@ pub const LoadingImage = struct {
 
             .display = cmd.display(),
             .quiet = cmd.quiet,
+            .max_bytes = @min(limits.max_bytes, max_size),
         };
 
         // Special case for the direct medium, we just add the chunk directly.
@@ -314,7 +329,7 @@ pub const LoadingImage = struct {
         // Read the file
         var managed: std.ArrayList(u8) = .empty;
         errdefer managed.deinit(alloc);
-        const size: usize = if (t.size > 0) @min(t.size, max_size) else max_size;
+        const size: usize = if (t.size > 0) @min(t.size, self.max_bytes) else self.max_bytes;
         reader.appendRemaining(alloc, &managed, .limited(size)) catch {
             log.warn("failed to read temporary file: {?}", .{buf_reader.err});
             return error.InvalidData;
@@ -361,8 +376,8 @@ pub const LoadingImage = struct {
         if (data.len == 0) return;
 
         // If our data would get too big, return an error
-        if (self.data.items.len + data.len > max_size) {
-            log.warn("image data too large max_size={}", .{max_size});
+        if (self.data.items.len + data.len > self.max_bytes) {
+            log.warn("image data too large max_bytes={}", .{self.max_bytes});
             return error.InvalidData;
         }
 
@@ -457,7 +472,7 @@ pub const LoadingImage = struct {
         // Write it to an array list
         var list: std.ArrayList(u8) = .empty;
         errdefer list.deinit(alloc);
-        stream.reader.appendRemaining(alloc, &list, .limited(max_size)) catch {
+        stream.reader.appendRemaining(alloc, &list, .limited(self.max_bytes)) catch {
             log.warn("failed to read decompressed data: {?}", .{stream.err});
             return error.DecompressionFailed;
         };
@@ -485,8 +500,8 @@ pub const LoadingImage = struct {
         };
         defer alloc.free(result.data);
 
-        if (result.data.len > max_size) {
-            log.warn("png image too large size={} max_size={}", .{ result.data.len, max_size });
+        if (result.data.len > self.max_bytes) {
+            log.warn("png image too large size={} max_bytes={}", .{ result.data.len, self.max_bytes });
             return error.InvalidData;
         }
 
@@ -513,6 +528,12 @@ pub const Image = struct {
     compression: command.Transmission.Compression = .none,
     data: []const u8 = "",
     transmit_time: std.time.Instant = undefined,
+
+    /// (cats) A number no other stored image has or had, set when the image
+    /// is stored. A program can send new pixels under an id it has used
+    /// before; this is what tells an embedder that a copy it made of image
+    /// N is out of date, without comparing the pixels.
+    generation: u64 = 0,
 
     /// Set this to true if this image was loaded by a command that
     /// doesn't specify an ID or number, since such commands should

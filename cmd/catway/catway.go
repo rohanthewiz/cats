@@ -72,7 +72,10 @@ type paneRuntime struct {
 	agent      *orchestration.PaneAgent
 	cols       uint16
 	rows       uint16
-	exited     *int
+	// cellW and cellH are the cell size its daemon was last given for it, 0 when
+	// that isn't known (cellSizeStale).
+	cellW, cellH uint32
+	exited       *int
 	// exitedAt stamps when that exit was first observed — the reaper's clock
 	// (reap.go), zero while the pane is alive. Separate from `exited` because
 	// the two answer different questions: `exited` is "is this pane a corpse"
@@ -234,7 +237,10 @@ type orch struct {
 	area  layout.Rect
 	cellW uint32
 	cellH uint32
-	cwd   string
+	// cellKnown: a window has reported cellW and cellH; until then they are a
+	// guess (noteCellSize).
+	cellKnown bool
+	cwd       string
 	// wsArea is each workspace's layout grid, keyed by public workspace id —
 	// the area of the sizer view that most recently reported while showing it
 	// (decision 5: last reporter wins). This is what stops a second window's
@@ -336,7 +342,11 @@ type orch struct {
 	// file.put) on a remote host. Id-correlated for the block lookup's reason
 	// and one more: a transfer is a loop of chunks, so a `catctl cp` has several
 	// in flight against one machine at a time.
-	nextFileReq  uint64
+	nextFileReq uint64
+	// imageFetches is the pictures on their way from a daemon, by request id
+	// (paneimage.go).
+	imageFetches map[uint64]*imageFetch
+	nextImageReq uint64
 	openCmds     map[uint32]*openCmd
 	ledgerLogged map[string]bool
 	// structPanes (pane id → public handle) and structFocus snapshot the model's
@@ -1328,7 +1338,7 @@ func (o *orch) syncDaemon() {
 		switch {
 		case !rt.created:
 			o.createPane(rt)
-		case changed && rt.exited == nil:
+		case (changed || o.cellSizeStale(rt)) && rt.exited == nil:
 			// An exited pane stays on screen (the reaper's countdown), so any
 			// layout change reaches it here, but the daemon dropped its PTY
 			// at EOF and would answer "no such pane". The new grid is still
@@ -1336,6 +1346,7 @@ func (o *orch) syncDaemon() {
 			// size.
 			r := orchestration.NewResize(pid, cols, rows)
 			r.CellWidthPx, r.CellHeightPx = o.cellW, o.cellH
+			rt.cellW, rt.cellH = o.cellW, o.cellH
 			o.hostOf(rt).send(r)
 		}
 	}
@@ -1362,6 +1373,7 @@ func (o *orch) createPane(rt *paneRuntime) {
 		cp.Cwd = dir
 	}
 	cp.CellWidthPx, cp.CellHeightPx = o.cellW, o.cellH
+	rt.cellW, rt.cellH = o.cellW, o.cellH
 	// Arm the integration hooks: every pane learns the hook-report socket and
 	// its own public handle (WS7's catctl installers plant hooks that read
 	// exactly these variables).
@@ -2050,6 +2062,7 @@ func (o *orch) flushPending(errMsg string) { o.flushPendingFor("", errMsg) }
 // request belongs to is keyHost's question: a pane's host for the pane-addressed
 // kinds, and the named one for a worktree command.
 func (o *orch) flushPendingFor(hostID, errMsg string) {
+	o.failImagesFor(hostID, errMsg)
 	for key, q := range o.pendingReqs {
 		if hostID != "" && o.keyHost(key) != hostID {
 			continue
@@ -3437,9 +3450,7 @@ func (o *orch) registerConn(c *client, init *browserproto.Init) {
 			// reflow the first one's panes.
 			o.noteViewArea(c)
 		}
-		if init.CellWPx > 0 && init.CellHPx > 0 {
-			o.cellW, o.cellH = init.CellWPx, init.CellHPx
-		}
+		o.noteCellSize(init.CellWPx, init.CellHPx)
 	}
 	// A page that lost its socket with the agent grid up asks for it back. The
 	// agents may not be known yet (a catway restart), in which case the window
@@ -3730,6 +3741,7 @@ func (o *orch) handleUp(c *client, up any) {
 			c.view.area = layout.Rect{Width: m.Cols, Height: m.Rows}
 			o.noteViewArea(c)
 		}
+		o.noteCellSize(m.CellWPx, m.CellHPx)
 		o.connsDirty = true // Clients carries the grid; it just changed
 		o.applyModel()
 

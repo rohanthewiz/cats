@@ -36,6 +36,7 @@
         p.W = msg.w; p.H = msg.h; p.cells = msg.cells; p.links = msg.links || [];
         p.cur = msg.cur || null; p.defFg = msg.def_fg; p.defBg = msg.def_bg;
         p.scroll = msg.scroll || null;
+        setImages(p, msg.images || []);
         // The layout that says another window sizes this pane comes ahead of the
         // frame in that size, so the fit is worked out again here. For a pane
         // that needs none it comes to what it was.
@@ -67,6 +68,9 @@
           if (y !== lastY) { markRow(p, y); lastY = y; }
         }
         if (msg.cur) p.cur = msg.cur;
+        // Absent means the pictures are as they were. A picture covers rows this
+        // diff may not mention, on the way in and on the way out.
+        if (msg.images) { setImages(p, msg.images); p.full = true; }
         // Every frame carries current scroll, absent ⇒ no scrollback: reset, don't
         // retain (a stale max misplaces read coords after the buffer shrinks, e.g. clear).
         // A scroll that MOVED repaints everything: the scrollbar thumb spans

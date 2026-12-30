@@ -207,7 +207,7 @@ function world(o = {}) {
   // frame in the old size, and the big one comes after it.
   const p = { id: 1, W: 40, H: 10, exited: null, info: { fit: true } };
   const f = loadFns({ files: ["03-layout.js", "19-messages.js"], names: ["onMessage", "setInset", "outsizedFrame"],
-    consts: ["MIN_INSET_SCALE"], stubs: ["findOutput", "scheduleDraw"],
+    consts: ["MIN_INSET_SCALE"], stubs: ["findOutput", "setImages", "scheduleDraw"],
     env: { agentGrid: null, cellW: 10, cellH: 20, PAD_X: 6, PAD_Y: 4, pane: () => p } });
   f.setInset(p, 400, 200);
   const before = p.gs;

@@ -36,12 +36,46 @@ concrete implementation lives behind `-tags ghostty`.
 | `DefaultFg`, `DefaultBg` | what a `nil` cell colour resolves to |
 | `HasHyperlinks` | lets the frame builder skip the per-cell OSC 8 scan when there are none |
 | `Scroll` | `ScrollMetrics`: offset from bottom, available history lines, viewport rows |
+| `Images` | the pictures on the viewport and where each goes; see [Pictures](#pictures) |
 
 A `Cell` is one grapheme cluster plus resolved styling; `nil` fg/bg mean "use the
 terminal default", and they are resolved to concrete colours before crossing the
 seam. An underlined cell also says which kind of line it has (single, double,
 curly, dotted or dashed) and the line's own colour, `nil` when it takes the
 text's.
+
+### Pictures
+
+A program can put pictures in a pane with the
+[Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/). Each
+entry of `Snapshot.Images` is one placement, in cells: where it goes (`X`, `Y`, `W`,
+`H`, fractional, and off the grid's edge when it is partly scrolled away), which part
+of the picture (`SrcX` … `SrcH`, in its own pixels), its layer (`Z`) and a `Key`.
+Pictures held in place by Unicode placeholder characters come out the same way, and
+their cells read as blanks.
+
+The key stands for the pixels: a hash of the picture's content, so the same picture
+sent again keeps its key and a new one under the old number gets another. A snapshot
+never holds pixels. `Emulator.Image(key)` gives them to whoever asks, for as long as
+the picture is in the terminal.
+
+What a pane may hold is bounded, because the bytes come from whatever runs in it:
+
+| Limit | Value |
+|-------|-------|
+| decoded pictures, per screen (main and alternate) | 64 MB; past it pictures are dropped, those not on screen first, then the oldest |
+| one picture as it is sent | 16 MiB |
+| pictures, and placements, per screen | 1024 each |
+
+Raw RGB and RGBA pixels (also zlib-compressed) and PNG are accepted, and only in the
+escape sequence itself. The protocol's other ways of sending, by file path, temporary
+file or shared memory, are off: they would have the daemon open whatever a program
+names. Animation frames (`a=f`) are not supported; a program animates by sending the
+next picture under the same number.
+
+Programs size pictures by the pixels in a cell, so a pane's terminal knows them: the
+page reports its cell size, and it reaches the program as `TIOCGWINSZ`'s pixel fields
+and as the answers to `CSI 14 t`, `CSI 16 t` and `CSI 18 t`.
 
 ### Text extraction
 

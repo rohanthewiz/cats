@@ -735,7 +735,50 @@ type PaneFrame struct {
 	Links  []string `json:"links,omitempty"`
 	Cells  []Cell   `json:"cells"`
 	Scroll *Scroll  `json:"scroll,omitempty"`
+	// Images is every picture on the grid, lowest first; absent means none.
+	Images []PaneImage `json:"images,omitempty"`
 }
+
+// PaneImage is one picture, or part of one, on a pane's grid (Kitty graphics).
+// It says which picture and where. The pixels are fetched separately, over HTTP,
+// from PathPaneImage: they can be megabytes, and on the socket they would stand
+// between the user's typing and its echo.
+//
+// Key names the exact pixels, so a client keeps what it has fetched and a picture
+// that moves, or is drawn twice, is fetched once. ID is the program's own number
+// for it. A program that animates sends each frame under one ID with a new Key, and
+// a client can go on showing the last Key it has for an ID until the next loads.
+//
+// X, Y, W, H are in cells from the grid's top left: fractional, possibly negative
+// or past the edge, and to be clipped to the grid. Src is the part to show,
+// [x, y, w, h] in the picture's pixels, absent for all of it.
+//
+// Z is the layer. 0 and up is over the text; below 0 is under the text and over
+// the cells' backgrounds; below ImageZUnderCells is under those too, over the
+// pane's own background.
+type PaneImage struct {
+	ID  uint32      `json:"id"`
+	Key string      `json:"key"`
+	X   float64     `json:"x"`
+	Y   float64     `json:"y"`
+	W   float64     `json:"w"`
+	H   float64     `json:"h"`
+	Src *[4]float64 `json:"src,omitempty"`
+	Z   int32       `json:"z,omitempty"`
+}
+
+// ImageZUnderCells: a PaneImage with a Z below this goes under the cells'
+// backgrounds. The value is the Kitty protocol's.
+const ImageZUnderCells = -1 << 30
+
+// PathPaneImage is where a PaneImage's pixels are, as a PNG:
+//
+//	GET <PathPaneImage><pane>/<key>
+//
+// It takes the same credential as /ws. Anything but a 200 means not now. A 404 is
+// the ordinary one: the picture had left the pane's screen by the time it was
+// asked for, and the frame that says so is on its way.
+const PathPaneImage = "/pane-image/"
 
 // DiffCell is one changed cell: I is the row-major index into the pane grid.
 type DiffCell struct {
@@ -761,6 +804,10 @@ type PaneDiff struct {
 	Shift  int        `json:"shift,omitempty"`
 	Cells  []DiffCell `json:"cells"`
 	Scroll *Scroll    `json:"scroll,omitempty"`
+	// Images, when present, replaces the pane's picture list; empty clears it.
+	// Absent means the list is as it was. It is the whole list and never a patch:
+	// lists are short, and anything that scrolls changes every entry.
+	Images *[]PaneImage `json:"images,omitempty"`
 }
 
 // --- App-level (§5) -------------------------------------------------------------
