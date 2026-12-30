@@ -83,7 +83,7 @@ func (o *orch) publishAgent(rt *paneRuntime) {
 	// Re-resolve the pane's model (agentmodel.go) before the broadcast below:
 	// an agent that just left clears it synchronously, and a refresh that has to
 	// go to disk lands as its own later broadcast.
-	o.refreshAgentModel(rt, agent)
+	o.agentTurned(rt, agent)
 
 	kind := notifyKind(prevState, prevAgent, state, agent)
 	// Attention marker (cats's pane.seen, apply_pane_state_change): leaving

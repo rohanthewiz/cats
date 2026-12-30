@@ -147,6 +147,11 @@ const (
 	// pane. Every publishAgent calls in, and a pane flips state several times a
 	// turn; the model only ever changes between turns.
 	modelRefreshInterval = 20 * time.Second
+	// modelFirstInterval is the gap while the pane has no model to show. The first
+	// turn is the usual case: the read as it began found an empty history, and a
+	// short answer is there within seconds. There is little to spare a pane like
+	// that: its history is small, or not there at all.
+	modelFirstInterval = 2 * time.Second
 	// modelSweepInterval is the built-in period of the background refresh,
 	// which is what catches a /model switch on a pane that then sits idle — with
 	// no state transition, nothing else would re-read its transcript. The live
@@ -157,9 +162,10 @@ const (
 	// context size, which grows on every tool round-trip of a working pane: each
 	// sweep that lands mid-turn is a change, and each change re-broadcasts the
 	// agents rollup session-wide (see setAgentModel). State transitions still
-	// read sooner (bounded by modelRefreshInterval), so a pane that finishes a
-	// turn shows its final figure promptly; the sweep only bounds how stale a
-	// pane sitting in one state can get.
+	// read sooner (bounded by modelRefreshInterval, and put off rather than dropped
+	// when they come inside it: agentTurned), so a pane that finishes a turn shows
+	// its final figure promptly; the sweep only bounds how stale a pane sitting in
+	// one state can get.
 	modelSweepInterval = time.Minute
 	// modelTailBytes bounds the tail read. Transcripts run to megabytes; the
 	// last assistant record is all but always within a few KB of the end.
@@ -181,7 +187,10 @@ const (
 // posting the result back onto the loop. agent is the pane's arbitrated agent
 // label: a pane running an agent this cannot read drops any model it was carrying
 // (the agent exited, or another one took the pane over).
-func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
+//
+// It returns 0, or how long until a read that came too soon after the last one
+// could be made. Most callers let that go: the sweep will be round again.
+func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) time.Duration {
 	resolver, known := modelResolvers[agent]
 	root := o.modelRoots[agent]
 	// The readers walk this machine's ~/.claude and copilot state, keyed by the
@@ -197,14 +206,23 @@ func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
 		rt.agentModel = ""
 		rt.blank = ""
 		rt.modelAt = time.Time{}
-		return
+		return 0
 	}
-	if rt.modelBusy || time.Since(rt.modelAt) < modelRefreshInterval {
-		return
+	gap := modelRefreshInterval
+	if rt.agentModel == "" {
+		gap = modelFirstInterval
+	}
+	if rt.modelBusy {
+		return gap // the one in flight may have read the file before what changed it
+	}
+	if wait := gap - time.Since(rt.modelAt); wait > 0 {
+		return wait
 	}
 	rt.modelBusy = true
-	pid, cwd := rt.id, rt.cwd
+	pid := rt.id
 	session, origin, _ := rt.sessionOrigin(agent)
+	cwd := rt.historyCwd(agent)
+	_, state := rt.effectiveAgent()
 	read := resolver.read
 	// The blank read rides the model read but only for a pinned session, and
 	// not for one already seen non-blank (agentblank.go).
@@ -216,7 +234,8 @@ func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
 	go func() {
 		// blankRead is always set here: a skipped blank read is itself the
 		// answer "not blank" (no pinned session, or one that has had a turn).
-		res := agentReadResult{model: read(root, cwd, session), session: session, started: started, blankRead: true}
+		res := agentReadResult{model: read(root, cwd, session), session: session, started: started,
+			working: state == "working", blankRead: true}
 		if readBlank != nil {
 			blank, found := readBlank(root, session)
 			res.blank = resolveBlank(blank, found, origin)
@@ -224,6 +243,37 @@ func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
 		}
 		o.post(func() { o.setAgentRead(pid, res) })
 	}()
+	return 0
+}
+
+// agentTurned refreshes the model as a pane's agent changes state, now or as soon
+// as the throttle allows. The change that ends a turn is the one that matters, for
+// it is when the history names the model and the final context figure, and in a
+// short turn it falls inside the gap opened by the read that the turn's start made.
+// Dropped, it left the pane without them until the next sweep:
+//
+//	working ─ read (nothing yet) ─ idle ·········· sweep, up to a minute later
+//	                                └─ put off ─ read
+//
+// One put-off read at a time is enough: it reads whatever is there by then.
+func (o *orch) agentTurned(rt *paneRuntime, agent string) {
+	wait := o.refreshAgentModel(rt, agent)
+	if wait <= 0 || rt.modelLater {
+		return
+	}
+	rt.modelLater = true
+	pid := rt.id
+	time.AfterFunc(wait, func() {
+		o.post(func() {
+			// The id may be another pane's by now, whose own flag this isn't.
+			if o.panes[pid] != rt {
+				return
+			}
+			rt.modelLater = false
+			agent, _ := rt.effectiveAgent()
+			o.agentTurned(rt, agent)
+		})
+	})
 }
 
 // agentReadResult is what one background history read found.
@@ -232,7 +282,8 @@ func (o *orch) refreshAgentModel(rt *paneRuntime, agent string) {
 // leaves the pane's blank word alone. nonBlank records a history that has had a turn, so it is never read for
 // blankness again. started is when the read was kicked off, which setAgentRead
 // holds a "blank" answer against: if the pane has gone working since, the
-// answer is out of date before it lands.
+// answer is out of date before it lands. working is that it already was: the read
+// a turn's own start kicks off can be ahead of the agent writing the prompt down.
 type agentReadResult struct {
 	model     string
 	session   string
@@ -240,6 +291,7 @@ type agentReadResult struct {
 	blankRead bool
 	nonBlank  bool
 	started   time.Time
+	working   bool
 }
 
 // setAgentModel records a resolved model alone. Kept for callers that have no
@@ -265,6 +317,24 @@ func (rt *paneRuntime) historySession(agent string) string {
 		return s.value
 	}
 	return ""
+}
+
+// historyCwd is the directory the readers may guess agent's history from when the
+// session id names no file: the pane's own, or "" for no guess.
+//
+// There is none for a conversation known to have only just begun. claude writes its
+// transcript with the first prompt, so until then the id is right and has no file,
+// and the newest one in the directory is somebody else's: the conversation before a
+// /clear, or the pane next door in the same repository. It put their context figure
+// beside this one's "new" and listed their prompts as its own. An id with no file
+// and no such origin keeps the guess, since there it says that the history could not
+// be found and not that there is none.
+func (rt *paneRuntime) historyCwd(agent string) string {
+	switch _, origin, _ := rt.sessionOrigin(agent); origin {
+	case detect.SessionOriginStartup, detect.SessionOriginClear:
+		return ""
+	}
+	return rt.cwd
 }
 
 // historySessionRef is historySession's ref, nil when neither channel has one.
@@ -341,9 +411,9 @@ func (o *orch) setAgentRead(pid uint32, res agentReadResult) {
 		if res.nonBlank {
 			rt.nonBlankSession = res.session
 		}
-		// Asked something while the read was in flight: the history the read
-		// saw was blank, the conversation is not.
-		if blank != "" && rt.workingAt.After(res.started) {
+		// Asked something while the read was in flight, or just before it: the
+		// history the read saw was blank, the conversation is not.
+		if blank != "" && (res.working || rt.workingAt.After(res.started)) {
 			blank = ""
 		}
 	}

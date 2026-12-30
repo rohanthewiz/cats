@@ -151,6 +151,11 @@ up)
 EOF
 
   isolate "$dir"
+  # Run from an agent's shell, as this mostly is, the daemons would hand that
+  # session's own variables to every pane (its id, its messaging socket), and a
+  # claude started in one would take itself for that session's child. Here and not
+  # in isolate(): the caller of `env` is that session, and keeps them.
+  for v in $(env | sed -n 's/^\(CLAUDE[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
   cd "$dir"
   # cathost's own control and hook relays keep their defaults: short per-PID
   # paths in /tmp. They serve panes on a remote host; a local pane is handed

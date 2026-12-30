@@ -154,7 +154,7 @@ func (o *orch) PaneSearchSession(r app.Responder, pane uint32, p app.PaneSearchS
 	}
 
 	// Copied out of rt here for the reason PanePrompts gives: rt is loop-owned.
-	cwd, session, search := rt.cwd, rt.historySession(agent), resolver.search
+	cwd, session, search := rt.historyCwd(agent), rt.historySession(agent), resolver.search
 	go func() {
 		hits, total, found := search(root, cwd, session, q)
 		o.post(func() {

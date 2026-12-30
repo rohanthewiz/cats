@@ -77,7 +77,7 @@ func (o *orch) PanePrompts(r app.Responder, pane uint32, limit int) {
 
 	// Everything the read needs is copied out of rt here: rt is loop-owned,
 	// and the goroutine below must not touch it.
-	cwd, session, read := rt.cwd, rt.historySession(agent), resolver.prompts
+	cwd, session, read := rt.historyCwd(agent), rt.historySession(agent), resolver.prompts
 	go func() {
 		prompts := read(root, cwd, session, limit)
 		o.post(func() {

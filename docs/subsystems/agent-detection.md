@@ -259,7 +259,10 @@ The last one is a guess, and the reason the first two exist: two panes running
 one agent in one repository share a working directory, so it resolves both to
 whichever session wrote last — both rows name one pane's model, and both flip
 together when either pane switches models. The detected channel is what covers
-the ordinary pane, since most panes have no integration installed.
+the ordinary pane, since most panes have no integration installed. The guess is not
+made for a conversation known to have just begun (a fresh launch, or a `/clear`):
+claude writes its file with the first prompt, so there is nothing to find yet, and the
+pane shows no model and no prompts until then.
 
 Every candidate pid in the pane's foreground process group is tried, in order,
 because the process carrying the *name* need not be the one keeping the state: a

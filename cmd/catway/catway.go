@@ -122,6 +122,8 @@ type paneRuntime struct {
 	// flight: what that read brings back is the previous conversation's answer,
 	// so it is discarded and re-read rather than published.
 	modelDirty bool
+	// modelLater marks a read put off until the throttle allows it (agentTurned).
+	modelLater bool
 	// detectedSession is the conversation the pane's agent process is in, as the
 	// host resolved it from the agent's own pid-keyed registry
 	// (orchestration.PaneAgentSession). It is the fallback for agentSession: the

@@ -150,4 +150,67 @@ func TestStaleBlankReadIsDropped(t *testing.T) {
 	if rt.blank != "new" {
 		t.Fatalf("fresh blank read dropped: %q", rt.blank)
 	}
+	// Started just after the pane went working, by that very change: the prompt may
+	// not be in the history yet.
+	rt.blank = ""
+	o.setAgentRead(rt.id, agentReadResult{session: "s", blank: "new", blankRead: true, working: true, started: rt.workingAt.Add(time.Millisecond)})
+	if rt.blank != "" {
+		t.Fatalf("a read from the start of a turn put the dot back: %q", rt.blank)
+	}
+}
+
+// A first turn over in a second. The read made as it began found no model, and the
+// one its end asks for comes too soon after that: it has to be put off, not dropped,
+// or the pane shows no model until the next sweep.
+func TestAShortFirstTurnNamesItsModel(t *testing.T) {
+	o, rt, _ := hookOrch(t)
+	projects := t.TempDir()
+	o.modelRoots["claude"] = projects
+	rt.cwd = "/Users/x/proj"
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: rt.id, Agent: "claude", State: "idle"})
+	o.applyPaneAgentSession(orchestration.PaneAgentSession{PaneID: rt.id, Agent: "claude", SessionID: "sess-n", Origin: "startup"})
+	waitFor(t, o, func() bool { return !rt.modelBusy && rt.blank == "new" })
+
+	rt.modelAt = time.Time{} // it sat at its prompt for a while
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: rt.id, Agent: "claude", State: "working"})
+	waitFor(t, o, func() bool { return !rt.modelBusy })
+	if rt.agentModel != "" || rt.blank != "" {
+		t.Fatalf("as the turn begins: model %q, blank %q", rt.agentModel, rt.blank)
+	}
+
+	writeTranscript(t, projects, "-Users-x-proj", "sess-n.jsonl", 0,
+		userPrompt("go", "2026-12-30T02:46:00Z"), assistant("claude-opus-5"))
+	rt.modelAt = time.Now().Add(50*time.Millisecond - modelFirstInterval) // nearly over, to save the test the wait
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: rt.id, Agent: "claude", State: "idle"})
+	if rt.modelBusy || !rt.modelLater {
+		t.Fatalf("the read at the turn's end: busy %v, put off %v; want it put off", rt.modelBusy, rt.modelLater)
+	}
+	waitFor(t, o, func() bool { return rt.agentModel != "" })
+	if rt.modelLater || rt.blank != "" || rt.nonBlankSession != "sess-n" {
+		t.Errorf("after it: put off %v, blank %q, non-blank session %q", rt.modelLater, rt.blank, rt.nonBlankSession)
+	}
+}
+
+// A conversation that has just begun has no file, and is not to be shown with the
+// newest one in its directory. (The prompt list and the session search read from
+// historyCwd too.) Only an id whose origin nobody knows keeps the guess.
+func TestANewConversationBorrowsNoHistory(t *testing.T) {
+	o, rt, _ := hookOrch(t)
+	projects := t.TempDir()
+	o.modelRoots["claude"] = projects
+	rt.cwd = "/Users/x/proj"
+	writeTranscript(t, projects, "-Users-x-proj", "neighbour.jsonl", 0,
+		userPrompt("their prompt", "2026-12-30T02:46:00Z"), assistant("claude-opus-5"))
+	o.onPaneAgent(orchestration.PaneAgent{PaneID: rt.id, Agent: "claude", State: "idle"})
+
+	for origin, want := range map[string]string{"startup": "", "clear": "", "": "claude-opus-5"} {
+		o.applyPaneAgentSession(orchestration.PaneAgentSession{PaneID: rt.id, Agent: "claude", SessionID: "sess-" + origin + "x", Origin: origin})
+		waitFor(t, o, func() bool { return !rt.modelBusy && !rt.modelDirty })
+		if rt.agentModel != want {
+			t.Errorf("origin %q: model %q, want %q", origin, rt.agentModel, want)
+		}
+		if got := rt.historyCwd("claude"); (got == "") != (want == "") {
+			t.Errorf("origin %q: guesses from %q", origin, got)
+		}
+	}
 }
