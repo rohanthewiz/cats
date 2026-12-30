@@ -38,18 +38,9 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-111
+**Next ID:** N-112
 
 ## Open
-
-- **N-109** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value low
-  **Kitty graphics in panes.** The vendored libghostty-vt is built with it
-  (`GetBuildInfo` says so) and the Go bindings expose images and placements;
-  cats sets no storage limit, installs no PNG decoder and never reads a
-  placement. It needs all three, a message that carries image bytes to the
-  page once per image, and a draw in the canvas. Bound the memory per pane:
-  the bytes come from whatever runs in it. Step 5 of the ced UI plan; ced N-183
-  uses it.
 
 - **N-110** · raised `2026-1229-1648-text-styles-reach-the-page` · value low
   **Concealed text is shown.** Text under SGR 8 is drawn like any other: the
@@ -58,6 +49,13 @@ window were dated by grepping every session doc.
   has `Invisible`, but `StyleInto`, the read every cell gets, leaves it out,
   and a second read for every styled cell is the cost to avoid. Blink and
   overline are lost the same way.
+
+- **N-111** · raised `2026-1229-1850-pictures-in-panes` · value low
+  **cats-mobile shows no pictures.** A pane's frames now list the pictures on it
+  (`wire.PaneImage`) and `GET /pane-image/<pane>/<key>` has the pixels. The mobile
+  client is pinned to an older cats and would ignore the list, so a picture is a
+  blank there. It needs the newer pin, a fetch kept by key, and a draw in its
+  terminal view. The protocol doc has the layers.
 
 ## Validate
 
@@ -582,6 +580,19 @@ and `raised`.
   - with a second window on the same workspace, the one behind shows the pane
     scaled down whole.
   ced N-185 (its focus mode asking for the window) can build on it now.
+
+- **N-109** · raised `2026-1229-1556-ced-ui-beyond-fullscreen` · value low
+  A program can show pictures in a pane with the Kitty graphics protocol, Unicode
+  placeholders included (`18-images.js`, `paneimage.go`, `ghostty_images.go`). Seen
+  on a scratch cats in headless Chrome, drawn by a script. It takes a rebuilt catway
+  and a restarted cathost. Look at it there:
+  - a real program shows a photo at the right size and shape: `kitten icat
+    --transfer-mode=stream`, `chafa -f kitty`, `timg -pk` or yazi;
+  - scrolling back and forth over it is smooth, in Cats.app too;
+  - ⌘= and ⌘- keep it the right shape, and the program's next picture fits the new
+    cells;
+  - in a pane on a remote cathost, typing stays quick while a large one loads.
+  ced N-183 can build on it now.
 
 ## Roadmap
 
