@@ -194,8 +194,10 @@
     for (const p of panes.values()) scheduleDraw(p);
   }
 
-  // ratatui Modifier bits (cell.m).
-  const M_BOLD = 0x1, M_DIM = 0x2, M_ITALIC = 0x4, M_UNDERLINED = 0x8, M_REVERSED = 0x40, M_HIDDEN = 0x80, M_CROSSED = 0x100;
+  // ratatui Modifier bits (cell.m), and M_OVERLINED, which is cats' own.
+  const M_BOLD = 0x1, M_DIM = 0x2, M_ITALIC = 0x4, M_UNDERLINED = 0x8, M_REVERSED = 0x40, M_HIDDEN = 0x80, M_CROSSED = 0x100, M_OVERLINED = 0x200;
+  // The bits that are a line drawn over the cell (paintLines).
+  const M_LINES = M_UNDERLINED | M_CROSSED | M_OVERLINED;
   // The kinds of underline (cell.u), numbered as SGR 4:n. A plain line is sent as
   // no u at all; UL_SINGLE is what the painter calls it.
   const UL_SINGLE = 1, UL_DOUBLE = 2, UL_CURLY = 3, UL_DOTTED = 4, UL_DASHED = 5;

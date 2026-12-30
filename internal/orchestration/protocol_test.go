@@ -28,6 +28,21 @@ func TestModifierBits(t *testing.T) {
 	if modifierBits(terminal.Cell{}) != 0 {
 		t.Fatal("plain cell should have no modifier bits")
 	}
+	// The page's own copy of these numbers is in 01-bootstrap.js, and cats-mobile's
+	// in its gridview.go: a bit that moves is a style drawn as another.
+	for _, tc := range []struct {
+		name string
+		cell terminal.Cell
+		want uint16
+	}{
+		{"concealed", terminal.Cell{Invisible: true}, 0x80},
+		{"struck through", terminal.Cell{Strikethrough: true}, 0x100},
+		{"overlined", terminal.Cell{Overline: true}, 0x200},
+	} {
+		if got := modifierBits(tc.cell); got != tc.want {
+			t.Errorf("%s = %#x, want %#x", tc.name, got, tc.want)
+		}
+	}
 }
 
 // The seam carries the kind and colour of an underline, spells a plain one

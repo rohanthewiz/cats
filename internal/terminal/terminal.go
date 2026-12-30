@@ -65,6 +65,16 @@ type Cell struct {
 	Underline     bool
 	Strikethrough bool
 	Inverse       bool
+	Overline      bool // SGR 53
+
+	// Invisible is concealed text (SGR 8): the cell keeps its text, so that it can
+	// be copied and found like any other, and the renderer draws only the
+	// background.
+	//
+	// Blinking (SGR 5) is the one attribute left out. Nothing cats draws blinks, the
+	// cursor included, so it would be a field that every reader carries and none
+	// uses; the text is there, steady.
+	Invisible bool
 
 	// UnderlineStyle and UnderlineColor say how the underline looks. Both are
 	// zero unless Underline is set. UnderlineColor (SGR 58) is nil when the line

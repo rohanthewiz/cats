@@ -33,7 +33,7 @@ func TestSnapshotRowCacheMatchesAFreshRead(t *testing.T) {
 		func() string { return "\r\n" },
 		func() string { return "界🍏" },
 		func() string { return fmt.Sprintf("\x1b[%d;%dH", 1+rng.Intn(10), 1+rng.Intn(32)) },
-		func() string { return fmt.Sprintf("\x1b[%dm", []int{0, 1, 7, 31, 32, 44, 90}[rng.Intn(7)]) },
+		func() string { return fmt.Sprintf("\x1b[%dm", []int{0, 1, 7, 8, 31, 32, 44, 53, 90}[rng.Intn(9)]) },
 		func() string { return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", rng.Intn(256), rng.Intn(256), rng.Intn(256)) },
 		func() string { return fmt.Sprintf("\x1b[%dK", rng.Intn(3)) },
 		func() string { return fmt.Sprintf("\x1b[%dJ", rng.Intn(3)) },

@@ -224,7 +224,7 @@
         const ch = c.s;
         const m = c.m || 0;
         // Noted before blanks are skipped: a line runs on under a space.
-        if ((m & (M_UNDERLINED | M_CROSSED)) || c.h) lines = true;
+        if ((m & M_LINES) || c.h) lines = true;
         if (!ch || ch === " " || (m & M_HIDDEN)) continue;
         let fg = c.f || defFg, bg = c.b || defBg;
         if (m & M_REVERSED) { const t = fg; fg = bg; bg = t; }
@@ -248,11 +248,12 @@
     drawImages(p, ctx, 0, Infinity);
   }
 
-  // ---- Underlines and strikethrough -----------------------------------------
+  // ---- Underlines, overline and strikethrough -------------------------------
   //
   // paintLines draws the lines of row y: SGR 4 in its five kinds, in the text's
-  // colour or its own (SGR 58), SGR 9 through the letters, and the plain line an
-  // OSC 8 link gets.
+  // colour or its own (SGR 58), SGR 9 through the letters, SGR 53 above them, and the
+  // plain line an OSC 8 link gets. Concealed text (SGR 8) has none of them: what it
+  // hides, its lines would give away the length of.
   //
   // By RUN rather than by cell. A run is a stretch of cells whose line is the
   // same kind and colour, and it is drawn in one go:
@@ -280,11 +281,12 @@
     const strikeY = top + Math.round(0.5 + termFontPx() * 0.43);
     let ux = 0, kind = 0, ink = "";  // the open underline run: start, kind, colour
     let sx = 0, strike = "";         // the open strikethrough run: start, colour
+    let ox = 0, over = "";           // the open overline run: start, colour
     for (let x = 0; x <= W; x++) {   // one past the end, to close what is open
       const c = x < W ? cells[y * W + x] : null;
       const m = (c && c.m) || 0;
-      let k = 0, ui = "", si = "";
-      if (c && !(m & M_HIDDEN) && ((m & (M_UNDERLINED | M_CROSSED)) || c.h)) {
+      let k = 0, ui = "", si = "", oi = "";
+      if (c && !(m & M_HIDDEN) && ((m & M_LINES) || c.h)) {
         let fg = c.f || defFg, bg = c.b || defBg;
         if (m & M_REVERSED) { const t = fg; fg = bg; bg = t; }
         // Dim fades a line with its text, whichever colour the line is.
@@ -292,6 +294,7 @@
         if (m & M_UNDERLINED) { k = c.u || UL_SINGLE; ui = paintOf(c.uc || fg); }
         else if (c.h && c.s && c.s !== " ") { k = UL_SINGLE; ui = paintOf(fg); }
         if (m & M_CROSSED) si = paintOf(fg);
+        if (m & M_OVERLINED) oi = paintOf(fg);
       }
       if (k !== kind || ui !== ink) {
         if (kind) drawUnderline(ctx, kind, ux, x, top, ink);
@@ -303,6 +306,15 @@
           ctx.fillRect(sx * cellW, strikeY, (x - sx) * cellW, 1);
         }
         sx = x; strike = si;
+      }
+      if (oi !== over) {
+        if (over) {
+          // The first line of the row's box, which is above the letters: they start
+          // 1px down.
+          ctx.fillStyle = over;
+          ctx.fillRect(ox * cellW, top, (x - ox) * cellW, 1);
+        }
+        ox = x; over = oi;
       }
     }
   }

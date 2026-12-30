@@ -42,7 +42,12 @@ A `Cell` is one grapheme cluster plus resolved styling; `nil` fg/bg mean "use th
 terminal default", and they are resolved to concrete colours before crossing the
 seam. An underlined cell also says which kind of line it has (single, double,
 curly, dotted or dashed) and the line's own colour, `nil` when it takes the
-text's.
+text's. A concealed cell (SGR 8) keeps its text and is marked `Invisible`; the page
+draws only its background, and copying or finding it works as for any other. Blinking
+(SGR 5) is not carried: nothing cats draws blinks.
+
+A row is read from the engine in one cgo call, by a loop in C
+(`internal/terminal/ghostty_row.go`), and only when the engine says it changed.
 
 ### Pictures
 

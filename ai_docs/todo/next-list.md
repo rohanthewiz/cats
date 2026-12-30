@@ -42,14 +42,6 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-110** · raised `2026-1229-1648-text-styles-reach-the-page` · value low
-  **Concealed text is shown.** Text under SGR 8 is drawn like any other: the
-  binding's `RenderCellStyle` has no field for it, so `terminal.Cell` never
-  learns, and the page's `M_HIDDEN` is a bit nothing sends. The full `Style`
-  has `Invisible`, but `StyleInto`, the read every cell gets, leaves it out,
-  and a second read for every styled cell is the cost to avoid. Blink and
-  overline are lost the same way.
-
 - **N-111** · raised `2026-1229-1850-pictures-in-panes` · value low
   **cats-mobile shows no pictures.** A pane's frames now list the pictures on it
   (`wire.PaneImage`) and `GET /pane-image/<pane>/<key>` has the pixels. The mobile
@@ -657,6 +649,16 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-110** · raised `2026-1229-1648-text-styles-reach-the-page` ·
+  closed 2026-12-30, `2026-1230-0200-n110-n111-concealed-text-and-phone-pictures`.
+  Concealed text (SGR 8) is drawn as its background only, and still copies; an
+  overline (SGR 53) is drawn. Blink is left out on purpose: nothing cats draws
+  blinks. The cost went the other way: a row is read in one cgo call, by a loop in C
+  (`ghostty_row.go`), and a snapshot after one typed character takes 17 µs where it
+  took 34. A walk of random traffic compares the reader with the binding's own
+  getters, cell by cell. Seen on a scratch cats in headless Chrome. It takes a
+  rebuilt catway and a restarted cathost.
 
 - **N-105** · raised `2026-1229-0048-find-yields-to-tools` ·
   closed 2026-12-29, `2026-1229-1332-focus-mark-moves`.

@@ -5,7 +5,8 @@
 //
 // go-libghostty is pinned in go.mod (v0.0.0-20260528200934-790a3ff6e9f6,
 // commit 790a3ff6e9f6) and makes no API-stability promise yet, so all of its
-// surface is confined to this file behind the Emulator interface.
+// surface is confined to this file and its neighbours (ghostty_row.go,
+// ghostty_images.go) behind the Emulator interface.
 package terminal
 
 import (
@@ -74,7 +75,7 @@ type ghosttyEmulator struct {
 	// Reusable render-state scratch, to avoid per-snapshot allocation.
 	rs *libghostty.RenderState
 	ri *libghostty.RenderStateRowIterator
-	rc *libghostty.RenderStateRowCells
+	rr *rowReader
 	pi *libghostty.KittyGraphicsPlacementIterator
 
 	// The terminal's size as last set, for size reports and for turning image
@@ -174,7 +175,7 @@ func New(cols, rows uint16, opts ...Option) (Emulator, error) {
 		term.Close()
 		return nil, fmt.Errorf("terminal: row iterator: %w", err)
 	}
-	rc, err := libghostty.NewRenderStateRowCells()
+	rr, err := newRowReader()
 	if err != nil {
 		ri.Close()
 		rs.Close()
@@ -183,14 +184,14 @@ func New(cols, rows uint16, opts ...Option) (Emulator, error) {
 	}
 	pi, err := libghostty.NewKittyGraphicsPlacementIterator()
 	if err != nil {
-		rc.Close()
+		rr.Close()
 		ri.Close()
 		rs.Close()
 		term.Close()
 		return nil, fmt.Errorf("terminal: placement iterator: %w", err)
 	}
 
-	e.rs, e.ri, e.rc, e.pi = rs, ri, rc, pi
+	e.rs, e.ri, e.rr, e.pi = rs, ri, rr, pi
 	return e, nil
 }
 
@@ -498,10 +499,11 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 	// Rows libghostty reports clean since the last snapshot are taken from
 	// that snapshot instead of being read again.
 	//
-	// Reading a row costs ~3 cgo calls per cell (next, graphemes, style) and
-	// an allocation for every coloured cell; a 200×50 screen was ~1 ms and
-	// 10,000 allocations per snapshot, every flush tick, for a busy pane whose
-	// output typically touches a row or two. The render state tracks exactly
+	// Reading a row is a cgo call and an allocation for every coloured cell
+	// (see ghostty_row.go). When it was ~3 calls per cell, a 200×50 screen was
+	// ~1 ms and 10,000 allocations per snapshot, every flush tick, for a busy
+	// pane whose output typically touches a row or two; the allocations are
+	// still there to save. The render state tracks exactly
 	// which rows changed — it is what Ghostty's own renderer redraws from —
 	// and the dirty flags are cleared here after each read, so "clean" means
 	// "unchanged since the snapshot this emulator last produced".
@@ -518,8 +520,6 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 		reuse = false
 	}
 
-	var style libghostty.RenderCellStyle
-	buf := make([]byte, 0, 8)
 	var linkRows []uint32 // viewport rows the iterator flags as containing OSC 8 links
 	rowLinks := make([]bool, 0, rows)
 	rowRuns := make([][]placeholderRun, 0, rows)
@@ -538,35 +538,20 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 				continue
 			}
 		}
-		if err := e.ri.Cells(e.rc); err != nil {
+		if err := e.rr.readRow(e.ri, cols); err != nil {
 			e.lastRows = nil
 			return nil, fmt.Errorf("terminal: cells: %w", err)
 		}
 		row := make([]Cell, 0, cols)
 		var runs []placeholderRun
-		for e.rc.Next() {
-			g, err := e.rc.AppendGraphemes(buf[:0])
-			if err != nil {
-				e.lastRows = nil
-				return nil, fmt.Errorf("terminal: graphemes: %w", err)
-			}
-			if err := e.rc.StyleInto(&style); err != nil {
-				e.lastRows = nil
-				return nil, fmt.Errorf("terminal: style: %w", err)
-			}
-			c := toCell(string(g), &style)
-			if ph, ok := e.placeholder(c.Rune); ok {
+		for x := range e.rr.cells {
+			c, fg, ul := e.rr.cell(x, &colors.Palette)
+			if ph, ok := placeholder(c.Rune, fg, ul); ok {
 				// A piece of a picture, not a character: no font has it, and what
 				// a browser draws for it is a box. The cell keeps its background,
 				// which the picture goes on top of.
 				runs = appendPlaceholder(runs, len(row), ph)
 				c.Rune = ""
-			}
-			if c.Underline {
-				if err := e.underline(&c, &colors.Palette); err != nil {
-					e.lastRows = nil
-					return nil, err
-				}
 			}
 			row = append(row, c)
 		}
@@ -621,35 +606,6 @@ func (e *ghosttyEmulator) Snapshot() (*Snapshot, error) {
 	return snap, nil
 }
 
-// underline fills in how the current render cell's underline looks: its style
-// and its own colour, if it has one.
-//
-// A second read, for underlined cells only. StyleInto, which every cell goes
-// through, flattens the underline to a bool; the full Style has the rest but
-// costs a cgo call and an allocation. Most screens have no underlined cell, so
-// asking only where the bool is set leaves the common path as it was.
-//
-// The colour may be a palette index (SGR 58:5:n). It is resolved here, like the
-// foreground and background are, so that nothing past the emulator needs the
-// palette. A later OSC 4 that changes the palette marks the screen dirty in
-// libghostty, so a row cached with the old colour is read again.
-func (e *ghosttyEmulator) underline(c *Cell, palette *libghostty.Palette) error {
-	st, err := e.rc.Style()
-	if err != nil {
-		return fmt.Errorf("terminal: underline style: %w", err)
-	}
-	c.UnderlineStyle = toUnderlineStyle(st.Underline())
-	switch uc := st.UnderlineColor(); uc.Tag {
-	case libghostty.StyleColorPalette:
-		col := toColor(palette[uc.Palette])
-		c.UnderlineColor = &col
-	case libghostty.StyleColorRGB:
-		col := toColor(uc.RGB)
-		c.UnderlineColor = &col
-	}
-	return nil
-}
-
 func (e *ghosttyEmulator) cursor() (Cursor, error) {
 	visible, err := e.rs.CursorVisible()
 	if err != nil {
@@ -672,7 +628,7 @@ func (e *ghosttyEmulator) cursor() (Cursor, error) {
 
 func (e *ghosttyEmulator) Close() error {
 	e.pi.Close()
-	e.rc.Close()
+	e.rr.Close()
 	e.ri.Close()
 	e.rs.Close()
 	e.term.Close()
@@ -681,27 +637,6 @@ func (e *ghosttyEmulator) Close() error {
 
 func toColor(c libghostty.ColorRGB) Color {
 	return Color{R: c.R, G: c.G, B: c.B}
-}
-
-func toCell(rune string, s *libghostty.RenderCellStyle) Cell {
-	c := Cell{
-		Rune:          rune,
-		Bold:          s.Bold,
-		Faint:         s.Faint,
-		Italic:        s.Italic,
-		Underline:     s.Underline,
-		Strikethrough: s.Strikethrough,
-		Inverse:       s.Inverse,
-	}
-	if s.HasForeground {
-		fg := toColor(s.Foreground)
-		c.Fg = &fg
-	}
-	if s.HasBackground {
-		bg := toColor(s.Background)
-		c.Bg = &bg
-	}
-	return c
 }
 
 // toUnderlineStyle maps libghostty's underline constants. A style this build

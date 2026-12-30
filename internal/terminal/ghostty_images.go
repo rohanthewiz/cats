@@ -317,29 +317,12 @@ func (e *ghosttyEmulator) Image(key string) (*Image, bool) {
 	return nil, false
 }
 
-// placeholder reads the current render cell as an image placeholder, if it is
-// one. text is the cell's text, which the caller already has; the colours need
-// the full style, a second read that only these cells pay for (see underline).
-func (e *ghosttyEmulator) placeholder(text string) (placeholderCell, bool) {
+// placeholder reads a cell as an image placeholder, if it is one. text is the
+// cell's text; fg and underline are the numbers its two colours spell, an RGB
+// colour's 24 bits or a palette index as it is (see rowReader.cell).
+func placeholder(text string, fg, underline uint32) (placeholderCell, bool) {
 	if len(text) < len(placeholderPrefix) || text[:len(placeholderPrefix)] != placeholderPrefix {
 		return placeholderCell{}, false
 	}
-	st, err := e.rc.Style()
-	if err != nil {
-		return placeholderCell{}, false
-	}
-	return parsePlaceholder(text, colorNumber(st.FgColor()), colorNumber(st.UnderlineColor()))
-}
-
-// colorNumber is the id a placeholder's colour spells: an RGB colour's 24 bits,
-// or a palette index as it is.
-func colorNumber(c libghostty.StyleColor) uint32 {
-	switch c.Tag {
-	case libghostty.StyleColorPalette:
-		return uint32(c.Palette)
-	case libghostty.StyleColorRGB:
-		return uint32(c.RGB.R)<<16 | uint32(c.RGB.G)<<8 | uint32(c.RGB.B)
-	default:
-		return 0
-	}
+	return parsePlaceholder(text, fg, underline)
 }

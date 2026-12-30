@@ -613,7 +613,10 @@ flowchart LR
 * The first frame after links leave the screen is full as well: a diff compares
   cells without their links, so a cell that kept its text but lost its link
   would otherwise be skipped and keep the stale link.
-* `modifier`, `skip` and `hyperlink` are omitted at their zero values.
+* `modifier`, `skip` and `hyperlink` are omitted at their zero values. `modifier` is a
+  bitmask: `1` bold, `2` dim, `4` italic, `8` underlined, `64` reversed, `128` concealed,
+  `256` struck through, `512` overlined. The last is cats' own, the others are ratatui's.
+  A receiver ignores a bit it doesn't know, so the newer ones have no feature string.
 * `underline` and `underline_color` refine the line of a cell whose `modifier`
   has the underlined bit, and are omitted for a plain line in the text's colour.
   `underline` is the `n` of `SGR 4:n` (`2` double, `3` curly, `4` dotted, `5`

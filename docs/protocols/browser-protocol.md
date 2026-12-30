@@ -75,8 +75,10 @@ roster holds more than one host — with one, every pane's answer is the same.
 
 A cell is `s` (its text) plus whatever differs from plain: `f` and `b` (packed
 colours, omitted when equal to `def_fg` / `def_bg`), `m` (modifier bits: 1 bold,
-2 dim, 4 italic, 8 underlined, 64 reversed, 256 struck through), `h` (1-based
-index into the link table), and for an underlined cell `u` and `uc`:
+2 dim, 4 italic, 8 underlined, 64 reversed, 128 concealed, 256 struck through, 512
+overlined), `h` (1-based index into the link table), and for an underlined cell `u`
+and `uc`. A concealed cell still has its text: a client draws only its background, and
+can copy it.
 
 | Field | Meaning | Omitted |
 |-------|---------|---------|

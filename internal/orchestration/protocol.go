@@ -1512,14 +1512,18 @@ type ScrollInfo struct {
 	ViewportRows        int `json:"viewport_rows"`
 }
 
-// ratatui Modifier bits (subset we map).
+// ratatui Modifier bits (subset we map), and one of our own above them: ratatui has
+// no overline. A client that doesn't know a bit ignores it and draws the text as it
+// always did, so a new one needs no feature string.
 const (
 	modBold       uint16 = 0b0000_0000_0001
 	modDim        uint16 = 0b0000_0000_0010
 	modItalic     uint16 = 0b0000_0000_0100
 	modUnderlined uint16 = 0b0000_0000_1000
 	modReversed   uint16 = 0b0000_0100_0000
+	modHidden     uint16 = 0b0000_1000_0000
 	modCrossedOut uint16 = 0b0001_0000_0000
+	modOverlined  uint16 = 0b0010_0000_0000 // cats' own
 )
 
 // packRGB encodes an RGB color like Rust wire::color_to_u32 (RGB variant).
@@ -1546,6 +1550,12 @@ func modifierBits(c terminal.Cell) uint16 {
 	}
 	if c.Strikethrough {
 		m |= modCrossedOut
+	}
+	if c.Invisible {
+		m |= modHidden
+	}
+	if c.Overline {
+		m |= modOverlined
 	}
 	return m
 }

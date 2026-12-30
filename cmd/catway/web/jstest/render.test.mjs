@@ -147,7 +147,7 @@ const R = loadFns({
     "drawBand", "paintCells", "paintLines", "drawUnderline", "cursorShape", "drawCursor", "blockShape", "drawBlock", "cellFonts", "drawOverlays", "hasScrollbar", "drawScrollbar",
     "drawCopyCursor", "drawSelection", "rgbOf", "css", "blend", "dimCss", "onMessage",
     "setImages", "imageFor", "drawImages", "sameScroll", "setInset", "outsizedFrame", "placePane"],
-  consts: ["M_BOLD", "UL_SINGLE", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
+  consts: ["M_BOLD", "M_LINES", "UL_SINGLE", "BLANK_CELL", "COLOR_CACHE_MAX", "cssCache", "MIN_INSET_SCALE"],
   env,
   stubs: ["findOutput"], // the find bar's hook in onMessage; no pane here has one open
   lets: ["cellFontsPx", "cellFontsTab"],
@@ -169,8 +169,9 @@ function randCell() {
   const f = COLORS[rnd(COLORS.length)], b = COLORS[rnd(COLORS.length)];
   if (f) c.f = f;
   if (b) c.b = b;
-  // 0x8 underlined, 0x100 struck through, and both of them reversed, dim or hidden.
-  const m = [0, 0, 0, 0x1, 0x2, 0x4, 0x5, 0x8, 0x8, 0x40, 0x48, 0x80, 0x88, 0x100, 0x10a][rnd(15)];
+  // 0x8 underlined, 0x100 struck through, 0x200 overlined, and some of them reversed,
+  // dim or hidden.
+  const m = [0, 0, 0, 0x1, 0x2, 0x4, 0x5, 0x8, 0x8, 0x40, 0x48, 0x80, 0x88, 0x100, 0x10a, 0x200, 0x308][rnd(17)];
   if (m) c.m = m;
   if (m & 0x8) {
     const u = [0, 0, 2, 3, 4, 5][rnd(6)], uc = COLORS[rnd(COLORS.length)];
@@ -317,7 +318,7 @@ function firstDiff(a, b, w) {
   eq(firstDiff(p.px, reference(p), p.canvas.width), null, "…which matches a from-scratch draw");
 }
 
-// ---- underlines, strikethrough and the cursor's shape -------------------------
+// ---- underlines, strikethrough, overline and the cursor's shape ---------------
 //
 // The walk above proves the band path draws lines the way a full draw does.
 // These prove what a line looks like.
@@ -374,6 +375,16 @@ function firstDiff(a, b, w) {
   eq(inked(at, 3, FG), [STRIKE], "strikethrough is a line through the letters");
   at = rowOf([SP({ m: X | U, uc: 0x02ff0000 })]);
   eq([inked(at, 3, FG), inked(at, 3, RED)], [[STRIKE], [LINE]], "…in the text's colour, whatever the underline's is");
+
+  // Overline, and concealed text.
+  const O = 0x200;
+  at = rowOf([SP({ m: O }), SP({ m: O }), SP()]);
+  eq([inked(at, 3, FG), across(at, 0, 3, FG)], [[0], "#".repeat(16) + "........"], "an overline is one line along the top of its cells");
+  at = rowOf([SP({ m: O | U | X })]);
+  eq(inked(at, 3, FG), [0, STRIKE, LINE], "all three lines at once");
+  at = rowOf([{ s: "q", m: 0x80 | O | U | X, b: 0x02ff0000 }]);
+  eq([...new Set(Array.from({ length: CELL_W * CELL_H }, (_, i) => at(i % CELL_W, Math.floor(i / CELL_W))))], [RED],
+    "concealed text is its background and nothing else");
 
   // Runs.
   at = rowOf([{ s: "a", m: U }, SP({ m: U }), { s: "b", m: U }, SP()]);

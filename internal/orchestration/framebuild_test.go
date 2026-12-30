@@ -55,7 +55,8 @@ func TestFrameBuilderMatchesTheReference(t *testing.T) {
 		func() string { return fmt.Sprintf("\x1b[%d;%dH", 1+rng.Intn(9), 1+rng.Intn(25)) },
 		func() string { return fmt.Sprintf("\x1b[%dm", []int{0, 1, 7, 31, 42, 95}[rng.Intn(6)]) },
 		func() string {
-			return []string{"\x1b[4:3m", "\x1b[4:4m", "\x1b[4m", "\x1b[24m", "\x1b[58:5:1m", "\x1b[58:2::1:2:3m", "\x1b[59m"}[rng.Intn(7)]
+			return []string{"\x1b[4:3m", "\x1b[4:4m", "\x1b[4m", "\x1b[24m", "\x1b[58:5:1m", "\x1b[58:2::1:2:3m", "\x1b[59m",
+				"\x1b[8m", "\x1b[28m", "\x1b[53m", "\x1b[55m"}[rng.Intn(11)]
 		},
 		func() string { return fmt.Sprintf("\x1b[%d q", 1+rng.Intn(6)) },
 		func() string { return fmt.Sprintf("\x1b[%dK", rng.Intn(3)) },
