@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-114
+**Next ID:** N-116
 
 ## Open
 
@@ -188,36 +188,11 @@ and `raised`.
   zsh) still work.
 
 - **N-054** · raised `2026-1010-1836-pane-header-recent-agent-prompts` · value medium
-  Hands-on check of the pane header's **prompts ▾** dropdown with a real
-  claude pane, in Cats.app as well as a browser. It was verified only in a
-  scratch catway with a stand-in `claude` binary and a fixture history. Check
-  that the rows match what was actually typed, including a prompt sent by
-  cats-todo through `pane.send_input`. Check that a click copies through the
-  WKWebView clipboard bridge (`catsClipWrite`) and that the tooltip shows the
-  full text. Also check a narrow pane: the chip is the last field and
-  `flex:none`, so once the title and path have shrunk it is the first thing
-  the header clips. If that hides it on ordinary widths, it may want to move
-  before the agent name or into the toolbar.
-
-- **N-056** · raised `2026-1011-1617-agent-session-origin` · value medium
-  Hands-on check of session origins in a real Cats pane, read with
-  `catctl pane list`. Check each of: a fresh `claude` (→ `startup`), `/clear`
-  (→ `clear`), `/resume` inside the running claude (→ `resume`), and
-  `claude --resume` from the shell (→ `resume`). Check both without the hook
-  integration (detection only) and after re-running
-  `catctl integration install` to get the v6 claude hook. With the hook,
-  confirm the model readout and **prompts ▾** follow the pane into the new
-  conversation after a `/clear` (they used to stay on the old one). Also
-  check the blank dot: a fresh claude and a `/clear` show the light-brown dot
-  ("new" / "cleared") in the agents list, header and workspace badge, and it
-  turns to working the moment a prompt is sent. Then check the origin after
-  the first prompt (`2026-1011-1949-session-origin-after-first-prompt`): the pane header reads
-  "started / cleared / resumed N ago", the AGENTS row's tooltip carries the
-  same phrase under the model, and the workspace dropdown's hover card has a
-  "Session" row. The age should match the launch (claude's own `startedAt`)
-  or the /clear, and survive a catway restart. Only unit-tested so far, plus
-  a classifier run against real transcripts on this machine and scratch
-  catways with stand-in claude processes for the dot and the origin.
+  The pane header's **prompts ▾** in Cats.app: a click on a row copies it through the
+  WKWebView clipboard bridge (`catsClipWrite`). The rest was seen on 2026-12-30 with a
+  real claude, on a scratch cats in headless Chrome: the rows are what was typed and
+  what `pane.send_input` sent (cats-todo's way), newest first, the tooltip has the
+  full text, a click copies it, and on a narrow pane the control was cut off (N-115).
 
 - **N-062** · raised `2026-1015-1022-buildbadge-package-and-gonotes` · value low
   The gonotes rollout of the badge (gonotes `619126f`). Restart the live
@@ -668,6 +643,33 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-115** · raised `2026-1230-0240-n113-cmd-f-tools-and-validate-checks` · value low ·
+  closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`
+  **prompts ▾** was off the end of the header on a pane half a window wide, and could
+  not be clicked. It is `position:sticky` now: at its place in the row while that fits,
+  and else at the row's right edge over the tail of the text. Seen in headless Chrome at
+  1399, 455 and 354 px (N-054's check).
+
+- **N-114** · raised `2026-1230-0240-n113-cmd-f-tools-and-validate-checks` · value medium ·
+  closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`
+  A claude's model and prompts around the start of a conversation. After a short first
+  turn the model was missing for up to a minute: the read the turn's end asks for came
+  inside the throttle and was dropped, and is now put off (`agentTurned`). The "new" dot
+  could come back after an answer, from a read made as the turn began. And a fresh or
+  just-cleared claude showed the last conversation in its directory as its own, context
+  figure and prompt list both (`historyCwd`). Found and seen fixed with a real claude,
+  with and without the hook; Go tests.
+
+- **N-056** · raised `2026-1011-1617-agent-session-origin` · value medium ·
+  closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`
+  Session origins with a real claude in a scratch pane, without the hook and with it
+  (given by `--settings`, so nobody's own settings changed): a fresh launch is
+  `startup`, `/clear` is `clear`, `/resume` and `claude --resume` are `resume`. The dot
+  shows on a fresh and a cleared one and goes when a prompt is sent (white in the AGENTS
+  list, by design, and light brown elsewhere). The header, the AGENTS row's tooltip and
+  the workspace card's "Session" row say "cleared / resumed N ago", and the age is kept
+  across a catway restart. Read with `catctl pane.list`. N-114 came out of it.
 
 - **N-113** · raised `2026-1230-0240-n113-cmd-f-tools-and-validate-checks` · value medium ·
   closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`

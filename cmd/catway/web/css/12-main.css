@@ -138,7 +138,14 @@
      the "idle" state word just before it, and the two must not read as one
      run. It takes the pointer and brightens on hover, the way the flag and
      ZOOM chips in this row do. */
-  .pane .chrome .info .prompts { color:var(--prompts); cursor:pointer; }
+  /* It is the last field, so on a narrow pane (half a window is enough) it was the
+     first thing cut off, and a control can't be cut off as a name can. Sticky keeps
+     it at its place in the row while that fits and at the row's right edge when it
+     doesn't, over the tail of what comes before. The background, the header's own
+     whatever its state, is what hides that tail. */
+  .pane .chrome .info { background:inherit; }
+  .pane .chrome .info .prompts { color:var(--prompts); cursor:pointer;
+           position:sticky; right:0; background:inherit; }
   .pane .chrome .info .prompts:hover { color:var(--fg-strong); }
   /* The tidy-exit countdown, immediately after "exited (0)" and deliberately
      quieter than it: the exit is the news, the countdown is what the pane is
