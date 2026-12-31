@@ -57,8 +57,6 @@ type StatusBar struct{}
 func (StatusBar) Render(b *element.Builder) (x any) {
 	b.Div("id", "statusbar").R(
 		nl(b, 4),
-		tbtn(b, "palhint", "command palette (⌘K / Ctrl+Alt+K)", "⌘K", "palette"),
-		nl(b, 4),
 		// The agent grid is a mode of the window like the recorder is one of the
 		// session, so it gets the same shape: a slot that shows it is on, and an
 		// .n span js/43-agentgrid.js fills with the agents that have no tile.
@@ -67,6 +65,8 @@ func (StatusBar) Render(b *element.Builder) (x any) {
 			b.T("grid"),
 			b.SpanClass("n").R(),
 		),
+		nl(b, 4),
+		tbtn(b, "palhint", "command palette (⌘K / Ctrl+Alt+K)", "⌘K", "palette"),
 		nl(b, 4),
 		// Plugins carries an update count the way rec carries its step count:
 		// a server-rendered .n span, empty (and hidden by :empty) until
