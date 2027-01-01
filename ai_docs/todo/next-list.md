@@ -38,11 +38,15 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-119
+**Next ID:** N-122
 
 ## Open
 
-None.
+- **N-119** · raised `2027-0101-1020-diff-panel-closes-for-the-grid` · value low
+  A catway restarted while a grid is up forgets which diff panels it closed
+  (`diffPanel.owed`, `cmd/catway/diffpanel.go`), since none of it is saved. The claudes
+  live on in the persistent cathost with their panels shut, and each wants a `/diff` from
+  the user. Updating Cats.app with the grid up is how to meet it.
 
 ## Validate
 
@@ -596,6 +600,22 @@ and `raised`.
     screen and unfolded, and does not push them off the row;
   - a branch the remote is ahead on reads `topic behind origin` (only a unit test has
     drawn that one).
+
+- **N-120** · raised `2027-0101-1020-diff-panel-closes-for-the-grid` · value medium
+  Claude's diff panel and the agent grid (cats `5eaf1eb`), seen so far only on a scratch
+  catway in headless Chrome. In a rebuilt, reinstalled Cats.app, with the N-096 checks:
+  - a real session with `/diff` open: it closes in a tile of 110 columns or more, and
+    comes back at the session, by ⌘J, by a tile's ⤢ and by its AGENTS row;
+  - a session in another workspace gets its panel back when it is next looked at;
+  - a grid on one monitor and the session on another: the panel goes with the window used
+    last, and doing that often does not litter the transcript with `/diff` lines;
+  - a claude on another machine.
+
+- **N-121** · raised `2027-0101-1020-diff-panel-closes-for-the-grid` · value low
+  `TestGitSyncAnswersFromTheDaemonsFilesystem` (`internal/orchestration`) hit its 15 s read
+  timeout once in `make test-ghostty`, with two other test jobs running beside it. Alone it
+  passes (3 of 3, and the whole package). Find out whether it only needs longer under
+  load, or can miss its reply.
 
 ## Roadmap
 
