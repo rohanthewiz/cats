@@ -42,10 +42,7 @@ window were dated by grepping every session doc.
 
 ## Open
 
-- **N-118** · raised `2027-0101-0911-n116-feature-branch-mark` · value low
-  The feature branch's mark on the phone. `ws_git` rows carry `head` since N-116 (cats
-  `d8d66a5`), and cats-mobile drops it: `app/windows.go`'s `gitSyncPhrase` speaks for the
-  trunk alone. Pin the new cats, then say it in the row's subtitle.
+None.
 
 ## Validate
 
@@ -244,7 +241,9 @@ and `raised`.
   `pbpaste` in the same environment still gives MacRoman (`d2`, `8e`, `??`).
   The cats-todo half found a gap: Ctrl+V does not go through the pinned
   reader, so it is N-080. Still to check by hand after quitting the running
-  Cats.app and opening `/Applications/Cats.app` from Finder or the Dock: copy
+  Cats.app and opening it again from Finder or the Dock (the current one is
+  `~/Applications/Cats.app`, built 2026-12-30; the copy in `/Applications` is from
+  2026-12-08, before later fixes): copy
   `smart “quotes” — café 🐱` from a browser and ⌘V it into a pane. Copy the
   same text out of a pane and paste it into another app. Ctrl+V it into a
   cats-todo title. That should come out exact, but through N-071's pane
@@ -585,6 +584,18 @@ and `raised`.
   - the Branch row in the hover card, and the mark on a locked and a sleeping row;
   - a workspace on another machine, once its cathost is new: the mark is there, and a
     push shows at the next two-minute sweep.
+
+- **N-118** · raised `2027-0101-0911-n116-feature-branch-mark` · value low
+  The feature branch's mark on the phone. Built (`2027-0101-0938-n118-branch-mark-on-the-phone`,
+  cats-mobile `8b518a7`): a Windows row's subtitle ends with the checked-out branch's own
+  state, in sync included, since a phone has no tooltip to say that in. The dot stays the
+  trunk's. Seen in the browser build at 384 px against a scratch desk, from unpushed
+  through pushed, a commit, an amend and back to main. It takes a rebuilt phone app. On
+  the Fold, with the N-111 checks:
+  - a long branch name wraps beside the Showing, Primary and Focused badges, on the cover
+    screen and unfolded, and does not push them off the row;
+  - a branch the remote is ahead on reads `topic behind origin` (only a unit test has
+    drawn that one).
 
 ## Roadmap
 
