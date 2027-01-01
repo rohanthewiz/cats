@@ -38,11 +38,14 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-116
+**Next ID:** N-119
 
 ## Open
 
-None.
+- **N-118** · raised `2027-0101-0911-n116-feature-branch-mark` · value low
+  The feature branch's mark on the phone. `ws_git` rows carry `head` since N-116 (cats
+  `d8d66a5`), and cats-mobile drops it: `app/windows.go`'s `gitSyncPhrase` speaks for the
+  trunk alone. Pin the new cats, then say it in the row's subtitle.
 
 ## Validate
 
@@ -572,6 +575,17 @@ and `raised`.
   - a large screenshot does not make the app stutter when it arrives;
   - over cellular or Tailscale, a reply still goes out while one loads.
 
+- **N-117** · raised `2027-0101-0911-n116-feature-branch-mark` · value medium
+  The feature branch's mark (N-116), seen so far only on a scratch catway in headless
+  Chrome with remotes on disk. In a rebuilt, reinstalled Cats.app:
+  - a checkout whose remote wants credentials (https with the keychain, ssh with an
+    agent) gets its mark. catway asks by itself while the local cathost is older than
+    `git_head`, so this is also catway's own environment under launchd;
+  - `local` goes within a few seconds of a real push, typed and made by an agent;
+  - the Branch row in the hover card, and the mark on a locked and a sleeping row;
+  - a workspace on another machine, once its cathost is new: the mark is there, and a
+    push shows at the next two-minute sweep.
+
 ## Roadmap
 
 Wanted, but not next. Items move here from Open (or straight here when raised
@@ -630,7 +644,8 @@ unchanged.
   workspace dot report the workspace's own branch. It reports the trunk on
   purpose: the pane header already names the branch, and the dot is about the
   shared mainline. A long-lived feature branch therefore shows its project's
-  staleness, not its own.
+  staleness, not its own. That still holds for the dot. Since N-116 the
+  checked-out branch has a mark of its own beside it.
 - **N-008** · declined `2026-1011-2349-n043-n008-linked-hint-and-run-end` — Removing `waitReady`
   (`cmd/catapp/supervise.go`). It still has no caller, since it is only
   `waitReadyOrExit(…, nil)`. But it is three lines that document the plain
@@ -643,6 +658,13 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-116** · raised `2027-0101-0911-n116-feature-branch-mark` · value high ·
+  closed 2027-01-01, `2027-0101-0911-n116-feature-branch-mark`
+  A feature branch shows whether it has been pushed, in a mark of its own on the
+  workspace row: `local`, `↑2`, `↓`, `↑2↓`. Asked for in the same `ls-remote` as the dot,
+  and again within seconds of a commit, push or checkout in a local checkout (cats
+  `d8d66a5`). The hands-on half is N-117.
 
 - **N-115** · raised `2026-1230-0240-n113-cmd-f-tools-and-validate-checks` · value low ·
   closed 2026-12-30, `2026-1230-0240-n113-cmd-f-tools-and-validate-checks`
