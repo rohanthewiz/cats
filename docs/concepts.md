@@ -62,6 +62,34 @@ pane's `AttachedTerminalID`.
 * A workspace shows its custom name, otherwise an identity derived from its
   panes' cwds.
 
+### Git marks on a workspace
+
+A workspace whose folder is a git checkout says two things about it on its
+sidebar row.
+
+The **dot** before the name is about the shared branch: `main`, or `master`, or
+the workspace's `dev-branch` setting. Green is level with the remote, blue has
+commits to push, magenta has commits to pull.
+
+The **branch mark** after the name is about the branch that is checked out, when
+that is another one. It is drawn only while there is something to do:
+
+| Mark | Meaning |
+|---|---|
+| `local` | the remote has no branch of this name; the work is only here |
+| `↑2` | two commits the remote's copy does not have |
+| `↓` | the remote's copy has commits this one does not |
+| `↑2↓` | both, as after a rebase or an amend |
+
+No mark means the branch is in sync, or that the remote could not be asked. The
+dot's tooltip says which, and names the branch and remote compared. The branch is
+measured against the remote it is pushed to (`pushRemote`, `remote.pushDefault`,
+its own remote, else `origin`), under its own name.
+
+Both are checked every two minutes with `git ls-remote`, which writes nothing to
+the repository. A checkout on the machine catway runs on is also checked within
+seconds of a commit, push or checkout.
+
 ### Pinned tabs
 
 A tab can be pinned (`tab.pin`). A pinned tab cannot be closed by any route —

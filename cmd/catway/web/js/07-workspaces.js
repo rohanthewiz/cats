@@ -753,9 +753,102 @@
     // Two sentences, because the dot means two things and a user who has just
     // noticed it has no way to know which one changed. The focus half is said
     // first since it is the older meaning and the one the shape carries.
+    //
+    // The checked-out branch follows when there is one apart from the trunk. It
+    // has a mark of its own, but only while it needs pushing or pulling, so this
+    // is where a plain row says that the branch was looked at and is in sync.
+    const head = gitHeadText(g);
     dot.title = (w.active ? "current workspace" : "not the current workspace")
-      + (sync ? " · " + sync : "");
+      + (sync ? " · " + sync : "") + (head ? " · " + head : "");
     return dot;
+  }
+
+  // branchMark draws the checked-out branch's own sync state after the name, or
+  // nothing (null) when there is nothing to do about it.
+  //
+  //   ● api                    on main, or on a branch that is in sync
+  //   ● api ⑂local             the branch is not on the remote at all
+  //   ● api ⑂↑2                two commits the remote's copy does not have
+  //   ● api ⑂↓                 the remote's copy has commits this one does not
+  //   ● api ⑂↑2↓               both, as after a rebase
+  //
+  // It is a second mark rather than a second meaning for the dot. The dot is
+  // about the shared mainline, main being level says nothing about a branch cut
+  // from it, and both can be news at once. The fork glyph is what tells the two
+  // apart, and it is an SVG for lockMark's reason: it has to sit in the row's
+  // own ink at the row's own size.
+  //
+  // "local" is a word where the others are arrows because it is the state most
+  // worth reading without a hover (this work is on no other machine), and no
+  // arrow says it: "↑" alone would read as commits waiting to join a branch that
+  // is already there.
+  function branchMark(g) {
+    const h = g && g.head;
+    const tag = h ? gitHeadTag(h) : "";
+    if (!tag) return null;
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("class", "fork");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.6");
+    svg.setAttribute("stroke-linecap", "round");
+    // A trunk with a commit at each end, and a branch leaving it for a third.
+    const d = "M5 5.5v5M5 9.5c0-2.4 6-1.2 6-4"
+      + "M6.7 3.8a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0z"
+      + "M6.7 12.2a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0z"
+      + "M12.7 3.8a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0z";
+    const path = document.createElementNS(SVGNS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    const wrap = document.createElement("span");
+    // The dot's two colours, for the dot's two meanings: something here to push,
+    // something there to pull. Diverged takes the second, being the one of its
+    // two halves that a plain push will not settle.
+    wrap.className = "branch-mark "
+      + (h.sync === "behind" || h.sync === "diverged" ? "git-behind" : "git-ahead");
+    wrap.title = gitHeadText(g);
+    wrap.appendChild(svg);
+    const t = document.createElement("span"); t.className = "branch-n"; t.textContent = tag;
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  // gitHeadTag is the short form the mark wears: "" for a branch in sync, and for
+  // a state this page does not know, which a newer server may send.
+  function gitHeadTag(h) {
+    const up = "↑" + (h.ahead || "");
+    switch (h.sync) {
+      case "unpublished": return "local";
+      case "ahead": return up;
+      case "behind": return "↓";
+      case "diverged": return up + "↓";
+    }
+    return "";
+  }
+
+  // gitHeadText is the same state in words, for the mark's tooltip, the dot's,
+  // and the hover card's Branch row. "" when there is no checked-out branch to
+  // speak of apart from the trunk.
+  function gitHeadText(g) {
+    const h = g && g.head;
+    if (!h || !h.sync || !h.branch) return "";
+    const remote = h.remote || "origin", n = h.ahead || 0;
+    const commits = n ? nOf(n, "commit") : "commits";
+    switch (h.sync) {
+      case "unpublished":
+        return h.branch + " is not on " + remote
+          + (n ? " — " + commits + " only here" : " — no commits of its own yet");
+      case "ahead": return h.branch + " vs " + remote + ": " + commits + " to push";
+      case "behind": return h.branch + " vs " + remote + ": the remote has commits you do not — pull";
+      // Which of the two it wants, a merge or a force push, depends on how it
+      // came about, and that is not visible from here.
+      case "diverged":
+        return h.branch + " vs " + remote + ": diverged — " + commits
+          + " to push, and the remote has commits you do not (a rebase or an amend looks like this)";
+      case "synced": return h.branch + " vs " + remote + ": in sync";
+    }
+    return "";
   }
 
   // gitSyncText spells out one rollup entry, for the dot's tooltip and for the
@@ -958,6 +1051,10 @@
         // badge does: it is a fact about the workspace, not about a pane.
         const win = otherWindowMark(windowsOnWorkspace(w.id));
         if (win) li.appendChild(win);
+        // Whether the checked-out branch has been pushed: a fact about the project,
+        // like the todo mark it sits beside.
+        const bm = branchMark(wsGit.get(w.id));
+        if (bm) li.appendChild(bm);
         // The todo mark sits with the name — it says something about the project,
         // not about a pane — while the agent counts stay pinned to the right edge.
         //

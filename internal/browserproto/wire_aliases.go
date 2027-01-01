@@ -53,6 +53,7 @@ type (
 	FileStatParams           = wire.FileStatParams
 	FileStatResult           = wire.FileStatResult
 	FlagInfo                 = wire.FlagInfo
+	GitHeadInfo              = wire.GitHeadInfo
 	FlagListParams           = wire.FlagListParams
 	FlagListResult           = wire.FlagListResult
 	FlagPaneParams           = wire.FlagPaneParams
@@ -311,7 +312,9 @@ const (
 	DirUp                 = wire.DirUp
 	GitAhead              = wire.GitAhead
 	GitBehind             = wire.GitBehind
+	GitDiverged           = wire.GitDiverged
 	GitSynced             = wire.GitSynced
+	GitUnpublished        = wire.GitUnpublished
 	KeyDown               = wire.KeyDown
 	KeyRepeat             = wire.KeyRepeat
 	KeyUp                 = wire.KeyUp

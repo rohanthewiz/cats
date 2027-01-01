@@ -89,7 +89,7 @@ without racing the daemon's own post-hello replay. Unknown pane ids are ignored.
 | `set_frame_panes` | `panes` | the panes to take frames for — the ones some window is showing; the rest get `pane_activity` instead. Replaces the previous list; stays on for the session. Capability: `frame_gate` |
 | `request_list_dir` | `pane_id`, `dir`, `base`, `recents`, `live` | list a directory **on the daemon's filesystem**; answered with `dir_listing`. Capability: `list_dir` |
 | `request_worktree` | `id`, `req` (`op`, `cwd`, `path`, `branch`, `root`, `force`) | run one git-worktree operation **on the daemon's machine**; answered with `worktree_result` carrying the same `id`. Capability: `worktree` |
-| `request_git_sync` | `id`, `dir` | is `dir`'s trunk branch level with its remote, **on the daemon's machine**; answered with `git_sync_result` carrying the same `id`. Capability: `git_sync` |
+| `request_git_sync` | `id`, `dir` | is `dir`'s trunk branch level with its remote, and has the branch checked out there been pushed, **on the daemon's machine**; answered with `git_sync_result` carrying the same `id`. Capability: `git_sync` |
 | `request_file` | `id`, `req` (`op`, `path`, `base`, `offset`, `length`, `data`, `more`, `mode`, `overwrite`) | stat, read a slice of, or write a slice of a file **on the daemon's filesystem**; answered with `file_result` carrying the same `id`. Capability: `file_transfer` |
 | `request_image` | `id`, `pane_id`, `key` | the pixels of a picture that a frame of this pane named; answered with `image_data` carrying the same `id`. Capability: `images` |
 | `hook_reply` | `id`, `payload` | the answer to a `hook_report`, written back to the waiting hook client verbatim |
@@ -120,7 +120,7 @@ without racing the daemon's own post-hello replay. Unknown pane ids are ignored.
 | `block_result` | `id`, `found`, `start_row`, `end_row`, `top_row`, `text` | reply to `request_block`. `found:false` for a block whose rows have been discarded — never a row number that now points at other output |
 | `command_end` | `pane_id`, `exit`, `duration_ms` | it finished. `exit` is **absent** when the shell reported none — deliberately distinct from `0` |
 | `dir_listing` | `pane_id`, `listing` | reply to `request_list_dir`, one per request. A path that does not resolve is `exists:false` with a reason, not an error event |
-| `git_sync_result` | `id`, `status` | reply to `request_git_sync`, matched by `id` rather than by order — the answer ends in a network round trip to a forge, so two directories asked about in one order routinely answer in the other. `status` is a `gitsync.Status` (`state` of `synced` / `ahead` / `behind`, plus the `branch` and `remote` compared and, for `ahead`, a count). There is no error field: every failure is already the zero status, which is what the sidebar draws as "nothing to say" |
+| `git_sync_result` | `id`, `status` | reply to `request_git_sync`, matched by `id` rather than by order — the answer ends in a network round trip to a forge, so two directories asked about in one order routinely answer in the other. `status` is a `gitsync.Status` (`state` of `synced` / `ahead` / `behind`, plus the `branch` and `remote` compared and, for `ahead`, a count), whose `head` holds the same for the checked-out branch when that is not the trunk, with `unpublished` and `diverged` as further states. There is no error field: every failure is already the zero status, which is what the sidebar draws as "nothing to say" |
 | `worktree_result` | `id`, `result` | reply to `request_worktree`, matched by `id` rather than by order — git runs off the dispatch goroutine, so two operations finish in whichever order git finishes them. A git failure is `result.error` (with `result.dirty` for the escalation), not an error event |
 | `file_result` | `id`, `result` | reply to `request_file`, matched by `id` rather than by order — a transfer is a loop of independent chunks, so several are outstanding at once and each finishes when its disk does. A filesystem failure is `result.error`, not an error event |
 | `image_data` | `id`, `data` (base64), `more`, `error` | reply to `request_image`: a PNG file in pieces of 256 KiB, `more` on all but the last. One picture is sent at a time, and it waits while frames are queued, so a large one doesn't hold up typing. `error` ends it, usually because the picture has left the terminal since the frame that named it |
@@ -173,6 +173,7 @@ reads correctly as "the base protocol only".
 | `list_dir` | `request_list_dir` / `dir_listing` | the start-path picker completing a path on another machine — see below |
 | `worktree` | `request_worktree` / `worktree_result` | the git-worktree dialogs acting on another machine's checkouts — see below |
 | `git_sync` | `request_git_sync` / `git_sync_result` | the sidebar's workspace sync dot, for a workspace whose checkout is on this machine — see below |
+| `git_head` | `status.head` in `git_sync_result` | the mark for a checked-out branch that is not on its remote, or not level with it — see below |
 | `hook_relay` | `hook_report` / `hook_reply`, plus `welcome.hook_socket` | agent hook reports from panes on this machine — see below |
 | `control_relay` | `control_open` / `control_data` / `control_reply` / `control_close`, plus `welcome.control_socket` | the orchestrator's control API, for in-pane tooling on this machine — see below |
 | `command_ledger` | `request_command_marks` / `command_start` / `command_end` | the command history, read out of this machine's panes — see below |
@@ -255,6 +256,18 @@ Three properties follow from it being a poll rather than a command:
 A host that cannot answer — too old, or down — means its workspaces are left out
 of the sweep entirely and their dots go uncoloured. That is deliberate: the
 alternative is a colour that stops tracking reality the moment a link drops.
+
+A daemon with `git_sync` but not `git_head` answers for the trunk alone. On
+another machine that half is taken as it is. The local daemon is not asked at
+all in that case: the orchestrator is on the same filesystem and works out the
+whole answer itself, so upgrading catway is enough and the persistent cathost,
+with the shells in it, can be left running.
+
+Between polls the orchestrator asks again about one workspace when that
+workspace's repository moves. For a checkout on its own machine it watches git's
+ref files (`gitbranch.Fingerprint`), which shows a commit, a push or a checkout
+whoever ran it. For any host, a pane's branch label changing does the same. A
+push on another machine shows at the next poll.
 
 ### Liveness
 

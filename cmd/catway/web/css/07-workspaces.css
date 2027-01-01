@@ -28,6 +28,16 @@
   #ws-list li .ws-dot.git-synced { color:var(--git-synced); }
   #ws-list li .ws-dot.git-ahead  { color:var(--git-ahead); }
   #ws-list li .ws-dot.git-behind { color:var(--git-behind); }
+  /* The checked-out branch's mark: a fork, and beside it what is waiting
+     ("local", "↑2", "↓"). Drawn only while something is (branchMark), in the
+     dot's own colours, which mean the same thing here. Its width is fixed, as
+     every mark's is: on a narrow sidebar the name gives way, not this. */
+  #ws-list li .branch-mark { flex:0 0 auto; align-self:center;
+    display:inline-flex; align-items:center; }
+  #ws-list li .branch-mark.git-ahead  { color:var(--git-ahead); }
+  #ws-list li .branch-mark.git-behind { color:var(--git-behind); }
+  #ws-list li .fork { width:calc(12px * var(--sb-scale)); height:calc(12px * var(--sb-scale)); }
+  #ws-list li .branch-n { font-size:calc(9px * var(--sb-scale)); line-height:1; font-weight:600; }
   #ws-list li .sum { color:var(--muted); font-size:calc(10px * var(--sb-scale)); margin-left:auto; }
   #ws-list li .sum span { margin-left:4px; }
   /* The paw print a workspace row — or the Workspaces heading, for the global

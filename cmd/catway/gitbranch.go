@@ -7,6 +7,7 @@ import (
 
 	"github.com/rohanthewiz/cats/internal/browserproto"
 	"github.com/rohanthewiz/cats/internal/gitbranch"
+	"github.com/rohanthewiz/cats/internal/layout"
 )
 
 // Which branch each pane is sitting on, for its header strip.
@@ -102,8 +103,26 @@ func (o *orch) setPaneBranch(pid uint32, cwd, branch string) {
 	if branch == rt.branch {
 		return
 	}
+	o.branchSwitched(pid, rt.branch, branch)
 	rt.branch = branch
 	o.sendVisible(pid, browserproto.NewPaneBranch(pid, branch))
+}
+
+// branchSwitched re-asks about the workspace's git state when a pane goes from
+// one branch to another, since the mark on its row names the branch it is about.
+// A first resolution is not a switch: at startup every pane has one, and the
+// first sweep is about to ask about all of them anyway.
+//
+// The pane may have switched in some other repository than the workspace's own,
+// or merely moved to one. Nothing here can cheaply tell, and the cost of not
+// trying is one needless question about one repository.
+func (o *orch) branchSwitched(pid uint32, from, to string) {
+	if from == "" || to == "" {
+		return
+	}
+	if ws := o.session.PaneWorkspace(layout.PaneID(pid)); ws != nil {
+		o.pokeWorkspaceGit(ws.ID)
+	}
 }
 
 // runPaneBranches is the periodic refresh pacer (own goroutine, started by
@@ -135,6 +154,7 @@ func (o *orch) applyPaneBranch(pid uint32, branch string) {
 	if rt == nil || rt.branch == branch {
 		return
 	}
+	o.branchSwitched(pid, rt.branch, branch)
 	rt.branch = branch
 	rt.branchAt = time.Now() // keeps the local fallback quiet if the host later drops to v2
 	o.sendVisible(pid, browserproto.NewPaneBranch(pid, branch))

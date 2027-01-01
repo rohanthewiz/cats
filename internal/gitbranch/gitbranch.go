@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -111,6 +112,68 @@ func gitDirPointer(path, checkout string) string {
 		p = filepath.Join(checkout, p)
 	}
 	return filepath.Clean(p)
+}
+
+// CommonDir is the directory holding what every checkout of a repository shares,
+// its refs above all: gitDir itself, except in a linked worktree, whose git
+// directory has a "commondir" file pointing at the main one's.
+func CommonDir(gitDir string) string {
+	p := strings.TrimSpace(readSmall(filepath.Join(gitDir, "commondir")))
+	if p == "" {
+		return gitDir
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(gitDir, p) // git writes "../.." here
+	}
+	return filepath.Clean(p)
+}
+
+// Fingerprint is a value that changes when git does something to dir's checkout
+// that can change how its branch stands against a remote: "" when dir is not in
+// a repository, and otherwise opaque, good only for comparing with an earlier
+// one. It is how a caller holding an expensive answer (internal/gitsync's, which
+// ends in a network round trip) learns that it is time to ask again, for the
+// price of a few small reads.
+//
+//	HEAD                       a checkout of another branch
+//	refs/heads/<branch>        a commit, an amend, a reset, a merge, a rebase
+//	refs/remotes/*/<branch>    a push or a fetch, on any remote
+//	packed-refs                the same, for refs that git has packed away
+//	reftable/tables.list       the same, in a repository that uses that format
+//
+// Reading what git leaves behind, rather than watching for git being run, is
+// what makes it see all of them: a push typed at a prompt, one behind a shell
+// alias, and one an agent makes inside its own process look the same from here.
+//
+// A push to a remote with no fetch refspec for the branch leaves no trace in
+// these files, and goes unnoticed.
+func Fingerprint(dir string) string {
+	gitDir := FindGitDir(dir)
+	if gitDir == "" {
+		return ""
+	}
+	var b strings.Builder
+	head := readSmall(filepath.Join(gitDir, "HEAD"))
+	b.WriteString(head)
+	common := CommonDir(gitDir)
+	if ref, ok := strings.CutPrefix(strings.TrimSpace(head), "ref: refs/heads/"); ok {
+		name := filepath.FromSlash(ref)
+		b.WriteString(readSmall(filepath.Join(common, "refs", "heads", name)))
+		// The remotes are listed rather than globbed for: a branch name may hold
+		// characters a pattern would give a meaning to. A handful at most.
+		remotes, _ := os.ReadDir(filepath.Join(common, "refs", "remotes"))
+		for _, r := range remotes {
+			b.WriteString(r.Name() + "=" + readSmall(filepath.Join(common, "refs", "remotes", r.Name(), name)) + "\n")
+		}
+	}
+	// These two can be large, and git replaces them whole, so when and how big
+	// says enough.
+	for _, f := range []string{"packed-refs", filepath.Join("reftable", "tables.list")} {
+		if fi, err := os.Stat(filepath.Join(common, f)); err == nil {
+			b.WriteString(f + " " + fi.ModTime().String() + " " + strconv.FormatInt(fi.Size(), 10) + "\n")
+		}
+	}
+	return b.String()
 }
 
 // HeadBranch parses a git HEAD file into a display label.

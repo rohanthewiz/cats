@@ -16,23 +16,33 @@
 // gitSyncText is pinned alongside because it is the only place the sync state
 // is turned into words, and it is read twice: by the dot's tooltip and by the
 // hover card's Git row. One wording, two call sites.
+//
+// The checked-out branch's mark (branchMark) is here too, since what matters most
+// about it is that it is separate: it must never recolour the dot, and the dot
+// must never stand in for it.
 
 import { loadFns, ok, eq, has, lacks, report } from "./testutil.mjs";
 
 // A DOM stub the size of what gitDot actually touches: a span with a class, a
 // title and text. Nothing here needs a real document.
 function element() {
-  return { className: "", textContent: "", title: "" };
+  return {
+    className: "", textContent: "", title: "", kids: [],
+    setAttribute() {},
+    appendChild(k) { this.kids.push(k); },
+  };
 }
 
 function world(rows) {
   const wsGit = new Map(rows.map((r) => [r.ws, r]));
   return loadFns({
     files: ["07-workspaces.js"],
-    names: ["gitDot", "gitSyncText"],
+    names: ["gitDot", "gitSyncText", "branchMark", "gitHeadTag", "gitHeadText"],
     env: {
       wsGit,
-      document: { createElement: () => element() },
+      document: { createElement: () => element(), createElementNS: () => element() },
+      SVGNS: "",
+      nOf: (n, noun) => n + " " + noun + (n === 1 ? "" : "s"),
     },
   });
 }
@@ -135,6 +145,55 @@ const NONE = world([]);
   const s = NONE.gitSyncText({ sync: "synced" });
   has(s, "main vs origin", "a branch-less entry falls back to the usual pair");
   ok(!s.includes("undefined"), "no undefined leaks into the wording");
+}
+
+// ---- the checked-out branch: a mark of its own ----------------------------------
+
+const head = (sync, ahead) => ({ sync, branch: "topic", remote: "origin", ahead });
+// markOf is [tag, class] as the row would draw them, or null for no mark.
+const markOf = (g) => {
+  const m = NONE.branchMark(g);
+  return m && [m.kids[1].textContent, m.className];
+};
+
+{
+  eq(markOf({ head: head("unpublished", 1) }), ["local", "branch-mark git-ahead"], "a branch the remote does not have is local");
+  eq(markOf({ head: head("unpublished") }), ["local", "branch-mark git-ahead"], "...even before it has a commit");
+  eq(markOf({ head: head("ahead", 2) }), ["↑2", "branch-mark git-ahead"], "unpushed commits are counted");
+  eq(markOf({ head: head("behind") }), ["↓", "branch-mark git-behind"], "a branch the remote is ahead on");
+  eq(markOf({ head: head("diverged", 3) }), ["↑3↓", "branch-mark git-behind"], "commits on both sides show both");
+}
+
+// Nothing to do, nothing drawn: a mark on every row would be a mark nobody reads.
+{
+  eq(markOf({ head: head("synced") }), null, "a branch in sync has no mark");
+  eq(markOf({ sync: "ahead", branch: "main", ahead: 1 }), null, "the trunk's state is the dot's to show");
+  eq(markOf(undefined), null, "nor has a workspace with no answer");
+  eq(markOf({ head: head("sideways") }), null, "nor a state from a newer server");
+}
+
+// The two are independent. An unpushed branch under a level trunk keeps the
+// trunk's green, and one in a repository with no trunk colours nothing.
+{
+  const f = world([
+    { ws: "w1", sync: "synced", branch: "main", remote: "origin", head: head("unpublished", 1) },
+    { ws: "w2", sync: "", head: head("ahead", 2) },
+  ]);
+  eq(f.gitDot({ id: "w1" }).className, "ws-dot git-synced", "an unpushed branch does not recolour the trunk's dot");
+  eq(f.gitDot({ id: "w2" }).className, "ws-dot", "a branch with no trunk leaves the dot plain");
+  has(f.gitDot({ id: "w1" }).title, "main vs origin: in sync", "the dot's tooltip keeps the trunk");
+  has(f.gitDot({ id: "w1" }).title, "topic is not on origin", "...and adds the branch");
+}
+
+{
+  const t = (sync, n) => NONE.gitHeadText({ head: head(sync, n) });
+  eq(t("unpublished", 1), "topic is not on origin — 1 commit only here", "one commit is singular");
+  eq(t("unpublished"), "topic is not on origin — no commits of its own yet", "a branch just cut has nothing to lose");
+  eq(t("ahead", 2), "topic vs origin: 2 commits to push", "ahead says how many");
+  has(t("behind"), "pull", "behind says what to do about it");
+  lacks(t("diverged", 1), "— pull", "diverged does not advise a pull, which would undo a rebase");
+  eq(t("synced"), "topic vs origin: in sync", "in sync is said in words, having no mark");
+  eq(NONE.gitHeadText({ sync: "synced" }), "", "no checked-out branch, no text");
 }
 
 report("workspace sync dot");

@@ -15,6 +15,9 @@ import (
 // would only pin this package's assumptions about it rather than the behaviour
 // itself. The "remote" is a bare repository on disk, so nothing touches the
 // network — ls-remote over a path is the same code path with a local transport.
+//
+// Every test runs in parallel: each has its own repositories in its own temp
+// directory, and nearly all of the time goes on starting git processes.
 
 // run executes a git command and fails the test if it does not succeed.
 func run(t *testing.T, dir string, args ...string) string {
@@ -80,6 +83,7 @@ func otherClone(t *testing.T, bare string) string {
 }
 
 func TestResolveSynced(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	got := Resolve(context.Background(), clone)
 	if got.State != Synced {
@@ -94,6 +98,7 @@ func TestResolveSynced(t *testing.T) {
 }
 
 func TestResolveAheadCountsCommits(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	commit(t, clone, "two")
 	commit(t, clone, "three")
@@ -109,6 +114,7 @@ func TestResolveAheadCountsCommits(t *testing.T) {
 }
 
 func TestResolveBehind(t *testing.T) {
+	t.Parallel()
 	clone, bare := fixture(t)
 	other := otherClone(t, bare)
 	commit(t, other, "theirs")
@@ -130,6 +136,7 @@ func TestResolveBehind(t *testing.T) {
 // has to happen next in both cases and "ahead" would invite a push that gets
 // rejected. This is the case the Behind doc comment argues for; pin it.
 func TestResolveDivergedReadsAsBehind(t *testing.T) {
+	t.Parallel()
 	clone, bare := fixture(t)
 	other := otherClone(t, bare)
 	commit(t, other, "theirs")
@@ -145,6 +152,7 @@ func TestResolveDivergedReadsAsBehind(t *testing.T) {
 // user fetched by hand, or reset back) still reads as behind: the comparison is
 // against the remote's tip, not against what happens to be in the object store.
 func TestResolveBehindWithObjectsPresent(t *testing.T) {
+	t.Parallel()
 	clone, bare := fixture(t)
 	other := otherClone(t, bare)
 	commit(t, other, "theirs")
@@ -159,6 +167,7 @@ func TestResolveBehindWithObjectsPresent(t *testing.T) {
 // master is honoured where a repository still uses it, and preferred over
 // nothing — the whole point of having two trunk names.
 func TestResolveMasterTrunk(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -180,6 +189,7 @@ func TestResolveMasterTrunk(t *testing.T) {
 // Where both names exist, main wins: a repository that renamed master to main
 // and left the old branch behind is still pushing to main.
 func TestResolvePrefersMainOverMaster(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	run(t, clone, "branch", "master", "main")
 	commit(t, clone, "two") // moves main only, so the two disagree
@@ -195,6 +205,7 @@ func TestResolvePrefersMainOverMaster(t *testing.T) {
 // The branch's configured remote is used, not a hardcoded origin: a workspace
 // that pushes main to a fork must be measured against the fork.
 func TestResolveUsesConfiguredRemote(t *testing.T) {
+	t.Parallel()
 	clone, bare := fixture(t)
 	run(t, clone, "remote", "rename", "origin", "fork")
 	run(t, clone, "config", "branch.main.remote", "fork")
@@ -213,6 +224,7 @@ func TestResolveUsesConfiguredRemote(t *testing.T) {
 // Automatic compares origin and says synced; naming upstream asks the question
 // a fork's owner actually has, and gets "behind".
 func TestResolveAgainstNamedRemote(t *testing.T) {
+	t.Parallel()
 	clone, upstream := fixture(t)
 	// The fork: a second bare repository seeded from the clone, which the
 	// clone's main then tracks as origin. upstream keeps the original.
@@ -240,6 +252,7 @@ func TestResolveAgainstNamedRemote(t *testing.T) {
 // does not have is Unknown — not a quiet fallback to origin — and the status
 // still names it, so the tooltip can say which remote could not be asked.
 func TestResolveAgainstMissingRemote(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	got := ResolveAgainst(context.Background(), clone, "", "upstream")
 	if got.State != Unknown || got.Remote != "upstream" || got.Branch != "main" {
@@ -250,6 +263,7 @@ func TestResolveAgainstMissingRemote(t *testing.T) {
 // Every "nothing to say" path lands on the zero Status, which is what makes the
 // sidebar draw an uncoloured dot rather than guessing.
 func TestResolveUnknownPaths(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -286,6 +300,7 @@ func TestResolveUnknownPaths(t *testing.T) {
 // the case hardenedEnv exists for. The address is a host that does not resolve,
 // over ssh, which is the shape that would otherwise sit at a passphrase prompt.
 func TestResolveUnreachableRemote(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	run(t, clone, "remote", "set-url", "origin", "git@nonexistent.invalid:x/y.git")
 	if got := Resolve(context.Background(), clone); got.State != Unknown {
@@ -296,6 +311,7 @@ func TestResolveUnreachableRemote(t *testing.T) {
 // A cancelled context stops the walk rather than running it to completion — the
 // sweep's way out if the daemon is shutting down mid-poll.
 func TestResolveHonoursContext(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -309,6 +325,7 @@ func TestResolveHonoursContext(t *testing.T) {
 // the common directory rather than beside it. Worktree-per-branch is how cats's
 // own worktree workspaces are laid out, so this is the normal case there.
 func TestResolveInLinkedWorktree(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	wt := filepath.Join(filepath.Dir(clone), "wt")
 	run(t, clone, "worktree", "add", "-b", "topic", wt)
@@ -329,6 +346,7 @@ func TestResolveInLinkedWorktree(t *testing.T) {
 // into packed-refs, and a repository that has been collected must not silently
 // stop reporting.
 func TestResolveWithPackedRefs(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	run(t, clone, "pack-refs", "--all")
 	if _, err := os.Stat(filepath.Join(clone, ".git", "refs", "heads", "main")); !os.IsNotExist(err) {
@@ -342,6 +360,7 @@ func TestResolveWithPackedRefs(t *testing.T) {
 // A configured development branch replaces the main/master guess: the dot
 // measures develop, even though main is right there and level with origin.
 func TestResolveBranchUsesConfiguredTrunk(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	run(t, clone, "checkout", "-b", "develop")
 	commit(t, clone, "dev-one")
@@ -365,15 +384,24 @@ func TestResolveBranchUsesConfiguredTrunk(t *testing.T) {
 // main: the user named the trunk, and a dot comparing a different branch would
 // be answering a question nobody asked.
 func TestResolveBranchMissingIsUnknown(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
-	if got := ResolveBranch(context.Background(), clone, "develop"); got != (Status{}) {
-		t.Fatalf("got %+v for a missing branch, want the zero Status", got)
+	got := ResolveBranch(context.Background(), clone, "develop")
+	// main is checked out here and is not the configured trunk, so it is
+	// answered for as Head, under its own name. The trunk's half stays empty.
+	if got.Head.Branch != "main" {
+		t.Errorf("head = %+v, want the checked-out main", got.Head)
+	}
+	got.Head = HeadStatus{}
+	if got != (Status{}) {
+		t.Fatalf("got %+v for a missing branch, want no trunk answer", got)
 	}
 }
 
 // Slash-separated names resolve, and a tag sharing the branch's name does not
 // hide it — %(refname:short) would have turned the ref into "heads/develop".
 func TestResolveBranchNestedNameAndShadowingTag(t *testing.T) {
+	t.Parallel()
 	clone, _ := fixture(t)
 	run(t, clone, "checkout", "-b", "release/2.0")
 	run(t, clone, "push", "-u", "origin", "release/2.0")
@@ -386,5 +414,177 @@ func TestResolveBranchNestedNameAndShadowingTag(t *testing.T) {
 	run(t, clone, "tag", "develop")
 	if got := ResolveBranch(context.Background(), clone, "develop"); got.State != Synced || got.Branch != "develop" {
 		t.Errorf("shadowed by a tag: got %q on %q, want synced on develop", got.State, got.Branch)
+	}
+}
+
+// ---- the checked-out branch (Status.Head) -------------------------------------
+
+// onTopic is a clone sitting on a feature branch with one commit of its own,
+// not pushed: the starting point of every case below.
+func onTopic(t *testing.T) (clone, bare string) {
+	t.Helper()
+	clone, bare = fixture(t)
+	run(t, clone, "checkout", "--no-track", "-b", "feature/topic", "origin/main")
+	commit(t, clone, "topic-one")
+	return clone, bare
+}
+
+// The life of a feature branch, in order, as one story: each step is the state
+// the next begins from, and the trunk stays in sync throughout. That is the
+// point of a second answer, since the trunk's says nothing about any of this.
+func TestHeadFollowsAFeatureBranch(t *testing.T) {
+	t.Parallel()
+	clone, bare := onTopic(t)
+	check := func(when string, state State, ahead int) {
+		t.Helper()
+		got := Resolve(context.Background(), clone)
+		want := HeadStatus{State: state, Branch: "feature/topic", Remote: "origin", Ahead: ahead}
+		if got.Head != want {
+			t.Errorf("%s: head = %+v, want %+v", when, got.Head, want)
+		}
+		if got.State != Synced || got.Branch != "main" {
+			t.Errorf("%s: trunk = %q on %q, want main in sync throughout", when, got.State, got.Branch)
+		}
+	}
+
+	check("never pushed", Unpublished, 1)
+
+	// Pushed by name with no -u, so the branch has no configured remote at all.
+	run(t, clone, "push", "origin", "feature/topic")
+	check("just pushed", Synced, 0)
+
+	commit(t, clone, "topic-two")
+	check("committed since", Ahead, 1)
+
+	run(t, clone, "push", "origin", "feature/topic")
+	other := otherClone(t, bare)
+	run(t, other, "checkout", "feature/topic")
+	commit(t, other, "theirs")
+	run(t, other, "push", "origin", "feature/topic")
+	check("a colleague pushed to it", Behind, 0)
+
+	// Their commit is still not here, so there is nothing to count against, but
+	// ours is on no remote ref and must not be reported as a plain "pull".
+	commit(t, clone, "topic-three")
+	check("both sides moved", Diverged, 1)
+
+	run(t, clone, "fetch", "origin")
+	check("both sides moved, theirs fetched", Diverged, 1)
+}
+
+// An amend after a push replaces a commit the remote still has. It needs a force
+// push, so it must not read as Behind, which tells the user to pull.
+func TestHeadRewrittenAfterPushIsDiverged(t *testing.T) {
+	t.Parallel()
+	clone, _ := onTopic(t)
+	run(t, clone, "push", "-u", "origin", "feature/topic")
+	run(t, clone, "commit", "--amend", "-m", "reworded")
+	if got := Resolve(context.Background(), clone).Head; got.State != Diverged || got.Ahead != 1 {
+		t.Fatalf("head = %+v, want diverged with 1 commit to push", got)
+	}
+}
+
+// A branch just cut has no counterpart on the remote and no commits of its own.
+// Both are worth saying: it is unpublished, and nothing would be lost with it.
+// It tracks origin/main here, which must not make it "in sync with main".
+func TestHeadJustCutIsUnpublishedWithNothingToLose(t *testing.T) {
+	t.Parallel()
+	clone, _ := fixture(t)
+	run(t, clone, "checkout", "--track", "-b", "topic", "origin/main")
+	want := HeadStatus{State: Unpublished, Branch: "topic", Remote: "origin"}
+	if got := Resolve(context.Background(), clone).Head; got != want {
+		t.Fatalf("head = %+v, want %+v", got, want)
+	}
+}
+
+// The checked-out branch is answered for in a repository with no main or master,
+// where the trunk has no answer at all.
+func TestHeadWithoutATrunk(t *testing.T) {
+	t.Parallel()
+	clone, _ := onTopic(t)
+	run(t, clone, "branch", "-D", "main")
+	got := Resolve(context.Background(), clone)
+	if got.State != Unknown || got.Branch != "" {
+		t.Errorf("trunk = %q on %q, want nothing known", got.State, got.Branch)
+	}
+	if got.Head.State != Unpublished || got.Head.Branch != "feature/topic" {
+		t.Errorf("head = %+v, want feature/topic unpublished", got.Head)
+	}
+}
+
+// Nothing separate to say: on the trunk (already answered for), and detached (no
+// branch to push).
+func TestHeadIsSilentOnTheTrunkAndDetached(t *testing.T) {
+	t.Parallel()
+	clone, _ := fixture(t)
+	commit(t, clone, "two")
+	if got := Resolve(context.Background(), clone); got.Head != (HeadStatus{}) || got.State != Ahead {
+		t.Errorf("on main: %+v, want the trunk ahead and no head", got)
+	}
+	run(t, clone, "checkout", "--detach")
+	if got := Resolve(context.Background(), clone).Head; got != (HeadStatus{}) {
+		t.Errorf("detached: head = %+v, want none", got)
+	}
+}
+
+// A remote that cannot be asked is Unknown, never Unpublished: "I could not find
+// out" drawn as "your branch is not there" would cry wolf on every train ride.
+func TestHeadUnreachableIsNotUnpublished(t *testing.T) {
+	t.Parallel()
+	clone, _ := onTopic(t)
+	run(t, clone, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	if got := Resolve(context.Background(), clone).Head; got.State != Unknown {
+		t.Fatalf("head = %+v, want unknown", got)
+	}
+}
+
+// A fork: the trunk is measured against upstream, as its workspace is configured
+// to, while the feature branch is measured where it is pushed. Two remotes, so
+// this is also the case that asks twice.
+func TestHeadUsesItsOwnRemoteInAFork(t *testing.T) {
+	t.Parallel()
+	clone, _ := onTopic(t)
+	fork := filepath.Join(t.TempDir(), "fork.git")
+	run(t, filepath.Dir(fork), "init", "--bare", "--initial-branch=main", fork)
+	run(t, clone, "remote", "rename", "origin", "upstream")
+	run(t, clone, "remote", "add", "origin", fork)
+	run(t, clone, "push", "origin", "feature/topic")
+
+	got := ResolveAgainst(context.Background(), clone, "", "upstream")
+	if got.State != Synced || got.Remote != "upstream" {
+		t.Errorf("trunk = %q vs %q, want in sync with upstream", got.State, got.Remote)
+	}
+	if want := (HeadStatus{State: Synced, Branch: "feature/topic", Remote: "origin"}); got.Head != want {
+		t.Errorf("head = %+v, want %+v", got.Head, want)
+	}
+
+	// A configured push remote outranks the default.
+	run(t, clone, "config", "branch.feature/topic.pushRemote", "upstream")
+	if h := Resolve(context.Background(), clone).Head; h.State != Unpublished || h.Remote != "upstream" {
+		t.Errorf("head = %+v, want unpublished on its pushRemote, upstream", h)
+	}
+}
+
+// A branch that tracks another local branch has "." for a remote. Asking "."
+// would compare the repository with itself and call unpushed work in sync.
+func TestHeadTrackingALocalBranchAsksOrigin(t *testing.T) {
+	t.Parallel()
+	clone, _ := fixture(t)
+	run(t, clone, "checkout", "--track", "-b", "topic", "main")
+	commit(t, clone, "topic-one")
+	want := HeadStatus{State: Unpublished, Branch: "topic", Remote: "origin", Ahead: 1}
+	if got := Resolve(context.Background(), clone).Head; got != want {
+		t.Fatalf("head = %+v, want %+v", got, want)
+	}
+}
+
+// In a linked worktree it is the worktree's own branch, not the main checkout's.
+func TestHeadInLinkedWorktree(t *testing.T) {
+	t.Parallel()
+	clone, _ := fixture(t)
+	wt := filepath.Join(filepath.Dir(clone), "wt")
+	run(t, clone, "worktree", "add", "-b", "topic", wt)
+	if got := Resolve(context.Background(), wt).Head; got.Branch != "topic" || got.State != Unpublished {
+		t.Fatalf("head = %+v, want topic unpublished", got)
 	}
 }

@@ -52,12 +52,16 @@ func TestRoundTrip(t *testing.T) {
 			Agent: "claude", State: AgentWorking, Seen: true}},
 			[]PluginPane{{Pane: 7, Pub: "w1:p2", Workspace: "w1", Tab: 1,
 				Plugin: "rohanthewiz.cats-todo", Title: "todo: cats (3)"}}), DecodeDown},
-		// The three sync states one rollup can carry at once, plus the ahead
+		// The sync states one rollup can carry at once, plus the ahead
 		// count that only the ahead row is allowed to hold.
 		{"ws_git", NewWorkspaceGit([]WorkspaceGitInfo{
 			{Workspace: "w1", Sync: GitSynced, Branch: "main", Remote: "origin"},
 			{Workspace: "w2", Sync: GitAhead, Branch: "main", Remote: "origin", Ahead: 3},
 			{Workspace: "w3", Sync: GitBehind, Branch: "master", Remote: "upstream"},
+			// A feature branch under a level trunk, and one with no trunk answer.
+			{Workspace: "w4", Sync: GitSynced, Branch: "main", Remote: "origin",
+				Head: GitHeadInfo{Sync: GitUnpublished, Branch: "topic", Remote: "origin", Ahead: 2}},
+			{Workspace: "w5", Head: GitHeadInfo{Sync: GitDiverged, Branch: "topic", Remote: "origin", Ahead: 1}},
 		}), DecodeDown},
 		{"pane_title", NewPaneTitle(pane, "vim"), DecodeDown},
 		{"pane_cwd", NewPaneCwd(pane, "/tmp/x"), DecodeDown},

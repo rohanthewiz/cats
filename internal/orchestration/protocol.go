@@ -197,6 +197,18 @@ const (
 	// monorepo checked out at the same place on both boxes would otherwise
 	// produce a plausible and completely wrong answer here.
 	FeatureGitSync = "git_sync"
+	// FeatureGitHead: the daemon's git_sync_result also carries the state of the
+	// branch that is checked out (gitsync.Status.Head), and not the trunk's
+	// alone.
+	//
+	// The field is additive and an old daemon simply leaves it out, so nothing
+	// would break without this name. What it buys is the daemon that matters
+	// most, the local one: a persistent cathost outlives many catway upgrades,
+	// since replacing it ends every shell it holds, and a client that can see
+	// the answer will be half missing can work it out in its own process
+	// instead of waiting for that restart. "No Head in the reply" could not
+	// serve, because that is also what a checkout sitting on its trunk sends.
+	FeatureGitHead = "git_head"
 	// FeatureHookRelay: the daemon runs a hook-report socket on its own machine
 	// and relays what arrives there to the client (MsgHookReport →
 	// MsgHookReply). Advertised as a name AND as a path — Welcome.HookSocket is
@@ -540,7 +552,8 @@ func NewRequestWorktree(id uint64, req worktree.OpRequest) RequestWorktree {
 }
 
 // RequestGitSync asks the daemon whether Dir's trunk branch is level with its
-// remote, and GitSyncResult answers it. Dir is a path on the DAEMON's
+// remote, and how the branch checked out there stands with its own (see
+// FeatureGitHead); GitSyncResult answers it. Dir is a path on the DAEMON's
 // filesystem — the whole point of the round trip.
 //
 // ID is an explicit correlation handle, for RequestWorktree's reason and then
@@ -732,7 +745,7 @@ func NewWelcomeAt(version int, errMsg string, panes []uint32) Welcome {
 // cannot alter the daemon's advertisement by holding onto it.
 func Features() []string {
 	return []string{FeaturePing, FeatureHostStats, FeatureListDir, FeatureWorktree,
-		FeatureGitSync, FeatureHookRelay, FeatureControlRelay, FeatureCommandLedger,
+		FeatureGitSync, FeatureGitHead, FeatureHookRelay, FeatureControlRelay, FeatureCommandLedger,
 		FeatureFileTransfer, FeatureFrameGate, FeatureImages}
 }
 

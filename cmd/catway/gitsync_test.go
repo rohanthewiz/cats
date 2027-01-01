@@ -4,11 +4,14 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/rohanthewiz/cats/internal/browserproto"
 	"github.com/rohanthewiz/cats/internal/gitsync"
+	"github.com/rohanthewiz/cats/internal/layout"
 	"github.com/rohanthewiz/cats/internal/orchestration"
 )
 
@@ -139,7 +142,7 @@ func TestGitSyncPlanSkipsRemoteHostsThatCannotAnswer(t *testing.T) {
 // resolution on the daemons.
 func TestGitSyncPlanPrefersTheLocalHostWhenItCanAnswer(t *testing.T) {
 	o, _, _, _, _ := twoHostOrch(t)
-	o.hosts[o.defaultHost].setFeatures([]string{orchestration.FeatureGitSync})
+	o.hosts[o.defaultHost].setFeatures([]string{orchestration.FeatureGitSync, orchestration.FeatureGitHead})
 	ws := o.session.Workspaces()[0]
 	ws.IdentityCwd = t.TempDir()
 
@@ -412,5 +415,158 @@ func TestStartSweepPrunesWorkspacesNobodyAnswersFor(t *testing.T) {
 	o.startWorkspaceGitSweep()
 	if _, ok := o.wsGit["w-gone"]; ok {
 		t.Fatal("a workspace nobody answers for kept its cached state")
+	}
+}
+
+// ---- the checked-out branch ---------------------------------------------------
+
+// A local cathost that answers for the trunk alone is passed over: this process
+// shares its filesystem and can give the whole answer. A remote one with the same
+// gap is still asked, since nothing here could do better.
+func TestGitSyncPlanResolvesHereWhenTheLocalHostKnowsOnlyTheTrunk(t *testing.T) {
+	o, _, _, _, _ := twoHostOrch(t)
+	for _, d := range o.hosts {
+		d.setFeatures([]string{orchestration.FeatureGitSync})
+	}
+	for _, ws := range o.session.Workspaces() {
+		ws.IdentityCwd = t.TempDir()
+	}
+	plan := o.gitSyncPlan()
+	for _, ws := range o.session.Workspaces() {
+		_, viaHost, found := planFor(plan, ws.ID)
+		if !found {
+			t.Errorf("workspace on %q left out of the sweep", ws.HostID)
+		}
+		if remote := ws.HostID == testRemoteHost; viaHost != remote {
+			t.Errorf("workspace on %q asked via its host = %v, want %v", ws.HostID, viaHost, remote)
+		}
+	}
+}
+
+// Either half of an answer stands without the other, and the half that is missing
+// names nothing: a branch and remote are published only where they were compared.
+func TestApplyWorkspaceGitCarriesTheCheckedOutBranch(t *testing.T) {
+	o := newGitSyncOrch(t)
+	ws := o.session.Workspaces()[0].ID
+	head := gitsync.HeadStatus{State: gitsync.Unpublished, Branch: "topic", Remote: "origin", Ahead: 2}
+	wantHead := browserproto.GitHeadInfo{Sync: browserproto.GitUnpublished, Branch: "topic", Remote: "origin", Ahead: 2}
+	for _, tc := range []struct {
+		name string
+		st   gitsync.Status
+		want browserproto.WorkspaceGitInfo
+	}{
+		{"both", gitsync.Status{State: gitsync.Synced, Branch: "main", Remote: "origin", Head: head},
+			browserproto.WorkspaceGitInfo{Workspace: ws, Sync: browserproto.GitSynced, Branch: "main", Remote: "origin", Head: wantHead}},
+		{"no trunk answer", gitsync.Status{Branch: "main", Remote: "upstream", Head: head},
+			browserproto.WorkspaceGitInfo{Workspace: ws, Head: wantHead}},
+		{"no head answer", gitsync.Status{State: gitsync.Synced, Branch: "main", Remote: "origin",
+			Head: gitsync.HeadStatus{Branch: "topic", Remote: "origin"}},
+			browserproto.WorkspaceGitInfo{Workspace: ws, Sync: browserproto.GitSynced, Branch: "main", Remote: "origin"}},
+	} {
+		o.applyWorkspaceGit([]gitSyncResult{{ws: ws, st: tc.st}})
+		if got := o.wsGit[ws]; got != tc.want {
+			t.Errorf("%s: row = %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A question about one workspace and a sweep can be in flight together, and the
+// one asked LATER is believed whichever order the answers land in. Otherwise a
+// sweep that set off just before a push would put "not pushed" back on the row
+// after the push had cleared it, for two minutes.
+func TestLatestGitQuestionWins(t *testing.T) {
+	st := func(s gitsync.State) gitsync.Status { return gitsync.Status{State: s, Branch: "main"} }
+	const sweepGen, askGen = 5, 6
+	setup := func(sweep, ask uint64) (*orch, string) {
+		o := newGitSyncOrch(t)
+		ws := o.session.Workspaces()[0].ID
+		o.wsGitSweep = &gitSweep{gen: sweep, outstanding: 1}
+		o.wsGitAsk[ws] = ask
+		return o, ws
+	}
+
+	o, ws := setup(sweepGen, askGen)
+	o.collectWorkspaceGit(askGen, []gitSyncResult{{ws: ws, st: st(gitsync.Synced)}})
+	if o.wsGit[ws].Sync != browserproto.GitSynced {
+		t.Fatal("the question's answer waited for the sweep")
+	}
+	o.collectWorkspaceGit(sweepGen, []gitSyncResult{{ws: ws, st: st(gitsync.Ahead)}})
+	if got := o.wsGit[ws].Sync; got != browserproto.GitSynced {
+		t.Errorf("an older sweep overwrote the newer answer: %q", got)
+	}
+
+	// The other way round: the sweep set off after the question.
+	o, ws = setup(askGen, sweepGen)
+	o.collectWorkspaceGit(askGen, []gitSyncResult{{ws: ws, st: st(gitsync.Synced)}})
+	o.collectWorkspaceGit(sweepGen, []gitSyncResult{{ws: ws, st: st(gitsync.Ahead)}})
+	if got := o.wsGit[ws].Sync; got != browserproto.GitSynced {
+		t.Errorf("a straggling answer overwrote the newer sweep: %q", got)
+	}
+}
+
+// A pane going from one branch to another asks its host about that workspace,
+// once for a burst; a branch seen for the first time asks nothing. The question is
+// observed on the remote host's wire.
+func TestBranchSwitchAsksAgain(t *testing.T) {
+	o, _, remotePane, _, pdRemote := twoHostOrch(t)
+	go o.run()
+	o.hosts[testRemoteHost].setFeatures([]string{orchestration.FeatureGitSync})
+	poked := func() (n int) {
+		syncPost(o, func() { n = len(o.wsGitPoked) })
+		return n
+	}
+	syncPost(o, func() {
+		o.session.PaneWorkspace(layout.PaneID(remotePane)).IdentityCwd = "/srv/repo"
+		o.applyPaneBranch(remotePane, "main")
+	})
+	if n := poked(); n != 0 {
+		t.Fatalf("%d questions pending after a first resolution, want none", n)
+	}
+	syncPost(o, func() {
+		o.applyPaneBranch(remotePane, "topic")
+		o.applyPaneBranch(remotePane, "other")
+	})
+	if n := poked(); n != 1 {
+		t.Fatalf("%d questions pending, want the two switches folded into 1", n)
+	}
+	var req orchestration.RequestGitSync
+	if err := json.Unmarshal(pdRemote.expect(t, orchestration.MsgRequestGitSync), &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if req.Dir != "/srv/repo" {
+		t.Errorf("asked about %q, want the pane's workspace", req.Dir)
+	}
+}
+
+// One look at the local checkouts: the first only takes note, a later one reports
+// what changed and what is new, and a remote workspace's path is never read here.
+func TestGitMovedReportsLocalChanges(t *testing.T) {
+	repo := t.TempDir()
+	head := filepath.Join(repo, ".git", "HEAD")
+	write := func(branch string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(head), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(head, []byte("ref: refs/heads/"+branch+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("main")
+	targets := []gitSyncTarget{
+		{ws: "w1", dir: repo, host: localHostID},
+		{ws: "w2", dir: repo, host: testRemoteHost},
+	}
+	seen, moved := gitMoved(nil, targets)
+	if len(moved) != 0 || len(seen) != 1 {
+		t.Fatalf("first look: moved %v, noted %d, want nothing moved and the local one noted", moved, len(seen))
+	}
+	if seen, moved = gitMoved(seen, targets); len(moved) != 0 {
+		t.Fatalf("nothing changed, yet %v moved", moved)
+	}
+	write("topic")
+	targets = append(targets, gitSyncTarget{ws: "w3", dir: t.TempDir(), host: localHostID})
+	if _, moved = gitMoved(seen, targets); !slices.Equal(moved, []string{"w1", "w3"}) {
+		t.Fatalf("moved = %v, want the switched w1 and the new w3", moved)
 	}
 }

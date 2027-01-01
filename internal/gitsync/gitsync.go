@@ -1,6 +1,15 @@
 // Package gitsync answers one question about a checkout: is its trunk branch —
 // main, or master where that is still the name — level with the remote, ahead
-// of it, or behind it?
+// of it, or behind it? And a second one beside it: is the branch that is
+// checked out — a feature branch, usually — on the remote at all, and does the
+// remote have what is here?
+//
+// They are two questions rather than one because they call for different acts.
+// The trunk's state says whether to pull before building on it; the checked-out
+// branch's says whether the work in front of you exists anywhere but on this
+// disk. A feature branch can be entirely unpushed under a trunk that is
+// perfectly in sync, so neither answer stands in for the other, and they are
+// reported side by side (Status, and Status.Head) rather than merged.
 //
 // It exists because the sidebar's workspace rows are the only place in cats
 // that names a repository as a whole, and "somebody pushed while I was in
@@ -38,6 +47,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,6 +71,21 @@ const (
 	// and pulls finds that out immediately; one who is told "ahead" and pushes
 	// finds out via a rejected push, having already decided they were fine.
 	Behind State = "behind"
+
+	// The two states below are only ever reported for the checked-out branch
+	// (Status.Head), never for the trunk, whose three states above are a
+	// contract older clients draw colours from.
+
+	// Unpublished: the remote answered, and it has no branch of this name. For
+	// a trunk that would be noise; for a feature branch it is the most
+	// important thing there is to say, since the commits exist on one disk.
+	Unpublished State = "unpublished"
+	// Diverged: each side has commits the other lacks. Folded into Behind for
+	// the trunk, where a pull comes next either way. On a feature branch it is
+	// what a rebase or an amend after pushing looks like, and there the next
+	// step is a force push: "behind, pull" would be advice to merge the old
+	// commits back into the ones that replaced them.
+	Diverged State = "diverged"
 )
 
 // Status is one repository's answer. Branch and Remote are carried so the
@@ -73,6 +98,32 @@ type Status struct {
 	// Ahead is how many commits the local trunk has that the remote's tip does
 	// not, and is only ever set for State == Ahead — see the package comment on
 	// why the behind direction has no number.
+	Ahead int
+	// Head is the same comparison for the branch checked out in the directory.
+	// Zero when there is nothing separate to say: HEAD is detached, or the
+	// checked-out branch IS the trunk above and has been answered for.
+	//
+	// It stands on its own. A repository with no local main or master (a clone
+	// whose shared branch has another name) has no trunk answer and may well
+	// have this one, so a caller must not read State == Unknown as "nothing
+	// known about this directory".
+	//
+	// A value rather than a pointer so that Status stays comparable with ==,
+	// which is how callers notice that nothing moved.
+	Head HeadStatus
+}
+
+// HeadStatus is the checked-out branch's half of a Status.
+type HeadStatus struct {
+	// State is any of the five, Unknown when the remote could not be asked.
+	State  State
+	Branch string // the checked-out branch
+	Remote string // where it is pushed: its push remote, usually "origin"
+	// Ahead is how many commits the remote's copy of the branch lacks, for
+	// Ahead and Diverged. For Unpublished, where there is no copy to measure
+	// against, it is how many are on no remote branch this checkout knows of;
+	// a branch just cut from main reads 0, which is right: nothing would be
+	// lost with it.
 	Ahead int
 }
 
@@ -105,10 +156,16 @@ var trunkNames = []string{"main", "master"}
 //
 //	for-each-ref   local   is there a main/master, and at what sha?
 //	config         local   which remote does that branch push to?
-//	ls-remote      NETWORK what sha does the remote have for it?
-//	  shas equal  -> synced, and the walk stops here (the common case: 3 forks)
+//	symbolic-ref   local   what is checked out?  the trunk, detached -> no Head
+//	for-each-ref   local   at what sha, and where does it push?
+//	ls-remote      NETWORK what shas does the remote have for the two of them?
+//	  shas equal  -> synced, and the walk stops here (the common case)
 //	cat-file -e    local   do we even have their commit?  no -> behind
 //	rev-list       local   how far apart, in each direction?
+//
+// The network step is one command for both branches whenever they share a
+// remote, which they do outside a fork, so asking about the checked-out branch
+// adds local forks to a sweep and no round trip.
 func Resolve(ctx context.Context, dir string) Status {
 	return ResolveBranch(ctx, dir, "")
 }
@@ -142,48 +199,128 @@ func ResolveBranch(ctx context.Context, dir, branch string) Status {
 // The name must already be a valid remote name (workspace.NormalizeSyncRemote);
 // it reaches ls-remote after "--", so it could not be read as an option even
 // unchecked.
+//
+// remote applies to the trunk alone. Status.Head is always measured against the
+// branch's own push remote: in the fork this setting exists for, the trunk is
+// compared with upstream while feature branches are pushed to origin, and
+// holding them against upstream would report every one of them as unpublished.
 func ResolveAgainst(ctx context.Context, dir, branch, remote string) Status {
 	branch, local := trunk(ctx, dir, branch)
-	if branch == "" {
-		return Status{}
-	}
-	if remote == "" {
+	if branch != "" && remote == "" {
 		remote = remoteFor(ctx, dir, branch)
 	}
-	st := Status{Branch: branch, Remote: remote}
+	head := checkedOut(ctx, dir)
+	if head.branch == branch {
+		head = headRef{} // the trunk itself, and already being answered for
+	}
 
-	sha := remoteTip(ctx, dir, remote, branch)
+	// Ask each remote once. The second question joins the first when both
+	// branches live on one remote. When they do not, the two run side by side
+	// rather than in turn, so that a pair of unreachable remotes costs one
+	// remoteTimeout and not two: callers hold a deadline sized for one
+	// (gitSyncTimeout, in cmd/catway).
+	var trunkTips, headTips remoteTips
+	shared := branch != "" && head.branch != "" && head.remote == remote
+	var wg sync.WaitGroup
+	if head.branch != "" && !shared {
+		wg.Go(func() { headTips = askRemote(ctx, dir, head.remote, head.branch) })
+	}
+	switch {
+	case shared:
+		trunkTips = askRemote(ctx, dir, remote, branch, head.branch)
+		headTips = trunkTips
+	case branch != "":
+		trunkTips = askRemote(ctx, dir, remote, branch)
+	}
+	wg.Wait()
+
+	var st Status
+	if branch != "" {
+		st.Branch, st.Remote = branch, remote
+		st.State, st.Ahead = trunkState(ctx, dir, local, trunkTips.sha[branch])
+	}
+	if head.branch != "" {
+		st.Head = HeadStatus{Branch: head.branch, Remote: head.remote}
+		st.Head.State, st.Head.Ahead = headState(ctx, dir, head, headTips)
+	}
+	return st
+}
+
+// trunkState places the trunk's local tip against the remote's (sha, "" when
+// the remote gave none).
+func trunkState(ctx context.Context, dir, local, sha string) (State, int) {
 	if sha == "" {
 		// No answer from the remote: it has no such branch, does not exist, or
 		// could not be reached. None of those is a statement about the user's
 		// commits, so the dot stays uncoloured rather than claiming "ahead".
-		return st
+		return Unknown, 0
 	}
 	if sha == local {
-		st.State = Synced
-		return st
+		return Synced, 0
 	}
 	// A sha the object database does not hold cannot be counted against, and
 	// its absence is itself the answer: those commits are only on the remote.
 	if !hasCommit(ctx, dir, sha) {
-		st.State = Behind
-		return st
+		return Behind, 0
 	}
 	ahead, behind, ok := divergence(ctx, dir, local, sha)
 	switch {
 	case !ok:
-		return st // rev-list failed; better to say nothing than to guess
+		return Unknown, 0 // rev-list failed; better to say nothing than to guess
 	case behind > 0:
-		st.State = Behind // including diverged — see the Behind comment
+		return Behind, 0 // including diverged — see the Behind comment
 	case ahead > 0:
-		st.State, st.Ahead = Ahead, ahead
+		return Ahead, ahead
 	default:
 		// Different shas that are zero apart in both directions is not a shape
 		// git produces, but the arithmetic above would fall through to "synced"
 		// silently; naming the case keeps that honest.
-		st.State = Synced
+		return Synced, 0
 	}
-	return st
+}
+
+// headState places the checked-out branch against the remote's copy of it.
+//
+// It differs from trunkState in the two places where a feature branch is not a
+// smaller trunk. A remote that answers without the branch is a finding here
+// (Unpublished) instead of a shrug, which is why it needs to know whether the
+// remote answered at all: "could not be reached" must never be drawn as "your
+// branch is not there". And commits on both sides are kept apart from commits
+// on theirs (see Diverged).
+func headState(ctx context.Context, dir string, head headRef, tips remoteTips) (State, int) {
+	if !tips.ok {
+		return Unknown, 0
+	}
+	sha := tips.sha[head.branch]
+	if sha == "" {
+		return Unpublished, onlyHere(ctx, dir, head.sha)
+	}
+	if sha == head.sha {
+		return Synced, 0
+	}
+	if !hasCommit(ctx, dir, sha) {
+		// The remote has moved to a commit that is not here, so the two sides
+		// cannot be counted against each other. Whether WE hold anything unsent
+		// can still be told from the remote-tracking refs, and it is the
+		// difference between "pull" and "you both have work".
+		if n := onlyHere(ctx, dir, head.sha); n > 0 {
+			return Diverged, n
+		}
+		return Behind, 0
+	}
+	ahead, behind, ok := divergence(ctx, dir, head.sha, sha)
+	switch {
+	case !ok:
+		return Unknown, 0
+	case ahead > 0 && behind > 0:
+		return Diverged, ahead
+	case behind > 0:
+		return Behind, 0
+	case ahead > 0:
+		return Ahead, ahead
+	default:
+		return Synced, 0 // not a shape git produces; see trunkState
+	}
 }
 
 // TrunkBranch names dir's development branch as it exists locally: want when
@@ -260,21 +397,112 @@ func remoteFor(ctx context.Context, dir, branch string) string {
 	return "origin"
 }
 
-// remoteTip asks the remote for its sha for one branch — the network step.
+// headRef is the branch checked out in a directory: its name, its local tip, and
+// the remote it is pushed to. Zero when there is no such branch.
+type headRef struct {
+	branch, sha, remote string
+}
+
+// checkedOut reads what HEAD is on. Zero for a detached HEAD (symbolic-ref
+// fails), a branch with no commit yet, and a directory that is not a
+// repository: in none of them is there a branch that could be pushed.
 //
-// Output is git's ls-remote table, "<sha>\t<ref>", filtered to the single ref
-// asked for, so one line is expected and anything else (an empty answer for a
-// branch the remote does not have) reads as "no answer".
-func remoteTip(ctx context.Context, dir, remote, branch string) string {
-	out, ok := git(ctx, dir, remoteTimeout, "ls-remote", "--heads", "--", remote, "refs/heads/"+branch)
+// git is asked, where internal/gitbranch reads the HEAD file for the pane
+// headers. That one runs for every pane every few seconds and cannot afford a
+// process; this runs beside a network round trip, and git's own answer also
+// covers a repository in the reftable format, whose HEAD file is a dummy.
+//
+// %(push:remotename) is git's resolution of where `git push` would send the
+// branch: branch.<name>.pushRemote, then remote.pushDefault, then the branch's
+// own remote. It prints nothing when none is configured, which is the ordinary
+// state of a branch pushed with `git push origin <name>` and no -u, and means
+// origin as it does in remoteFor. "." is the exception to rule out: it is what
+// a branch tracking another LOCAL branch has for a remote, and asking it would
+// compare this repository with itself and call every branch in sync.
+//
+// The name to look for on that remote is the branch's own. The upstream it
+// tracks is no guide: a branch cut from origin/main commonly tracks main, and
+// comparing against that would call an unpublished branch merely ahead.
+func checkedOut(ctx context.Context, dir string) headRef {
+	out, ok := git(ctx, dir, localTimeout, "symbolic-ref", "-q", "HEAD")
+	ref := strings.TrimSpace(out)
+	branch, isBranch := strings.CutPrefix(ref, "refs/heads/")
+	if !ok || !isBranch || branch == "" {
+		return headRef{}
+	}
+	out, ok = git(ctx, dir, localTimeout, "for-each-ref",
+		"--format=%(refname) %(objectname) %(push:remotename)", ref)
 	if !ok {
-		return ""
+		return headRef{}
 	}
-	sha, _, cut := strings.Cut(strings.TrimSpace(out), "\t")
-	if !cut {
-		return ""
+	// for-each-ref also matches refs BELOW the name it is given, so the line is
+	// checked rather than assumed to be ours.
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != ref {
+			continue
+		}
+		h := headRef{branch: branch, sha: f[1], remote: "origin"}
+		if len(f) > 2 && f[2] != "." {
+			h.remote = f[2]
+		}
+		return h
 	}
-	return sha
+	return headRef{}
+}
+
+// remoteTips is one remote's answer about some of its branches. ok separates a
+// remote that was asked and does not have a branch (ok, and no sha for it) from
+// one that never answered.
+type remoteTips struct {
+	ok  bool
+	sha map[string]string // branch name -> tip
+}
+
+// askRemote asks a remote for its shas for some branches — the network step.
+//
+// Output is git's ls-remote table, "<sha>\t<ref>", one line per branch the
+// remote has; one it does not have is simply missing, and git exits 0 either
+// way. Patterns match by trailing path components, so a line may name a ref
+// that was not asked for ("refs/heads/x/refs/heads/main"); keying by the full
+// ref name keeps such a one from standing in for the branch.
+func askRemote(ctx context.Context, dir, remote string, branches ...string) remoteTips {
+	args := []string{"ls-remote", "--heads", "--", remote}
+	for _, b := range branches {
+		args = append(args, "refs/heads/"+b)
+	}
+	out, ok := git(ctx, dir, remoteTimeout, args...)
+	if !ok {
+		return remoteTips{}
+	}
+	tips := remoteTips{ok: true, sha: map[string]string{}}
+	for _, line := range strings.Split(out, "\n") {
+		sha, ref, cut := strings.Cut(strings.TrimSpace(line), "\t")
+		if name, isBranch := strings.CutPrefix(ref, "refs/heads/"); cut && isBranch {
+			tips.sha[name] = sha
+		}
+	}
+	return tips
+}
+
+// onlyHere counts the commits reachable from sha that no remote-tracking branch
+// reaches: the ones that, as far as this checkout knows, are nowhere else.
+//
+// Every remote's refs are excluded and not just the push remote's, since a
+// commit fetched from upstream is not unsaved work for being absent from a
+// fork. The refs are as old as the last fetch, so the count can only be too
+// high, by commits that reached the remote some other way. 0 when it cannot be
+// told, which every caller renders as "no number".
+func onlyHere(ctx context.Context, dir, sha string) int {
+	out, ok := git(ctx, dir, localTimeout, "rev-list", "--count", sha, "--not", "--remotes")
+	if !ok {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // hasCommit reports whether the object database holds sha as a commit. The

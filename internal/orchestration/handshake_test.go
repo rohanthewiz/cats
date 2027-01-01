@@ -599,6 +599,15 @@ func TestGitSyncAnswersFromTheDaemonsFilesystem(t *testing.T) {
 	if dev.ID != 13 || dev.Status.Branch != "develop" {
 		t.Fatalf("result = %+v, want id 13 compared on develop", dev)
 	}
+	// With develop as the trunk, the main that is checked out is some other
+	// branch, so the reply answers for it as well (FeatureGitHead). Unknown too,
+	// there being no remote to ask, but named.
+	if !slices.Contains(w.Features, FeatureGitHead) {
+		t.Errorf("welcome features = %v, want %q among them", w.Features, FeatureGitHead)
+	}
+	if h := dev.Status.Head; h.Branch != "main" || h.State != gitsync.Unknown {
+		t.Errorf("head = %+v, want the checked-out main, unknown", h)
+	}
 
 	// A configured sync remote rides the request the same way: the repository
 	// has no "upstream", so the state stays unknown, but the reply names the

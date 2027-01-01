@@ -385,7 +385,8 @@ func NewAgents(items []AgentItem, plugins []PluginPane) Agents {
 
 // WorkspaceGit is the sidebar's git-sync rollup: for every workspace whose
 // start directory is a git checkout on THIS machine, whether its trunk branch
-// is level with the remote, ahead of it, or behind it.
+// is level with the remote, ahead of it, or behind it — and, when some other
+// branch is checked out there, whether that one has been pushed.
 //
 // Its own message rather than fields on WorkspaceInfo, for the reason
 // PaneBranch is its own message rather than fields on PaneCwd: the two change
@@ -411,16 +412,28 @@ type WorkspaceGit struct {
 // host — is simply absent from the list rather than carried with an empty
 // state: "we do not know" and "we have not asked yet" are the same thing to the
 // client, and both draw the plain dot.
+//
+// The one exception is a workspace with something to say about its checked-out
+// branch and nothing about its trunk: it is listed for its Head, with Sync empty.
 const (
 	GitSynced = "synced" // level with the remote
 	GitAhead  = "ahead"  // commits here that the remote lacks
 	GitBehind = "behind" // commits on the remote that we lack (diverged included)
 )
 
+// Sync values only GitHeadInfo.Sync takes, beside the three above. They are kept
+// out of WorkspaceGitInfo.Sync, which older clients turn into a colour.
+const (
+	GitUnpublished = "unpublished" // the remote has no branch of this name
+	GitDiverged    = "diverged"    // commits on both sides, as after a rebase or an amend
+)
+
 // WorkspaceGitInfo is one workspace's answer.
 type WorkspaceGitInfo struct {
-	Workspace string `json:"ws"`   // stable public workspace id, e.g. "w1"
-	Sync      string `json:"sync"` // one of GitSynced / GitAhead / GitBehind
+	Workspace string `json:"ws"` // stable public workspace id, e.g. "w1"
+	// Sync is the trunk's state: one of GitSynced / GitAhead / GitBehind, or ""
+	// when only Head has an answer.
+	Sync string `json:"sync"`
 	// Branch and Remote name the pair that was actually compared. The tooltip
 	// says them out loud because neither is safe to assume: a tree that still
 	// uses master, or one whose main pushes to a fork rather than to origin,
@@ -431,6 +444,27 @@ type WorkspaceGitInfo struct {
 	// GitAhead. There is no matching Behind count: the poll deliberately does
 	// not fetch (see internal/gitsync), so the commits on the other side are not
 	// here to be counted.
+	Ahead int `json:"ahead,omitempty"`
+	// Head is the branch checked out in the workspace's directory, when it is
+	// not the trunk above: a feature branch, usually. Absent when HEAD is
+	// detached, when the trunk is what is checked out, when its remote could
+	// not be asked, and from a server or cathost that predates it.
+	//
+	// Beside Sync rather than folded into it, because both can be news at once
+	// and they ask for different things: main has moved on (pull), and this
+	// branch is on no other machine (push).
+	Head GitHeadInfo `json:"head,omitzero"`
+}
+
+// GitHeadInfo is how the checked-out branch stands against its own copy on the
+// remote it is pushed to.
+type GitHeadInfo struct {
+	Sync   string `json:"sync"` // the three trunk states, GitUnpublished or GitDiverged
+	Branch string `json:"branch"`
+	Remote string `json:"remote"`
+	// Ahead is how many commits are waiting to be pushed, with GitAhead and
+	// GitDiverged. With GitUnpublished it is how many are on no remote branch
+	// the checkout knows of: 0 for a branch that has only just been cut.
 	Ahead int `json:"ahead,omitempty"`
 }
 

@@ -2,6 +2,7 @@ package gitbranch
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -148,5 +149,60 @@ func TestHeadBranchBoundedRead(t *testing.T) {
 	writeFile(t, p, string(make([]byte, FileMaxBytes*4)))
 	if got := HeadBranch(p); got != "" {
 		t.Errorf("HeadBranch(oversized) = %q, want \"\"", got)
+	}
+}
+
+// The fingerprint moves when git moves something that matters to where a branch
+// stands, and holds still otherwise. Real git throughout: which files a push or a
+// commit leaves changed is git's behaviour, and the whole of what is relied on.
+func TestFingerprintFollowsGit(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := t.TempDir()
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	bare, work, wt := filepath.Join(root, "r.git"), filepath.Join(root, "work"), filepath.Join(root, "wt")
+	git(root, "init", "-q", "--bare", bare)
+	git(root, "init", "-q", "--initial-branch=main", work)
+	git(work, "remote", "add", "origin", bare)
+	git(work, "commit", "-q", "--allow-empty", "-m", "one")
+
+	last := Fingerprint(work)
+	step := func(what, dir string, moves bool, args ...string) {
+		t.Helper()
+		git(work, args...)
+		now := Fingerprint(dir)
+		if (now != last) != moves {
+			t.Errorf("%s: moved = %v, want %v", what, now != last, moves)
+		}
+		last = now
+	}
+	step("status", work, false, "status")
+	step("checkout", work, true, "checkout", "-q", "-b", "feature/topic")
+	step("commit", work, true, "commit", "-q", "--allow-empty", "-m", "two")
+	step("push without -u", work, true, "push", "-q", "origin", "feature/topic")
+	step("amend", work, true, "commit", "-q", "--amend", "--allow-empty", "-m", "reworded")
+	step("pack-refs", work, true, "pack-refs", "--all")
+	step("commit over a packed ref", work, true, "commit", "-q", "--allow-empty", "-m", "three")
+
+	// A linked worktree: HEAD is its own, the refs are the main checkout's.
+	git(work, "worktree", "add", "-q", "-b", "other", wt)
+	last = Fingerprint(wt)
+	step("another checkout's commit", wt, false, "commit", "-q", "--allow-empty", "-m", "four")
+	step("a push of the worktree's branch", wt, true, "push", "-q", "origin", "other")
+
+	if fp := Fingerprint(root); fp != "" {
+		t.Errorf("outside a repository: %q, want empty", fp)
 	}
 }

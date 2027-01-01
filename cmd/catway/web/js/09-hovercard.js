@@ -374,6 +374,9 @@
     // away) the state is still readable.
     const sync = gitSyncText(wsGit.get(w.id));
     if (sync) items.push(["Git", sync]);
+    // The checked-out branch's own state, on the same terms: along for the ride.
+    const head = gitHeadText(wsGit.get(w.id));
+    if (head) items.push(["Branch", head]);
     if (multiHost() && w.host) items.push(["Host", "@" + hostLabel(w.host)]);
     if (w.locked) items.push(["Locked", "no plugins or agents here"]);
     if (w.asleep) {

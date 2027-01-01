@@ -9,13 +9,19 @@ import (
 
 	"github.com/rohanthewiz/cats/internal/app"
 	"github.com/rohanthewiz/cats/internal/browserproto"
+	"github.com/rohanthewiz/cats/internal/gitbranch"
 	"github.com/rohanthewiz/cats/internal/gitsync"
 	"github.com/rohanthewiz/cats/internal/orchestration"
 	"github.com/rohanthewiz/cats/internal/workspace"
 )
 
 // Whether each workspace's repository is level with its remote, for the dot on
-// its sidebar row.
+// its sidebar row, and whether the branch checked out there has been pushed, for
+// the mark beside the name.
+//
+// Both come out of one answer (gitsync.Status) and one round trip. The dot is
+// about the shared mainline and the mark about the work in front of you; see
+// gitsync's package comment for why neither stands in for the other.
 //
 // The question the dot answers is "is what I am about to build on top of still
 // the current state of this project?" — the one thing about a checkout that
@@ -37,7 +43,8 @@ import (
 // So a cathost advertising FeatureGitSync is asked, for EVERY host including
 // the local one — one code path, one answer, one environment doing the
 // resolving. The in-process resolve survives only as the fallback for the local
-// machine when its cathost cannot answer (an older build, or no connection yet);
+// machine when its cathost cannot answer, or can answer only half (an older
+// build, or no connection yet; see gitSyncPlan);
 // for any other host there is nothing here that could stand in, so the workspace
 // is left out rather than guessed at.
 //
@@ -56,6 +63,21 @@ import (
 // neither git nor a daemon round trip may happen on it. Everything else here —
 // the generation counter, the outstanding count, the change check — exists so
 // that a sweep where nothing moved costs one message to nobody.
+//
+// # Between sweeps
+//
+// Two minutes is fine for noticing what a colleague did and wrong for what the
+// user just did: a branch still marked unpushed after they have watched the push
+// succeed looks broken. So a workspace whose own repository moves is asked about
+// again on its own (pokeWorkspaceGit), and two things notice that it did:
+//
+//	watchWorkspaceGit   this machine's checkouts: git's ref files, every few
+//	                    seconds, which sees any commit, push or checkout
+//	                    whoever ran it, an agent included
+//	branchSwitched      any host's: a pane's branch label changing, which the
+//	                    daemon reports already
+//
+// A push on another machine is the gap. It shows at the next sweep.
 
 const (
 	// gitSyncInterval paces the poll. Two minutes is the user-facing number:
@@ -80,6 +102,15 @@ const (
 	// and the work happens on the machine that owns the directory — which is
 	// also the machine whose resources it should be costing.
 	gitSyncParallel = 4
+	// gitWatchInterval paces the look at this machine's ref files. Each look is a
+	// few small reads per workspace and no process, so it can be short enough
+	// that the mark changes while the push is still what the user is looking at.
+	gitWatchInterval = 3 * time.Second
+	// gitSyncPokeDelay is how long a poke waits before it asks. It folds a burst
+	// (a commit and the push after it, a checkout seen by both the watch and a
+	// pane's label) into one question, asked once the last has had a chance to
+	// land.
+	gitSyncPokeDelay = time.Second
 )
 
 // gitSyncTarget is one workspace to resolve: its public id, the directory that
@@ -189,6 +220,11 @@ func (o *orch) pruneWorkspaceGit(targets []gitSyncTarget) {
 			dropped = true
 		}
 	}
+	for id := range o.wsGitAsk {
+		if !live[id] {
+			delete(o.wsGitAsk, id)
+		}
+	}
 	if dropped {
 		o.broadcastWorkspaceGit()
 	}
@@ -222,10 +258,16 @@ func (o *orch) gitSyncPlan() gitSyncPlan {
 		}
 		t := gitSyncTarget{ws: ws.ID, dir: dir, host: host, branch: ws.Settings.DevBranch, remote: ws.Settings.SyncRemote}
 		switch {
+		// The local machine's own cathost is asked only if it answers for the
+		// checked-out branch too. It is the daemon most likely to be behind this
+		// catway, since a persistent one is left running for the shells in it,
+		// and it is the one whose filesystem is also this process's: resolving
+		// here gives the whole answer now. Another machine's older daemon is
+		// still asked, half an answer being all there is to have.
+		case host == localHostID && !o.hostByID(host).supports(orchestration.FeatureGitHead):
+			p.local = append(p.local, t)
 		case o.hostByID(host).supports(orchestration.FeatureGitSync):
 			p.viaHost = append(p.viaHost, t)
-		case host == localHostID:
-			p.local = append(p.local, t)
 		}
 	}
 	return p
@@ -329,14 +371,127 @@ func (o *orch) resolveWorkspaceGit(gen uint64, targets []gitSyncTarget) {
 func (o *orch) collectWorkspaceGit(gen uint64, results []gitSyncResult) {
 	sw := o.wsGitSweep
 	if sw == nil || sw.gen != gen {
-		return // an answer from a sweep that has already been abandoned
+		// Not the sweep's: either one workspace's own question, applied at once
+		// if it is still the latest asked about it, or an answer from a sweep
+		// that has already been abandoned. Generations start at 1, so a workspace
+		// with no question of its own never matches.
+		for _, r := range results {
+			if o.wsGitAsk[r.ws] == gen {
+				o.applyWorkspaceGit([]gitSyncResult{r})
+			}
+		}
+		return
 	}
 	sw.results = append(sw.results, results...)
 	if sw.outstanding--; sw.outstanding > 0 {
 		return
 	}
 	o.wsGitSweep = nil
-	o.applyWorkspaceGit(sw.results)
+	// A workspace asked about on its own AFTER this sweep began has a newer
+	// answer, already in or on its way, and the sweep's is from before whatever
+	// prompted the question. The other way round the sweep is the newer one, and
+	// forgetting the question makes a straggling answer to it stale.
+	fresh := sw.results[:0]
+	for _, r := range sw.results {
+		if o.wsGitAsk[r.ws] > sw.gen {
+			continue
+		}
+		delete(o.wsGitAsk, r.ws)
+		fresh = append(fresh, r)
+	}
+	o.applyWorkspaceGit(fresh)
+}
+
+// watchWorkspaceGit (own goroutine, started by main) looks for local
+// repositories that have moved since the last look, and has each asked about
+// again. The fingerprints live here and nowhere else: they mean nothing to the
+// session, and the files are read off the loop because a checkout may be on a
+// network mount.
+//
+// A workspace met for the first time counts as moved, so a newly created one is
+// answered for in seconds instead of at the next sweep. The first look of all is
+// the exception: it only takes note, since the first sweep is asking about every
+// one of them at that moment.
+func (o *orch) watchWorkspaceGit() {
+	time.Sleep(gitSyncStartDelay)
+	t := time.NewTicker(gitWatchInterval)
+	defer t.Stop()
+	var seen map[string]string
+	for {
+		found := make(chan []gitSyncTarget, 1)
+		o.post(func() { found <- o.gitSyncPlan().targets() })
+		next, moved := gitMoved(seen, <-found)
+		seen = next
+		for _, id := range moved {
+			o.post(func() { o.pokeWorkspaceGit(id) })
+		}
+		<-t.C
+	}
+}
+
+// gitMoved is one look: the local targets' fingerprints now, and the workspaces
+// whose differ from seen. A nil seen is the first look, where nothing has moved.
+func gitMoved(seen map[string]string, targets []gitSyncTarget) (now map[string]string, moved []string) {
+	now = make(map[string]string, len(targets))
+	for _, t := range targets {
+		if t.host != localHostID {
+			continue // a path on another machine; reading it here would be a coincidence
+		}
+		fp := gitbranch.Fingerprint(t.dir)
+		now[t.ws] = fp
+		if prev, known := seen[t.ws]; seen != nil && (!known || prev != fp) {
+			moved = append(moved, t.ws)
+		}
+	}
+	return now, moved
+}
+
+// pokeWorkspaceGit (loop goroutine) asks again, shortly, about one workspace,
+// because something happened that may have changed the answer. Pokes that arrive
+// while one is waiting are folded into it.
+func (o *orch) pokeWorkspaceGit(id string) {
+	if o.wsGitPoked[id] {
+		return
+	}
+	o.wsGitPoked[id] = true
+	time.AfterFunc(gitSyncPokeDelay, func() {
+		o.post(func() {
+			delete(o.wsGitPoked, id)
+			o.askWorkspaceGit(id)
+		})
+	})
+}
+
+// askWorkspaceGit (loop goroutine) asks about one workspace outside any sweep.
+//
+// It shares the sweep's planning, its two ways of asking and its generation
+// counter, but not its bookkeeping: there is one answer to wait for, so there is
+// nothing to gather, and it must not hold up or be held up by a sweep that is
+// waiting out some other workspace's unreachable remote. The cached state stays
+// up meanwhile. It is old rather than wrong, and blanking it would make every
+// commit flicker the row (contrast resweepWorkspaceGit).
+func (o *orch) askWorkspaceGit(wsID string) {
+	only := func(ts []gitSyncTarget) (one []gitSyncTarget) {
+		for _, t := range ts {
+			if t.ws == wsID {
+				one = append(one, t)
+			}
+		}
+		return one
+	}
+	plan := o.gitSyncPlan()
+	plan.viaHost, plan.local = only(plan.viaHost), only(plan.local)
+	if plan.empty() {
+		return // closed since, or nobody can answer for it
+	}
+	o.wsGitGen++
+	o.wsGitAsk[wsID] = o.wsGitGen
+	for _, t := range plan.viaHost {
+		o.requestWorkspaceGit(o.wsGitGen, t)
+	}
+	if len(plan.local) > 0 {
+		go o.resolveWorkspaceGit(o.wsGitGen, plan.local)
+	}
 }
 
 // applyWorkspaceGit (loop goroutine) stores a sweep's answers and broadcasts the
@@ -350,7 +505,7 @@ func (o *orch) applyWorkspaceGit(results []gitSyncResult) {
 	changed := false
 	for _, r := range results {
 		prev, had := o.wsGit[r.ws]
-		if r.st.State == gitsync.Unknown {
+		if r.st.State == gitsync.Unknown && r.st.Head.State == gitsync.Unknown {
 			// A workspace that has STOPPED having an answer (its remote went
 			// away, its host dropped, the network is down) drops back to the
 			// plain dot rather than keeping the last colour: a stale "in sync"
@@ -361,12 +516,19 @@ func (o *orch) applyWorkspaceGit(results []gitSyncResult) {
 			}
 			continue
 		}
-		next := browserproto.WorkspaceGitInfo{
-			Workspace: r.ws,
-			Sync:      string(r.st.State),
-			Branch:    r.st.Branch,
-			Remote:    r.st.Remote,
-			Ahead:     r.st.Ahead,
+		// Either half may be missing without the other: a repository with no
+		// local main has only a checked-out branch to report on, and one sitting
+		// on main has only the trunk. A half with no state is left out whole, so
+		// that a branch and remote are named only where they were compared.
+		next := browserproto.WorkspaceGitInfo{Workspace: r.ws}
+		if r.st.State != gitsync.Unknown {
+			next.Sync = string(r.st.State)
+			next.Branch, next.Remote, next.Ahead = r.st.Branch, r.st.Remote, r.st.Ahead
+		}
+		if h := r.st.Head; h.State != gitsync.Unknown {
+			next.Head = browserproto.GitHeadInfo{
+				Sync: string(h.State), Branch: h.Branch, Remote: h.Remote, Ahead: h.Ahead,
+			}
 		}
 		if !had || prev != next {
 			o.wsGit[r.ws] = next
@@ -418,6 +580,7 @@ func (o *orch) resweepWorkspaceGit(wsID string) {
 		delete(o.wsGit, wsID)
 		o.broadcastWorkspaceGit()
 	}
+	delete(o.wsGitAsk, wsID) // a question of its own in flight is the old one too
 	o.wsGitSweep = nil
 	o.startWorkspaceGitSweep()
 }

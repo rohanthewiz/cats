@@ -400,6 +400,13 @@ type orch struct {
 	// rather than folded into its successor — the two describe different sets of
 	// workspaces, and a late answer would otherwise decrement the wrong counter.
 	wsGitGen uint64
+	// wsGitAsk holds the generation of the latest question asked about ONE
+	// workspace between sweeps (askWorkspaceGit), so that whichever of it and a
+	// sweep was asked later is the one believed. wsGitPoked marks the workspaces
+	// with such a question about to be asked, which is what folds a burst of
+	// changes into one.
+	wsGitAsk   map[string]uint64
+	wsGitPoked map[string]bool
 	// hostStats is each remote cathost's last reported reading of the machine
 	// it runs on, keyed by host id (hoststats.go). Kept beside the poll's
 	// reading rather than inside it because the two arrive on completely
@@ -781,6 +788,8 @@ func newOrchHostsWith(hosts []config.Host, cwd string, sess *app.Session) (*orch
 		cwd:             cwd,
 		wsArea:          make(map[string]layout.Rect),
 		wsGit:           make(map[string]browserproto.WorkspaceGitInfo),
+		wsGitAsk:        make(map[string]uint64),
+		wsGitPoked:      make(map[string]bool),
 		visible:         make(map[uint32]bool),
 		pendingReqs:     make(map[reqKey][]*pending),
 		waiters:         make(map[uint32][]*waiter),
