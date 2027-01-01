@@ -1222,6 +1222,7 @@ func (d *daemon) dispatch(mt orchestration.MessageType, payload []byte) {
 			if !ok {
 				return
 			}
+			rt.drawnAt = time.Now()
 			// One translation per connection that is SHOWING the pane. A window
 			// on another workspace neither gets the frame nor advances its
 			// translator, so when it does switch to this pane it is handed a
@@ -1250,6 +1251,7 @@ func (d *daemon) dispatch(mt orchestration.MessageType, payload []byte) {
 					o.enqueue(c, b)
 				}
 			}
+			o.checkDiffPanel(rt) // the screen it reads is the one just applied
 		})
 
 	case orchestration.MsgPaneActivity:

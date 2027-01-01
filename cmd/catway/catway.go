@@ -195,6 +195,13 @@ type paneRuntime struct {
 	jobArgv        []string
 	handPlugin     string
 	handPluginType string
+	// diff is claude's diff panel while the agent grid has the pane, and until
+	// the panel is given back (diffpanel.go). typedAt is when input last went to
+	// the program from a keyboard, a paste or a script, and drawnAt when grid last
+	// took a frame: only a screen drawn since can show what was typed.
+	diff    diffPanel
+	typedAt time.Time
+	drawnAt time.Time
 }
 
 // orch is the WS2 orchestrator: a single event-loop actor (run) that owns all
@@ -273,6 +280,9 @@ type orch struct {
 	// changed state. Set where that is published; cleared only by
 	// flushAgentGrids between mailbox closures, like connsDirty.
 	gridsDirty bool
+	// tileSized is the panes an agent grid gives their size, as of the last
+	// desiredGrids. nil when there are none (sizeWindowPanes).
+	tileSized map[uint32]bool
 	// pendingReqs holds in-flight daemon round-trip commands (read, capture,
 	// directory listing, worktree) awaiting their reply, FIFO per key. The
 	// pane-addressed replies carry no command id, so the kind picks the queue and
@@ -1361,6 +1371,7 @@ func (o *orch) syncDaemon() {
 			o.hostOf(rt).send(r)
 		}
 	}
+	o.noteDiffTiles() // after the sizes, which it compares
 }
 
 // createPane spawns a pane's PTY at its desired grid and marks it created. A
@@ -2621,7 +2632,7 @@ func (o *orch) SendInput(pane uint32, text string, submit bool) error {
 			return fmt.Errorf("send_input: paste encode: %w", err)
 		}
 		if len(b) > 0 {
-			o.hostOf(rt).send(orchestration.NewInput(rt.id, b))
+			o.sendTyped(rt, b)
 		}
 	}
 	if submit {
@@ -2631,11 +2642,18 @@ func (o *orch) SendInput(pane uint32, text string, submit bool) error {
 				return fmt.Errorf("send_input: enter encode: %w", err)
 			}
 			if len(b) > 0 {
-				o.hostOf(rt).send(orchestration.NewInput(rt.id, b))
+				o.sendTyped(rt, b)
 			}
 		}
 	}
 	return nil
+}
+
+// sendTyped sends a pane input that belongs in whatever the user types into, as
+// opposed to a mouse report or a focus report, and notes when.
+func (o *orch) sendTyped(rt *paneRuntime, b []byte) {
+	rt.typedAt = time.Now()
+	o.hostOf(rt).send(orchestration.NewInput(rt.id, b))
 }
 
 // SendKeys presses keys in a pane (pane.send_keys), addressed by pane id like
@@ -2676,7 +2694,7 @@ func (o *orch) SendKeys(pane uint32, keys []app.KeyStroke) error {
 		}
 	}
 	if len(out) > 0 {
-		o.hostOf(rt).send(orchestration.NewInput(rt.id, out))
+		o.sendTyped(rt, out)
 	}
 	return nil
 }
@@ -3634,7 +3652,7 @@ func (o *orch) handleUp(c *client, up any) {
 		if b, err := rt.enc.Key(*m); err != nil {
 			dlog.Warnf("catway: key encode: %v", err)
 		} else if len(b) > 0 {
-			o.hostOf(rt).send(orchestration.NewInput(rt.id, b))
+			o.sendTyped(rt, b)
 		}
 
 	case *browserproto.Mouse:
@@ -3667,7 +3685,7 @@ func (o *orch) handleUp(c *client, up any) {
 		if b, err := rt.enc.Paste(m.Data); err != nil {
 			dlog.Warnf("catway: paste encode: %v", err)
 		} else if len(b) > 0 {
-			o.hostOf(rt).send(orchestration.NewInput(rt.id, b))
+			o.sendTyped(rt, b)
 		}
 
 	case *browserproto.Focus:

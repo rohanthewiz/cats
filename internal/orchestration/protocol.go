@@ -1539,6 +1539,11 @@ const (
 	modOverlined  uint16 = 0b0010_0000_0000 // cats' own
 )
 
+// Faint and Reversed read the two modifiers that catway itself has a use for, when
+// it looks at a screen rather than passing it on (cmd/catway/diffpanel.go).
+func (c Cell) Faint() bool    { return c.Modifier&modDim != 0 }
+func (c Cell) Reversed() bool { return c.Modifier&modReversed != 0 }
+
 // packRGB encodes an RGB color like Rust wire::color_to_u32 (RGB variant).
 func packRGB(c terminal.Color) uint32 {
 	return 0x02000000 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)

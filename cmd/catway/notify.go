@@ -73,6 +73,9 @@ func (o *orch) publishAgent(rt *paneRuntime) {
 		rt.stateAt = time.Now()
 	}
 	rt.pubAgent, rt.pubState = agent, state
+	if agent != diffPanelAgent {
+		rt.diff.owed = false // the session the panel belonged to has ended
+	}
 	// A working agent was asked something, so its conversation is no longer
 	// blank — cleared here rather than left to the throttled history re-read,
 	// which could keep the blank dot up through the whole first turn.

@@ -176,7 +176,11 @@ func (o *orch) gridLayout(c *client, msg *browserproto.Layout) {
 // used most recently; the other scales what it is sent to fit. No other pane is
 // touched, which is what makes opening a grid, or filling a window, free for the
 // rest.
+//
+// It also records which panes a grid came to size (tileSized): who wins a pane is
+// decided here, and the diff panel goes by the same answer.
 func (o *orch) sizeWindowPanes(grids map[uint32][2]uint16) {
+	o.tileSized = nil // also when nothing below runs: no grid is up
 	if !o.anyWindowSizes() {
 		return
 	}
@@ -210,6 +214,10 @@ func (o *orch) sizeWindowPanes(grids map[uint32][2]uint16) {
 			claimed[pid] = true
 			cols, rows := innerGrid(browserproto.Rect{0, 0, t.Rect.Width, t.Rect.Height})
 			grids[pid] = [2]uint16{cols, rows}
+			if o.tileSized == nil {
+				o.tileSized = make(map[uint32]bool)
+			}
+			o.tileSized[pid] = true
 		}
 	}
 }

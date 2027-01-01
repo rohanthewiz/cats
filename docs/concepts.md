@@ -197,6 +197,13 @@ others is not being looked at.
   shows the same agent, the window used last sets it and the grid draws it scaled
   to fit.
 * **Locked workspaces** can be watched and scrolled but not typed into.
+* **Claude's diff panel** (`/diff`) is closed on the way into the grid, where it
+  would take half of a tile, and opened again when you are back at that session.
+  catway clicks the panel's ✕ and later types `/diff`, which it does only at an
+  empty prompt: with a draft in the box, or a question from Claude waiting, the
+  panel comes back once that is dealt with. A panel you open in a tile yourself
+  stays. Sessions in a locked workspace are left as they are, and a catway
+  restarted while the grid is up does not remember which panels it closed.
 
 It is a mode of one window: other windows are not affected, nothing about it is
 saved, and it can stay up on a second monitor.
