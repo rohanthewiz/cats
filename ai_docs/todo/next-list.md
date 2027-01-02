@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-123
+**Next ID:** N-127
 
 ## Open
 
@@ -55,6 +55,19 @@ window were dated by grepping every session doc.
   two SDK versions. Found by reading; no build has failed on it. Rebuilding the copy when
   its `SDKSettings.json` differs from the real SDK's would do. Until then, deleting
   `.tools/MacOSX-arm64patch.sdk` clears it.
+
+- **N-124** · raised `2027-0102-0004-gonotes-cats-integration-review` · value medium
+  A send to a notes plugin fails when no notes pane is open (cats-todo's `notes.go`
+  refuses in words). `pane.open_file` starts an editor when it finds none
+  (`editor.spawn`); do the same for a `notes_mgr` plugin. The note must wait until the
+  new pane can take a paste, so cats has to hold it or tell the sender when.
+
+- **N-125** · raised `2027-0102-0004-gonotes-cats-integration-review` · value medium
+  "Send to notes" in cats' own UI. cats types a pane `notes_mgr` and does nothing else
+  with it. Candidates: beside "copy scrollback" in the pane menu (the last reply for an
+  agent, `pane.last_reply`), on a selection, on a find result, on a chat reply. The
+  `<!-- cats-note v1 -->` envelope (gonotes `tui/intake.go`) is the format. Needs N-124
+  to be dependable.
 
 ## Validate
 
@@ -668,6 +681,10 @@ unchanged.
   the web it is an absolutely placed `<img>` in `ch` and `em`. **The user's call:**
   whether grmob should have it, since it is new API to keep on four platforms.
 
+- **N-126** · raised `2027-0102-0004-gonotes-cats-integration-review` · value low
+  Plugin actions as rows in ⌘K. The palette has one "plugins" row, which opens the
+  dialog, so starting GoNotes or a todo list takes the dialog and a second choice.
+
 ## Non-goals
 
 - **N-022** · declined `2026-0905-1938-plugin-panes-in-the-agents-section` —
@@ -697,6 +714,16 @@ unchanged.
 Closures before this file existed live in the session docs' own write-ups.
 Newest first. The unnumbered entries at the end were found done while seeding,
 so they are not carried.
+
+- **N-123** · raised `2027-0102-0004-gonotes-cats-integration-review` · value medium ·
+  closed 2027-01-02, `2027-0102-0004-gonotes-cats-integration-review` — `pane.last_reply` (`catctl reply [pane]`) gives the last
+  answer a pane's claude finished, whole and in its own markdown, with its time and the
+  prompt it answers (`cmd/catway/agentreply.go`, cats `f5f4d05`). The answer is the text after a turn's
+  last tool call, so a pane asked mid-turn gives the answer before. Claude only; any other
+  agent gets a `note`. Over 153 real transcripts, 149 gave one and the other 4 hold no
+  assistant text; of 508 finished turns, none hid a long answer behind a short ending.
+  Checked on a scratch cats against a live conversation, found by session id and by
+  folder. Cats.app needs a rebuild to have it. It unblocks gonotes N-096.
 
 - **N-116** · raised `2027-0101-0911-n116-feature-branch-mark` · value high ·
   closed 2027-01-01, `2027-0101-0911-n116-feature-branch-mark`
