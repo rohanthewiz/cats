@@ -93,9 +93,9 @@ func (o *orch) PanePrompts(r app.Responder, pane uint32, limit int) {
 
 // historyNote says why the history of the agent in pane cannot be read from here,
 // "" when it can. readable is whether that agent has a reader for what the caller
-// wants, and unreadable is what to say when it has none. Shared by the two
-// commands that read a conversation, pane.prompts and pane.search_session, so
-// they give one answer to one situation. Loop goroutine.
+// wants, and unreadable is what to say when it has none. Shared by the three
+// commands that read a conversation, pane.prompts, pane.search_session and
+// pane.last_reply, so they give one answer to one situation. Loop goroutine.
 func (o *orch) historyNote(pane uint32, agent string, readable bool, unreadable string) string {
 	switch {
 	case agent == "":

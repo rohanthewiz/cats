@@ -81,6 +81,8 @@ type (
 	PanePromptsResult        = wire.PanePromptsResult
 	PaneSearchSessionParams  = wire.PaneSearchSessionParams
 	PaneSearchSessionResult  = wire.PaneSearchSessionResult
+	PaneLastReplyParams      = wire.PaneLastReplyParams
+	PaneLastReplyResult      = wire.PaneLastReplyResult
 	SessionMatch             = wire.SessionMatch
 	AgentPrompt              = wire.AgentPrompt
 	LockWorkspaceParams      = wire.LockWorkspaceParams
@@ -239,6 +241,7 @@ const (
 	CmdLedgerJump         = wire.CmdLedgerJump
 	CmdPanePrompts        = wire.CmdPanePrompts
 	CmdPaneSearchSession  = wire.CmdPaneSearchSession
+	CmdPaneLastReply      = wire.CmdPaneLastReply
 	CmdLedgerList         = wire.CmdLedgerList
 	CmdLedgerOutput       = wire.CmdLedgerOutput
 	CmdNavBack            = wire.CmdNavBack

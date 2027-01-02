@@ -273,13 +273,10 @@ func claudeMessages(line []byte) []app.SessionMatch {
 
 	switch rec.Type {
 	case "attachment":
-		a := rec.Attachment
-		if a.Type != "queued_command" || a.CommandMode != "prompt" ||
-			(a.Origin.Kind != "" && a.Origin.Kind != "human") {
-			return nil
+		if text, ok := claudeQueuedPrompt(rec); ok {
+			return one(app.SessionPrompt, "", text)
 		}
-		text, _ := claudeContentText(a.Prompt)
-		return one(app.SessionPrompt, "", text)
+		return nil
 
 	case "user":
 		if text, ok := claudePromptText(rec.claudeUserRecord); ok {
@@ -310,6 +307,18 @@ func claudeMessages(line []byte) []app.SessionMatch {
 		return out
 	}
 	return nil
+}
+
+// claudeQueuedPrompt is the message an attachment record carries when it is one
+// the user sent while claude was working (see claudeSearchRecord.Attachment).
+func claudeQueuedPrompt(rec claudeSearchRecord) (string, bool) {
+	a := rec.Attachment
+	if a.Type != "queued_command" || a.CommandMode != "prompt" ||
+		(a.Origin.Kind != "" && a.Origin.Kind != "human") {
+		return "", false
+	}
+	text, _ := claudeContentText(a.Prompt)
+	return text, strings.TrimSpace(text) != ""
 }
 
 // claudeBlocks is a record's content as blocks, nil when it is a bare string.

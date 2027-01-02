@@ -358,6 +358,17 @@ catctl search-session 3 flaky reaper     # JSON, newest message first
 
 See [searching an agent's session](../protocols/control-api.md#searching-an-agents-session).
 
+The last answer that agent gave, whole and in the markdown it wrote (claude only).
+It prints the text itself; with nothing to print, the reason goes to stderr and the
+exit status is 1:
+
+```bash
+catctl reply                    # the focused pane
+catctl reply 3 > answer.md
+```
+
+See [an agent's last reply](../protocols/control-api.md#an-agents-last-reply).
+
 Editors:
 
 ```bash

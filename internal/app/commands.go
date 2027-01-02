@@ -296,6 +296,10 @@ type Backend interface {
 	// resolved, and in p the query is known not to be blank and the limit is
 	// already clamped to 1..PaneSearchSessionMax.
 	PaneSearchSession(r Responder, pane uint32, p PaneSearchSessionParams)
+	// PaneLastReply answers the last finished reply of pane's coding agent
+	// (pane.last_reply). On the Backend, and asynchronous, for PanePrompts'
+	// reasons. pane is already resolved.
+	PaneLastReply(r Responder, pane uint32)
 
 	// RunbookList enumerates the runbooks on disk (runbook.list) and RunbookRun
 	// executes one (runbook.run).
@@ -1731,6 +1735,23 @@ func (d *Dispatcher) dispatch(name string, dec ParamDecoder, r Responder) {
 		}
 		ps.Limit = clampLimit(ps.Limit, PaneSearchSessionDefault, PaneSearchSessionMax)
 		d.backend.PaneSearchSession(r, uint32(id), ps)
+
+	case CmdPaneLastReply:
+		// Reply gate first, as for pane.prompts: the answer is a file read.
+		if !r.WantsReply() {
+			return
+		}
+		var lp PaneLastReplyParams
+		if err := decodeOptional(dec, &lp); err != nil {
+			bad(err)
+			return
+		}
+		id, err := d.session.ResolvePaneTargetIn(d.ws(), d.target(lp.Pane))
+		if err != nil {
+			r.Fail(err.Error())
+			return
+		}
+		d.backend.PaneLastReply(r, uint32(id))
 
 	case CmdLedgerJump:
 		p, ok := d.decodeBlockParams(dec, r)

@@ -243,6 +243,17 @@ const (
 	// over the whole buffer, and the browser's find bar searches that.
 	CmdPaneSearchSession = "pane.search_session"
 
+	// pane.last_reply is the last answer a pane's coding agent gave: the whole
+	// of it, in the markdown the agent wrote.
+	//
+	// It exists for the reason pane.search_session does (a full-screen agent
+	// keeps no scrollback, so `capture` returns one screenful) and for one of
+	// its own: even where the scrollback is there, the screen holds a rendering.
+	// Prose is wrapped at the pane's width, tables are drawn in box characters
+	// and code fences are gone. A program that wants to keep an answer, such as
+	// a notes plugin, wants what was written.
+	CmdPaneLastReply = "pane.last_reply"
+
 	// File transfer: stat a path, read a slice of a file, write a slice of a
 	// file — on whichever machine the addressed pane runs on.
 	//
@@ -545,6 +556,8 @@ var commandSpecs = []CommandSpec{
 	// pane.search_session is the same read with a question attached. Params are
 	// required because there is no default thing to look for.
 	{Name: CmdPaneSearchSession, Params: PaneSearchSessionParams{}, Result: PaneSearchSessionResult{}, ReplyRequired: true, ParamsRequired: true},
+	// pane.last_reply reads the same history, for the one message at its end.
+	{Name: CmdPaneLastReply, Params: PaneLastReplyParams{}, Result: PaneLastReplyResult{}, ReplyRequired: true},
 
 	// Files. get and stat are queries and reply-gated: bytes with nowhere to go
 	// are not worth reading off a disk on another machine. put is an effect and
@@ -2697,6 +2710,38 @@ type PaneSearchSessionResult struct {
 	Matches []SessionMatch `json:"matches"`
 	Total   int            `json:"total"`
 	Note    string         `json:"note,omitempty"`
+}
+
+// --- Agent's last reply (§7, pane.last_reply) --------------------------------
+
+// PaneLastReplyParams addresses the pane whose agent's last answer is wanted.
+// Pane nil = the focused pane, as for pane.prompts.
+type PaneLastReplyParams struct {
+	Pane *uint32 `json:"pane,omitempty" cats:"handle=pane"`
+}
+
+// PaneLastReplyResult is CmdResult.Data for pane.last_reply.
+//
+// The reply is the last FINISHED one. While an agent works it writes remarks
+// between its tool calls ("Let me check the config"), and those are not an
+// answer to anything, so a pane asked mid-turn gives the answer before. Prompt
+// says which question that was, which is how a caller can tell.
+//
+// An empty Text comes with a Note saying why: an agent with no reader, a pane on
+// another host, an agent that has not answered yet. That is a field rather than
+// an error for the reason PanePromptsResult.Note is one.
+type PaneLastReplyResult struct {
+	Pane  uint32 `json:"pane" cats:"handle=pane"`
+	Agent string `json:"agent,omitempty"`
+	// Text is the reply in the agent's own markdown, never shortened: a caller
+	// that stored a clipped answer would have no way to know.
+	Text string `json:"text,omitempty"`
+	// At is when the agent recorded the reply (RFC 3339), by its own clock.
+	At string `json:"at,omitempty"`
+	// Prompt is what the reply answers, spelled as pane.prompts spells it (and
+	// capped like it, since this one is a label). "" when it was not found.
+	Prompt string `json:"prompt,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // --- Runbook params & results (§7, runbook.list / runbook.run) ---------------

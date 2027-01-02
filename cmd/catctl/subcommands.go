@@ -174,6 +174,8 @@ var subcommands = []subcommand{
 	// The pane is required here, unlike `prompts`: with the text trailing as
 	// free words there is no telling an omitted pane from a search for "3".
 	{"search-session", app.CmdPaneSearchSession, "search-session <pane> <text...>", []argKind{argPane}, "find text in the conversation the pane's coding agent is holding", buildSearchSession},
+	// Prints the reply itself rather than JSON (main.go), so it can be piped.
+	{"reply", app.CmdPaneLastReply, "reply [pane]", []argKind{argPane}, "print the last answer the pane's coding agent gave, as it wrote it (focused by default)", buildOptPane},
 
 	// Runbooks. `runbooks` lists, `runbook <name>` runs — the same plural/
 	// singular pair as themes, and for the same reason: the listing and the

@@ -202,6 +202,11 @@ func (b *fakeBackend) PaneSearchSession(r Responder, pane uint32, p PaneSearchSe
 		Matches: []SessionMatch{{Kind: SessionReply, Text: "fixed the build", Count: 1}}})
 }
 
+func (b *fakeBackend) PaneLastReply(r Responder, pane uint32) {
+	b.rec("paneLastReply:" + strconv.FormatUint(uint64(pane), 10))
+	r.OK(PaneLastReplyResult{Pane: pane, Agent: "claude", Text: "Fixed the build."})
+}
+
 func (b *fakeBackend) LedgerList(r Responder, p LedgerListParams) {
 	b.rec("ledgerList:" + p.Host + ":" + p.Contains)
 	b.lastLedger = p
@@ -3237,6 +3242,33 @@ func TestDispatchPaneSearchSession(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// pane.last_reply takes the focused pane when none is named, and an unknown one
+// fails before the backend could answer it with "nothing said yet".
+func TestDispatchPaneLastReply(t *testing.T) {
+	h := newCmdHarness(t)
+	focused, _ := h.s.FocusedPane()
+	r := h.resp()
+	h.d.Dispatch(CmdPaneLastReply, params(t, PaneLastReplyParams{}), r)
+	if !r.okCall {
+		t.Fatalf("pane.last_reply failed: %q", r.errMsg)
+	}
+	if got, want := (*h.log)[0], "paneLastReply:"+strconv.Itoa(int(focused)); got != want {
+		t.Fatalf("backend saw %q, want %q", got, want)
+	}
+
+	h = newCmdHarness(t)
+	r = h.resp()
+	h.d.Dispatch(CmdPaneLastReply, params(t, PaneLastReplyParams{Pane: ptrU32(9999)}), r)
+	if !r.failCall {
+		t.Fatalf("an unknown pane should fail, log=%v", *h.log)
+	}
+	for _, e := range *h.log {
+		if strings.HasPrefix(e, "paneLastReply:") {
+			t.Fatalf("an unknown pane reached the backend: %v", *h.log)
+		}
 	}
 }
 

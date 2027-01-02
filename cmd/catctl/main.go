@@ -287,6 +287,10 @@ func run() int {
 		// the output. `catctl output 3 12 | grep FAIL` only works if what comes
 		// out is the text.
 		printBlockOutput(resp)
+	case method == app.CmdPaneLastReply && resp.OK:
+		// And again: an answer is wanted as text, to pipe into a file or a
+		// pager. --json has the prompt and the time beside it.
+		printLastReply(resp)
 	case method == ctlproto.MethodPeerGrants && resp.OK:
 		// A credential listing is read by eye, against machine names — a
 		// table, like flag-list, with the JSON behind --json.
@@ -392,6 +396,26 @@ func printBlockOutput(resp ctlproto.Response) {
 	if data.Text != "" && !strings.HasSuffix(data.Text, "\n") {
 		fmt.Println()
 	}
+}
+
+// printLastReply writes a pane.last_reply payload to stdout as raw text. With no
+// reply to print, the reason goes to stderr and the exit is non-zero, for
+// printBlockOutput's reason: a pipe has to be able to tell.
+func printLastReply(resp ctlproto.Response) {
+	var data app.PaneLastReplyResult
+	if err := json.Unmarshal(resp.Data, &data); err != nil {
+		printResult(resp)
+		return
+	}
+	if data.Text == "" {
+		note := data.Note
+		if note == "" {
+			note = "no reply to print"
+		}
+		fmt.Fprintln(os.Stderr, "catctl: "+note)
+		os.Exit(1)
+	}
+	fmt.Println(strings.TrimRight(data.Text, "\n"))
 }
 
 // printClipboard writes a clipboard.read payload to stdout as raw text. A

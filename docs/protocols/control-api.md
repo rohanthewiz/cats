@@ -944,6 +944,7 @@ workspace's `host`, it names a path on that workspace's machine.
 | `ledger.output` / `ledger.jump` | `output <pane> <block>` / `jump <pane> <block>` |
 | `pane.prompts` | `prompts [pane]` |
 | `pane.search_session` | `search-session <pane> <text...>` |
+| `pane.last_reply` | `reply [pane]` |
 | `pane.open_file` | `open <path> [line]` |
 | `file.stat` / `file.get` / `file.put` | `cp [-f] <src> <dst>` (a loop over all three) |
 | `runbook.list` / `runbook.run` | `runbooks` / `runbook <name> [key=value ...]` |
@@ -1331,6 +1332,39 @@ a compaction are left out.
 
 For a pane whose text **is** in its scrollback, `capture` returns all of it and
 there is nothing for a search command to add.
+
+### An agent's last reply
+
+`pane.last_reply` is the last answer a pane's coding agent gave, whole, in the
+markdown it wrote.
+
+```bash
+catctl reply 3                  # the text itself, to read or to pipe
+catctl reply 3 > answer.md
+catctl --json reply 3           # with the prompt and the time
+```
+
+| Field | Meaning |
+|-------|---------|
+| `pane` / `agent` | the pane asked about, and the agent holding it now |
+| `text` | the reply, never shortened |
+| `at` | when the agent recorded it (RFC 3339, the agent's clock) |
+| `prompt` | what it answers, as `pane.prompts` spells it and capped like it; absent when not found |
+| `note` | why `text` is empty, when it is |
+
+`capture` is not a substitute. A full-screen agent has only the page on show to
+capture, and even with scrollback the terminal holds a rendering: prose wrapped
+at the pane's width, tables drawn in box characters, code fences gone.
+
+**It is the last finished reply.** The remarks an agent makes between tool calls
+are not one, so the answer is the text after a turn's last tool call, and a pane
+asked mid-turn gives the answer before. `prompt` tells the two apart. An agent
+stopped with Esc had its say, so what it had written counts.
+
+It is read from the agent's history, found the way `pane.prompts` finds it. Only
+claude's replies can be read today; every other agent, a pane on another host, and
+an agent that has not answered yet are answered with a `note`. Only an unknown
+pane fails. `catctl reply` prints a note on stderr and exits 1.
 
 ### Opening a file in the editor
 

@@ -498,3 +498,10 @@ func TestBuildSearchSession(t *testing.T) {
 	buildErr(t, "search-session", []string{"3"})
 	buildErr(t, "search-session", []string{"flaky", "test"})
 }
+
+// reply takes the focused pane when none is named, as prompts does.
+func TestBuildReply(t *testing.T) {
+	three := uint32(3)
+	buildOK(t, "reply", []string{"3"}, app.PaneLastReplyParams{Pane: &three})
+	buildErr(t, "reply", []string{"claude"})
+}
