@@ -358,6 +358,18 @@ problem. `scripts/build-libghostty-vt.sh` patches a copy of the SDK to work arou
 it — make sure you are going through `make vt` rather than invoking Zig yourself.
 See [Build and packaging](build-and-packaging.md#the-macos-26-sdk-workaround).
 
+## `make vt` fails with "SDK ... cannot be located"
+
+Xcode is selected, but `xcrun` is resolving the Command Line Tools SDK, which
+Xcode can't look up. Current versions of the script switch to the Command Line
+Tools by themselves. On an older checkout, do it by hand:
+
+```bash
+DEVELOPER_DIR=/Library/Developer/CommandLineTools make vt
+```
+
+See [Build and packaging](build-and-packaging.md#xcode-and-the-command-line-tools-together).
+
 ## A tagged build fails with "package libghostty-vt not found"
 
 `PKG_CONFIG_PATH` is not set. Use the Makefile targets, which wire it:

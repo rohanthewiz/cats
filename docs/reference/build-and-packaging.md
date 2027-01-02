@@ -99,6 +99,16 @@ so it uses the classic `__builtin` definitions. This step runs on every build,
 so an existing `.tools/` sysroot gets upgraded in place. It does nothing on
 SDKs whose `math.h` has no such branch.
 
+### Xcode and the Command Line Tools together
+
+With both installed and Xcode selected, `xcrun --show-sdk-path` can return the
+Command Line Tools SDK while `xcrun --show-sdk-version` fails with
+`SDK "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" cannot be located`,
+because Xcode does not know that SDK. When the version lookup fails, the script
+sets `DEVELOPER_DIR=/Library/Developer/CommandLineTools` for its own run and says
+so. Your `xcode-select` setting does not change. If the Command Line Tools can't
+answer either, the script stops and prints what `xcrun` reported.
+
 ### pkg-config without Homebrew
 
 The Go binding links libghostty-vt through `#cgo pkg-config:`, so a tagged build

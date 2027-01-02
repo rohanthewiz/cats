@@ -60,6 +60,43 @@ export PATH="$ZIG_DIR:$PATH"
 
 # --- 2. macOS only: arm64-patched SDK sysroot + xcrun shim -------------------
 if [[ "$os" == "Darwin" ]]; then
+  # Settle on a developer directory before asking it anything else. With both
+  # Xcode and the Command Line Tools installed and Xcode selected, a plain
+  # `xcrun --show-sdk-path` can still answer with the CLT's MacOSX.sdk, while
+  # `--show-sdk-version` hands that path to Xcode's xcodebuild, which does not
+  # know the SDK and fails ("SDK ... cannot be located"). Seen with Xcode's
+  # 27.3 SDK next to CLT 27.2.
+  #
+  #   xcode-select -> Xcode --+-- --show-sdk-path    -> CLT MacOSX.sdk   ok
+  #                           +-- --show-sdk-version -> xcodebuild       fails
+  #   DEVELOPER_DIR=CLT ------+-- both answered by the CLT               ok
+  #
+  # So when the lookup fails, retry with the CLT. Exporting DEVELOPER_DIR, not
+  # just borrowing the version, keeps every later xcrun (ours, and the ones
+  # Zig makes through the shim) on the toolchain that owns REAL_SDK. It lasts
+  # for this process only; the xcode-select setting is untouched.
+  #
+  # `xcrun --sdk macosx` also gets an answer, but for Xcode's own SDK: that
+  # would report one SDK's version for another's files, and a sysroot already
+  # cached in .tools/ was copied from the CLT's.
+  #
+  # A lookup that works is left alone, so CI and single-toolchain Macs never
+  # take this branch.
+  CLT_DIR="/Library/Developer/CommandLineTools"
+  if ! sdk_version="$(xcrun --show-sdk-version 2>/dev/null)"; then
+    if ! sdk_version="$(DEVELOPER_DIR="$CLT_DIR" xcrun --show-sdk-version 2>/dev/null)"; then
+      echo "error: xcrun cannot report a macOS SDK version, from the selected" >&2
+      echo "  developer directory or from $CLT_DIR." >&2
+      echo "  Install the Command Line Tools with: xcode-select --install" >&2
+      echo "  xcrun said:" >&2
+      # Both lookups above were silenced; show the real reason now.
+      xcrun --show-sdk-version >&2 || true
+      exit 1
+    fi
+    export DEVELOPER_DIR="$CLT_DIR"
+    echo ">> selected Xcode cannot look up its SDK version; using $CLT_DIR (SDK $sdk_version)"
+  fi
+
   REAL_SDK="$(xcrun --show-sdk-path)"
   FAKE_SDK="$TOOLS/MacOSX-arm64patch.sdk"
   SHIM="$TOOLS/shim"
@@ -94,7 +131,6 @@ if [[ "$os" == "Darwin" ]]; then
     rm "$FAKE_SDK/usr/include/math.h"
     perl -pe 's/__has_feature\(modules\)/0/g' "$REAL_SDK/usr/include/math.h" > "$FAKE_SDK/usr/include/math.h"
   fi
-  sdk_version="$(xcrun --show-sdk-version)"
   mkdir -p "$SHIM"
   cat > "$SHIM/xcrun" <<EOF
 #!/bin/bash
