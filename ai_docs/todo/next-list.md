@@ -38,7 +38,7 @@ window were dated by grepping every session doc.
   Open (or Validate, for a check, or Roadmap, for future work) with the next
   ID.
 
-**Next ID:** N-122
+**Next ID:** N-123
 
 ## Open
 
@@ -47,6 +47,14 @@ window were dated by grepping every session doc.
   (`diffPanel.owed`, `cmd/catway/diffpanel.go`), since none of it is saved. The claudes
   live on in the persistent cathost with their panels shut, and each wants a `/diff` from
   the user. Updating Cats.app with the grid up is how to meet it.
+
+- **N-122** · raised `2027-0101-2209-make-vt-falls-back-to-command-line-tools` · value low
+  The patched SDK copy in `.tools/` (`scripts/build-libghostty-vt.sh`) is made once and
+  never refreshed. Its `usr/lib` stubs are copied, while `System` and the headers are
+  links into the Command Line Tools' SDK, so after a Command Line Tools update it mixes
+  two SDK versions. Found by reading; no build has failed on it. Rebuilding the copy when
+  its `SDKSettings.json` differs from the real SDK's would do. Until then, deleting
+  `.tools/MacOSX-arm64patch.sdk` clears it.
 
 ## Validate
 
